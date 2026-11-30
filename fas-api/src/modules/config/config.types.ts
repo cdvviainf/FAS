@@ -96,6 +96,9 @@ export interface MantenedorCreateInput {
   // Característica de Madurez (2026-10-26)
   tipoDato?: 'DECIMAL' | 'PORCENTAJE' | 'ENTERO' | 'TEXTO'  // CaracteristicaMadurez
   unidadId?: number | null  // CaracteristicaMadurez (FK UnidadMedida)
+  grupo?: 'MADUREZ' | 'OTRAS'  // CaracteristicaMadurez (2026-11-30)
+  modoValor?: 'UNICO' | 'RANGO' | 'MULTIPLE'  // CaracteristicaMadurez (2026-11-30)
+  cantidadValores?: number | null  // CaracteristicaMadurez, solo MULTIPLE
   orden?: number             // Categoria, Calibre
   control?: string[]         // Categoria, Calibre
   calibreEquivalenteId?: number | null  // Calibre (auto-referencial, misma especie)

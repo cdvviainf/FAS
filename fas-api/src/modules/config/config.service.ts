@@ -129,6 +129,30 @@ const externalReferencesMap: Partial<Record<MantenedorModelo, ExternalReferenceD
   ],
 }
 
+// Característica de inspección (2026-11-30): coherencia de modoValor con
+// tipoDato y cantidadValores, sobre los valores efectivos (body o persistidos).
+// TEXTO solo admite UNICO; MULTIPLE exige cantidadValores; los demás modos lo limpian.
+function normalizarModoValorCaracteristica(
+  data: { tipoDato?: string; modoValor?: string; cantidadValores?: number | null },
+  current: { tipoDato?: string; modoValor?: string; cantidadValores?: number | null },
+) {
+  const tipoDato = data.tipoDato ?? current.tipoDato ?? 'DECIMAL'
+  let modo = data.modoValor ?? current.modoValor ?? 'UNICO'
+  if (tipoDato === 'TEXTO') {
+    if (data.modoValor !== undefined && data.modoValor !== 'UNICO') {
+      throw new ValidationError('Una característica de tipo Texto solo admite valor único')
+    }
+    modo = 'UNICO'
+    if (data.tipoDato !== undefined || data.modoValor !== undefined) data.modoValor = 'UNICO'
+  }
+  if (modo === 'MULTIPLE') {
+    const cantidad = data.cantidadValores !== undefined ? data.cantidadValores : current.cantidadValores
+    if (cantidad == null) throw new ValidationError('Indica la cantidad de valores a capturar')
+  } else if (data.modoValor !== undefined || data.tipoDato !== undefined || data.cantidadValores !== undefined) {
+    data.cantidadValores = null
+  }
+}
+
 export async function obtenerTemporadaPredeterminada() {
   return repo.getTemporadaPredeterminada()
 }
@@ -243,6 +267,7 @@ export async function crearMantenedor(
   if (modelo === 'caracteristicaMadurez') {
     // CM-010: la unidad no aplica a TEXTO — se descarta aunque venga en el body.
     if (data.tipoDato === 'TEXTO') data.unidadId = null
+    normalizarModoValorCaracteristica(data, {})
     if (data.unidadId) {
       const unidad = await repo.getMantenedorById('unidadMedida', data.unidadId)
       if (!unidad) throw new ValidationError('La unidad de medida seleccionada no existe o no pertenece a esta empresa')
@@ -467,9 +492,10 @@ export async function actualizarMantenedor(
   if (modelo === 'caracteristicaMadurez') {
     // CM-010: si el tipoDato efectivo (body o el ya persistido) es TEXTO, la
     // unidad se limpia aunque el PATCH no la toque.
-    const current = await repo.getMantenedorById(modelo, id) as { tipoDato?: string } | null
+    const current = await repo.getMantenedorById(modelo, id) as { tipoDato?: string; modoValor?: string; cantidadValores?: number | null } | null
     const tipoDatoEfectivo = (data.tipoDato as string | undefined) ?? current?.tipoDato
     if (tipoDatoEfectivo === 'TEXTO') data.unidadId = null
+    normalizarModoValorCaracteristica(data, current ?? {})
     if (data.unidadId !== undefined && data.unidadId !== null) {
       const unidad = await repo.getMantenedorById('unidadMedida', data.unidadId)
       if (!unidad) throw new ValidationError('La unidad de medida seleccionada no existe o no pertenece a esta empresa')

@@ -25,6 +25,10 @@ export const solicitudInspeccionPdfPayloadSchema = z.object({
     direccion: z.string().nullable(),
     contacto: z.string().nullable(),
   }),
+  // Planta y dirección de la visita (2026-11-30, aditivo — v4+): la dirección de
+  // la visita es la de la planta. Las versiones previas siguen usando productor.direccion.
+  planta: z.string().nullable().optional(),
+  direccionVisita: z.string().nullable().optional(),
   mercado: z.string().nullable(),
   cliente: z.string().nullable(),
   fechaDespacho: z.string().nullable(), // ISO
@@ -46,7 +50,8 @@ export const solicitudInspeccionPdfPayloadSchema = z.object({
     madurez: z.array(z.string()),
     // v3 (2026-11-10): mismo contenido, estructurado para listarlo uno por fila.
     defectosDetalle: z.array(z.object({ grupo: z.string(), defecto: z.string(), valor: z.string() })).optional(),
-    madurezDetalle: z.array(z.object({ indicador: z.string(), valor: z.string() })).optional(),
+    // grupo (2026-11-30, opcional/aditivo): 'MADUREZ' | 'OTRAS' (ej. Temperatura).
+    madurezDetalle: z.array(z.object({ indicador: z.string(), valor: z.string(), grupo: z.string().optional() })).optional(),
   })),
   // "Servicio Tercero" que asiste a la visita (v3, 2026-11-10). null = no hay.
   servicioTercero: z.string().nullable().optional(),

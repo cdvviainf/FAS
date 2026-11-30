@@ -1034,24 +1034,44 @@ enum TipoDatoMadurez {
   TEXTO
 }
 
+// Grupo de la característica (2026-11-30): MADUREZ (Firmeza, Brix…) u OTRAS
+// mediciones de la visita que no son madurez (Temperatura…). En el cierre se
+// muestran como dos secciones separadas.
+enum GrupoCaracteristicaInspeccion {
+  MADUREZ
+  OTRAS
+}
+
+// Forma de capturar el valor (2026-11-30): un valor, un rango Desde–Hasta o
+// N valores (N = cantidadValores, ej. 10 frutos medidos). TEXTO siempre UNICO.
+enum ModoValorCaracteristica {
+  UNICO
+  RANGO
+  MULTIPLE
+}
+
 model CaracteristicaMadurez {
-  id                    Int             @id @default(autoincrement())
+  id                    Int                           @id @default(autoincrement())
   empresaId             Int
-  empresa               Empresa         @relation(fields: [empresaId], references: [id])
+  empresa               Empresa                       @relation(fields: [empresaId], references: [id])
   codigo                String
   descripcion           String // "Firmeza", "Brix"...
   descripcionExtranjera String?
   // Tipo de dato del valor capturado (sin LISTA en esta etapa): define en qué
   // columna de SolicitudInspeccionMadurez se guarda (valorNumerico/valorTexto).
-  tipoDato              TipoDatoMadurez @default(DECIMAL)
+  tipoDato              TipoDatoMadurez               @default(DECIMAL)
+  grupo                 GrupoCaracteristicaInspeccion @default(MADUREZ)
+  modoValor             ModoValorCaracteristica       @default(UNICO)
+  // Solo MULTIPLE: cuántos valores se capturan (2..50). null en los demás modos.
+  cantidadValores       Int?
   // Unidad del valor (ej. lb, °Brix) — mantenedor UnidadMedida. FK compuesta
   // multiempresa, mismo patrón que Articulo.unidadId. Opcional (TEXTO no la usa).
   unidadId              Int?
-  unidad                UnidadMedida?   @relation("CaracteristicaMadurezUnidad", fields: [empresaId, unidadId], references: [empresaId, id])
-  bloqueado             Boolean         @default(false)
-  creadoEn              DateTime        @default(now())
+  unidad                UnidadMedida?                 @relation("CaracteristicaMadurezUnidad", fields: [empresaId, unidadId], references: [empresaId, id])
+  bloqueado             Boolean                       @default(false)
+  creadoEn              DateTime                      @default(now())
   creadoPor             String
-  actualizadoEn         DateTime?       @updatedAt
+  actualizadoEn         DateTime?                     @updatedAt
   actualizadoPor        String?
   eliminadoEn           DateTime?
   eliminadoPor          String?
@@ -2253,17 +2273,22 @@ model SolicitudInspeccionDefecto {
 // de SolicitudInspeccionDefecto: una fila por característica registrada, con el
 // valor numérico o texto según el tipoDato de la característica.
 model SolicitudInspeccionMadurez {
-  id               Int                       @id @default(autoincrement())
-  solicitudId      Int
-  solicitud        SolicitudInspeccion       @relation(fields: [solicitudId], references: [id], onDelete: Cascade)
+  id                 Int                       @id @default(autoincrement())
+  solicitudId        Int
+  solicitud          SolicitudInspeccion       @relation(fields: [solicitudId], references: [id], onDelete: Cascade)
   // Línea a la que pertenece la medición (cierre por línea, 2026-11-03). Nullable:
   // las filas históricas (cierre a nivel solicitud) quedan sin línea.
-  solicitudLineaId Int?
-  solicitudLinea   SolicitudInspeccionLinea? @relation(fields: [solicitudLineaId], references: [id], onDelete: Cascade)
-  caracteristicaId Int
-  caracteristica   CaracteristicaMadurez     @relation(fields: [caracteristicaId], references: [id])
-  valorNumerico    Decimal?                  @db.Decimal(10, 2)
-  valorTexto       String?
+  solicitudLineaId   Int?
+  solicitudLinea     SolicitudInspeccionLinea? @relation(fields: [solicitudLineaId], references: [id], onDelete: Cascade)
+  caracteristicaId   Int
+  caracteristica     CaracteristicaMadurez     @relation(fields: [caracteristicaId], references: [id])
+  // UNICO: el valor. RANGO: el "Desde". MULTIPLE: el promedio de `valores`.
+  valorNumerico      Decimal?                  @db.Decimal(10, 2)
+  // RANGO (2026-11-30): el "Hasta".
+  valorNumericoHasta Decimal?                  @db.Decimal(10, 2)
+  // MULTIPLE (2026-11-30): los valores medidos, en orden de captura.
+  valores            Decimal[]                 @default([]) @db.Decimal(10, 2)
+  valorTexto         String?
 
   // Una medición por (línea, característica). Las filas históricas (línea null)
   // conservan su unicidad previa por (solicitud, característica) vía índice parcial
@@ -6224,6 +6249,9 @@ model CorreoEnviado {
   // PDF adjunto (se regenera al enviar/reintentar).
   pdfTipo        String?
   pdfId          Int?
+  // Archivos adjuntos de un documento (2026-11-30), p. ej. los del cierre de la
+  // Solicitud de Inspección: { tipo, id, ids[] }. Se leen de la BD al enviar.
+  adjuntos       Json?
   estado         EstadoCorreoEnviado @default(PENDIENTE)
   intentos       Int                 @default(0)
   ultimoError    String?

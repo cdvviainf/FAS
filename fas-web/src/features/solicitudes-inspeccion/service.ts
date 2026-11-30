@@ -55,6 +55,16 @@ export const solicitudesService = {
   },
 
   // Usuarios con permiso "Inspector Calidad" (opciones de "Quién asiste").
+  // Plantas activas con sus direcciones (lugar de la visita, 2026-11-30).
+  async plantas(): Promise<{ data: { id: number; codigo: string; descripcion: string; direcciones: { id: number; descripcion: string; direccion: string; comuna: { id: number; descripcion: string } | null }[] }[] }> {
+    return api.get('calidad/solicitudes/plantas').json()
+  },
+
+  // Usuarios activos con email: notificados que agrega Calidad (2026-11-30).
+  async usuariosNotificables(): Promise<{ data: { id: string; nombre: string; email: string }[] }> {
+    return api.get('calidad/solicitudes/usuarios-notificables').json()
+  },
+
   async inspectores(): Promise<{ data: { id: string; nombre: string; email: string | null }[] }> {
     return api.get('calidad/solicitudes/inspectores').json()
   },

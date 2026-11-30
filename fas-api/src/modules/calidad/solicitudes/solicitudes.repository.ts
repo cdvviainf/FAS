@@ -82,6 +82,8 @@ const includeDetalle = {
       solicitudLineaId: true,
       caracteristicaId: true,
       valorNumerico: true,
+      valorNumericoHasta: true,
+      valores: true,
       valorTexto: true,
       caracteristica: {
         select: {
@@ -89,6 +91,9 @@ const includeDetalle = {
           codigo: true,
           descripcion: true,
           tipoDato: true,
+          grupo: true,
+          modoValor: true,
+          cantidadValores: true,
           unidad: { select: { id: true, codigo: true, descripcion: true } },
         },
       },
@@ -360,12 +365,22 @@ export async function marcarNotificada(id: number, userId: string) {
   })
 }
 
+// Medición de una característica en el cierre (2026-11-30): valorNumerico es el
+// valor (UNICO), el "Desde" (RANGO) o el promedio (MULTIPLE).
+export interface MedicionCaracteristicaInput {
+  caracteristicaId: number
+  valorNumerico: number | null
+  valorNumericoHasta: number | null
+  valores: number[]
+  valorTexto: string | null
+}
+
 export interface CierreLineaData {
   solicitudLineaId: number
   // null = aún sin veredicto (borrador guardado con "Editar inspección").
   veredicto: 'APROBADA' | 'RECHAZADA' | 'OBJETADA' | null
   defectos: { grupoDefectoId: number; defectoId: number; valor: number }[]
-  caracteristicas: { caracteristicaId: number; valorNumerico: number | null; valorTexto: string | null }[]
+  caracteristicas: MedicionCaracteristicaInput[]
 }
 
 // Datos de la inspección guardados con "Editar inspección" (2026-11-10): la
@@ -380,7 +395,21 @@ export interface CierreBorradorData {
   // Por línea (solicitudes con líneas) o de cabecera (legacy sin líneas).
   lineas?: CierreLineaData[]
   defectosCabecera?: { grupoDefectoId: number; defectoId: number; valor: number }[]
-  caracteristicasCabecera?: { caracteristicaId: number; valorNumerico: number | null; valorTexto: string | null }[]
+  caracteristicasCabecera?: MedicionCaracteristicaInput[]
+  // Planta y dirección de la visita (2026-11-30): Calidad puede cambiarlas al
+  // registrar la inspección. undefined = no tocar.
+  plantaId?: number
+  direccionId?: number
+}
+
+function datosMedicion(c: MedicionCaracteristicaInput) {
+  return {
+    caracteristicaId: c.caracteristicaId,
+    valorNumerico: c.valorNumerico,
+    valorNumericoHasta: c.valorNumericoHasta,
+    valores: c.valores,
+    valorTexto: c.valorTexto,
+  }
 }
 
 // Guarda el borrador de la inspección (CAS: solo NOTIFICADA) en una transacción:
@@ -394,6 +423,8 @@ export async function guardarCierreBorrador(id: number, data: CierreBorradorData
         servicioTercero: data.servicioTercero,
         actualizadoPor: userId,
         ...(data.fechaHora !== undefined ? { fechaHora: data.fechaHora } : {}),
+        ...(data.plantaId !== undefined ? { plantaId: data.plantaId } : {}),
+        ...(data.direccionId !== undefined ? { direccionId: data.direccionId } : {}),
       },
     })
     if (result.count === 0) {
@@ -432,9 +463,7 @@ export async function guardarCierreBorrador(id: number, data: CierreBorradorData
             data: linea.caracteristicas.map((c) => ({
               solicitudId: id,
               solicitudLineaId: linea.solicitudLineaId,
-              caracteristicaId: c.caracteristicaId,
-              valorNumerico: c.valorNumerico ?? null,
-              valorTexto: c.valorTexto ?? null,
+              ...datosMedicion(c),
             })),
           })
         }
@@ -447,7 +476,7 @@ export async function guardarCierreBorrador(id: number, data: CierreBorradorData
       }
       if (data.caracteristicasCabecera && data.caracteristicasCabecera.length > 0) {
         await tx.solicitudInspeccionMadurez.createMany({
-          data: data.caracteristicasCabecera.map((c) => ({ solicitudId: id, solicitudLineaId: null, caracteristicaId: c.caracteristicaId, valorNumerico: c.valorNumerico ?? null, valorTexto: c.valorTexto ?? null })),
+          data: data.caracteristicasCabecera.map((c) => ({ solicitudId: id, solicitudLineaId: null, ...datosMedicion(c) })),
         })
       }
     }
@@ -493,6 +522,34 @@ export async function cerrarConValidacion(
 
 // Usuarios con el permiso "Inspector Calidad" (2026-11-10): opciones de "Quién
 // asiste". Activos (no eliminados) y con email (los asignados reciben correos).
+// Plantas activas con sus direcciones (2026-11-30): opciones de "Planta" y
+// "Dirección de la visita" en "Editar inspección" para Calidad, sin exigir
+// lectura del mantenedor de Entidades.
+export async function listPlantasConDirecciones() {
+  return prisma.entidad.findMany({
+    where: { eliminadoEn: null, activo: true, tipos: { has: 'PLANTA' } },
+    select: {
+      id: true,
+      codigo: true,
+      descripcion: true,
+      direcciones: {
+        where: { eliminadoEn: null },
+        select: { id: true, descripcion: true, direccion: true, comuna: { select: { id: true, descripcion: true } } },
+        orderBy: { id: 'asc' },
+      },
+    },
+    orderBy: { descripcion: 'asc' },
+  })
+}
+
+export async function listUsuariosNotificables() {
+  return prisma.usuario.findMany({
+    where: { eliminadoEn: null, email: { not: '' } },
+    select: { id: true, nombre: true, email: true },
+    orderBy: { nombre: 'asc' },
+  })
+}
+
 export async function listInspectoresCalidad() {
   return prisma.usuario.findMany({
     where: { esInspectorCalidad: true, eliminadoEn: null },
@@ -529,7 +586,7 @@ export async function getDefectoActivo(id: number) {
 export async function getCaracteristicaMadurezActiva(id: number) {
   return prisma.caracteristicaMadurez.findFirst({
     where: { id, eliminadoEn: null, bloqueado: false },
-    select: { id: true, tipoDato: true, especies: { select: { especieId: true } } },
+    select: { id: true, tipoDato: true, modoValor: true, cantidadValores: true, especies: { select: { especieId: true } } },
   })
 }
 
@@ -597,6 +654,17 @@ export async function getAdjuntoMeta(solicitudId: number, adjuntoId: number) {
   return prisma.solicitudInspeccionAdjunto.findFirst({
     where: { id: adjuntoId, solicitudId },
   })
+}
+
+// Archivos a adjuntar en un correo (2026-11-30): metadatos + binario, en el
+// orden de subida. Solo los ids pedidos que sigan existiendo.
+export async function getAdjuntosParaCorreo(solicitudId: number, ids: number[]) {
+  const filas = await prisma.solicitudInspeccionAdjunto.findMany({
+    where: { solicitudId, id: { in: ids } },
+    select: { nombre: true, mime: true, contenido: { select: { datos: true } } },
+    orderBy: { subidoEn: 'asc' },
+  })
+  return filas.filter((f) => f.contenido).map((f) => ({ nombre: f.nombre, mime: f.mime, datos: f.contenido!.datos }))
 }
 
 export async function getAdjuntoContenido(adjuntoId: number) {

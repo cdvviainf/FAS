@@ -1,3 +1,4 @@
+import { formatValorCaracteristica, type MedicionCaracteristica } from '../caracteristica-valor.js'
 import { descripcionComercialArticulo } from '../../../shared/articulo-descripcion.js'
 
 // Plantillas HTML de correos de Solicitudes de Inspección.
@@ -36,7 +37,7 @@ interface SolicitudParaCorreo {
   }[]
   // Defectos y características de madurez del cierre (por línea vía solicitudLineaId).
   defectos?: { solicitudLineaId: number | null; grupoDefecto: { descripcion: string }; defecto: { descripcion: string; tipoMedida: string }; valor: unknown }[]
-  madurez?: { solicitudLineaId: number | null; caracteristica: { descripcion: string; tipoDato: string; unidad: { codigo: string } | null }; valorNumerico: unknown; valorTexto: string | null }[]
+  madurez?: (MedicionCaracteristica & { solicitudLineaId: number | null; caracteristica: { descripcion: string } })[]
   asignados: { funcion: string; usuario: { nombre: string; email: string } }[]
 }
 
@@ -47,9 +48,7 @@ function textoDefecto(d: NonNullable<SolicitudParaCorreo['defectos']>[number]): 
   return esc(`${d.grupoDefecto.descripcion} · ${d.defecto.descripcion}: ${String(d.valor).replace('.', ',')}${sufijo}`)
 }
 function textoMadurez(m: NonNullable<SolicitudParaCorreo['madurez']>[number]): string {
-  if (m.valorTexto != null) return esc(`${m.caracteristica.descripcion}: ${m.valorTexto}`)
-  const sufijo = m.caracteristica.tipoDato === 'PORCENTAJE' ? '%' : m.caracteristica.unidad ? ` ${m.caracteristica.unidad.codigo}` : ''
-  return esc(`${m.caracteristica.descripcion}: ${String(m.valorNumerico ?? '').replace('.', ',')}${sufijo}`)
+  return esc(`${m.caracteristica.descripcion}: ${formatValorCaracteristica(m)}`)
 }
 
 // Resultado del cierre POR LÍNEA (2026-11-03): veredicto + defectos + madurez.
@@ -169,7 +168,19 @@ export function correoEliminacion(s: SolicitudParaCorreo) {
   }
 }
 
-export function correoCierre(s: SolicitudParaCorreo, comentarios: string, cantidadAdjuntos: number, resultado: 'APROBADA' | 'RECHAZADA' | 'OBJETADA' | 'MIXTO') {
+// Archivos del cierre (2026-11-30): los que caben van adjuntos al correo; el
+// resto se lista como disponible en FAS (Calidad › Solicitudes de Inspección).
+function bloqueArchivosCierre(a: { adjuntos: string[]; enSistema: string[] }): string {
+  const lista = (ns: string[]) => `<ul style="margin:4px 0">${ns.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`
+  let html = ''
+  if (a.adjuntos.length > 0) html += `<h4 style="margin-bottom:4px">Archivos adjuntos a este correo</h4>${lista(a.adjuntos)}`
+  if (a.enSistema.length > 0) {
+    html += `<h4 style="margin-bottom:4px">Archivos disponibles en FAS</h4><p style="margin:0">Por su tamaño no se adjuntaron; descárgalos desde Calidad › Solicitudes de Inspección (Ver detalle):</p>${lista(a.enSistema)}`
+  }
+  return html
+}
+
+export function correoCierre(s: SolicitudParaCorreo, comentarios: string, archivos: { adjuntos: string[]; enSistema: string[] }, resultado: 'APROBADA' | 'RECHAZADA' | 'OBJETADA' | 'MIXTO') {
   // MIXTO = cierre por línea con veredictos distintos (ver detalle por línea).
   const label = resultado === 'MIXTO' ? 'CERRADA (resultado por línea)' : resultado
   return {
@@ -181,7 +192,7 @@ ${cuerpoDetalle(s)}
 ${bloqueResultadoCierre(s)}
 <h4 style="margin-bottom:4px">Comentarios del inspector</h4>
 <p>${esc(comentarios).replace(/\n/g, '<br>')}</p>
-${cantidadAdjuntos > 0 ? `<p>La inspección incluye <strong>${cantidadAdjuntos} archivo(s) adjunto(s)</strong> disponibles en el sistema.</p>` : ''}`,
+${bloqueArchivosCierre(archivos)}`,
     ),
   }
 }

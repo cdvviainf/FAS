@@ -135,6 +135,12 @@ export const caracteristicaMadurezBodySchema = mantenedorBaseSchema.extend({
   tipoDato: z.enum(['DECIMAL', 'PORCENTAJE', 'ENTERO', 'TEXTO']).default('DECIMAL'),
   unidadId: z.number().int().positive().optional().nullable(),
   especieIds: z.array(z.number().int().positive()).optional(),
+  // 2026-11-30: grupo (Madurez u Otras mediciones, ej. Temperatura) y modo de
+  // captura (valor único, rango Desde–Hasta o N valores). La coherencia con
+  // tipoDato (TEXTO = UNICO) y cantidadValores la normaliza el service.
+  grupo: z.enum(['MADUREZ', 'OTRAS']).default('MADUREZ'),
+  modoValor: z.enum(['UNICO', 'RANGO', 'MULTIPLE']).default('UNICO'),
+  cantidadValores: z.number().int().min(2, 'Mínimo 2 valores').max(50, 'Máximo 50 valores').optional().nullable(),
 })
 
 export const caracteristicaMadurezUpdateSchema = caracteristicaMadurezBodySchema.omit({ codigo: true }).partial()

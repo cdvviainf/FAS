@@ -100,10 +100,25 @@ export const solicitudDefectoSchema = z.object({
 // contra CaracteristicaMadurez.tipoDato; acá solo rangos básicos.
 export const solicitudMadurezSchema = z.object({
   caracteristicaId: z.number().int().positive(),
+  // UNICO: el valor; RANGO: el "Desde". Admite negativos (Temperatura); el tope
+  // 0..100 del porcentaje y el entero se validan en el service por tipoDato.
   valorNumerico: z
     .number()
-    .min(0, 'El valor no puede ser negativo')
+    .min(-99999999.99, 'El valor es demasiado pequeño')
     .max(99999999.99, 'El valor es demasiado grande')
+    .optional()
+    .nullable(),
+  // RANGO (2026-11-30): el "Hasta".
+  valorNumericoHasta: z
+    .number()
+    .min(-99999999.99, 'El valor es demasiado pequeño')
+    .max(99999999.99, 'El valor es demasiado grande')
+    .optional()
+    .nullable(),
+  // MULTIPLE (2026-11-30): los valores medidos (máx. cantidadValores, en el service).
+  valores: z
+    .array(z.number().min(-99999999.99).max(99999999.99))
+    .max(50, 'Máximo 50 valores')
     .optional()
     .nullable(),
   valorTexto: z.string().max(500, 'El texto es demasiado largo').optional().nullable(),
@@ -146,6 +161,16 @@ export const solicitudCierreBorradorSchema = z.object({
     .default([]),
   // "Servicio Tercero": nombre del servicio/inspector externo que asiste.
   servicioTercero: z.string().trim().min(1, 'Indica el nombre del Servicio Tercero').max(200).nullable().optional(),
+  // Notificados que agrega Calidad (2026-11-30): se suman a los existentes (no
+  // se quitan) y reciben el correo de notificación con el PDF.
+  notificadosNuevos: z
+    .array(z.string().min(1))
+    .refine((a) => new Set(a).size === a.length, { message: 'Hay usuarios repetidos en los notificados' })
+    .optional(),
+  // Planta y dirección de la visita (2026-11-30): Calidad puede cambiarlas al
+  // registrar la inspección. undefined = no tocar. La dirección debe ser de la planta.
+  plantaId: z.number().int().positive().optional(),
+  direccionId: z.number().int().positive().optional(),
   // Por línea (solicitudes con líneas).
   lineas: z
     .array(solicitudCierreLineaSchema)

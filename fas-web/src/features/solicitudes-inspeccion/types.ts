@@ -141,18 +141,27 @@ export interface SolicitudLineaInput {
 }
 
 export type TipoDatoMadurez = 'DECIMAL' | 'PORCENTAJE' | 'ENTERO' | 'TEXTO'
+// 2026-11-30: grupo (Madurez / Otras mediciones) y forma de captura.
+export type GrupoCaracteristica = 'MADUREZ' | 'OTRAS'
+export type ModoValorCaracteristica = 'UNICO' | 'RANGO' | 'MULTIPLE'
 
 export interface SolicitudMadurez {
   id: number
   solicitudLineaId: number | null
   caracteristicaId: number
+  // UNICO: el valor; RANGO: el Desde; MULTIPLE: el promedio.
   valorNumerico: string | null
+  valorNumericoHasta?: string | null
+  valores?: string[]
   valorTexto: string | null
   caracteristica: {
     id: number
     codigo: string
     descripcion: string
     tipoDato: TipoDatoMadurez
+    grupo?: GrupoCaracteristica
+    modoValor?: ModoValorCaracteristica
+    cantidadValores?: number | null
     unidad: { id: number; codigo: string; descripcion: string } | null
   }
 }
@@ -160,6 +169,8 @@ export interface SolicitudMadurez {
 export interface SolicitudMadurezInput {
   caracteristicaId: number
   valorNumerico?: number | null
+  valorNumericoHasta?: number | null
+  valores?: number[] | null
   valorTexto?: string | null
 }
 
@@ -218,6 +229,11 @@ export interface SolicitudCierreBorradorInput {
   fechaHora?: string | null
   acudeIds: string[]
   servicioTercero?: string | null
+  // Notificados que agrega Calidad (2026-11-30); reciben la notificación.
+  notificadosNuevos?: string[]
+  // Planta y dirección de la visita (2026-11-30): Calidad puede cambiarlas.
+  plantaId?: number
+  direccionId?: number
   lineas?: SolicitudCierreLineaInput[]
   defectos?: SolicitudDefectoInput[]
   caracteristicas?: SolicitudMadurezInput[]

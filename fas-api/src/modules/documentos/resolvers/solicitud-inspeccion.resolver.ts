@@ -1,4 +1,5 @@
 import { NotFoundError } from '../../../shared/errors.js'
+import { formatValorCaracteristica, type MedicionCaracteristica } from '../../calidad/caracteristica-valor.js'
 import { getSolicitudById } from '../../calidad/solicitudes/solicitudes.repository.js'
 import { getEmpresaParaDocumento, getEntidadParaDocumento, logoDataUri, getEspecieImagenDataUri } from '../documentos.repository.js'
 import type { SolicitudInspeccionPdfPayload } from '../schemas/solicitud-inspeccion.schema.js'
@@ -36,15 +37,12 @@ function fmtDefecto(d: { grupoDefecto: { descripcion: string }; defecto: { descr
 function valorDefecto(d: { defecto: { tipoMedida: string }; valor: unknown }): string {
   return `${String(d.valor).replace('.', ',')}${d.defecto.tipoMedida === 'PORCENTAJE' ? '%' : ' u.'}`
 }
-function valorMadurez(m: { caracteristica: { tipoDato: string; unidad: { codigo: string } | null }; valorNumerico: unknown; valorTexto: string | null }): string {
-  if (m.valorTexto != null) return m.valorTexto
-  const sufijo = m.caracteristica.tipoDato === 'PORCENTAJE' ? '%' : m.caracteristica.unidad ? ` ${m.caracteristica.unidad.codigo}` : ''
-  return `${String(m.valorNumerico ?? '').replace('.', ',')}${sufijo}`
+type MedicionPdf = MedicionCaracteristica & { caracteristica: { descripcion: string } }
+function valorMadurez(m: MedicionPdf): string {
+  return formatValorCaracteristica(m)
 }
-function fmtMadurez(m: { caracteristica: { descripcion: string; tipoDato: string; unidad: { codigo: string } | null }; valorNumerico: unknown; valorTexto: string | null }): string {
-  if (m.valorTexto != null) return `${m.caracteristica.descripcion}: ${m.valorTexto}`
-  const sufijo = m.caracteristica.tipoDato === 'PORCENTAJE' ? '%' : m.caracteristica.unidad ? ` ${m.caracteristica.unidad.codigo}` : ''
-  return `${m.caracteristica.descripcion}: ${String(m.valorNumerico ?? '').replace('.', ',')}${sufijo}`
+function fmtMadurez(m: MedicionPdf): string {
+  return `${m.caracteristica.descripcion}: ${formatValorCaracteristica(m)}`
 }
 
 // Resolver de la Solicitud de Inspección — snapshot del pedido (quién,
@@ -87,6 +85,8 @@ export async function resolverSolicitudInspeccion(id: number, empresaId: number)
       direccion: direccionVisita || (productor?.direcciones[0]?.direccion ?? null),
       contacto: solicitud.contacto?.nombre ?? productor?.contactos[0]?.nombre ?? null,
     },
+    planta: solicitud.planta ? (solicitud.planta.razonSocial || solicitud.planta.descripcion) : null,
+    direccionVisita: direccionVisita || null,
     mercado: solicitud.mercado?.descripcion ?? null,
     cliente: solicitud.cliente?.descripcion ?? null,
     fechaDespacho: solicitud.fechaDespacho ? solicitud.fechaDespacho.toISOString() : null,
@@ -110,7 +110,7 @@ export async function resolverSolicitudInspeccion(id: number, empresaId: number)
         .map((d) => ({ grupo: d.grupoDefecto.descripcion, defecto: d.defecto.descripcion, valor: valorDefecto(d) })),
       madurezDetalle: solicitud.madurez
         .filter((m) => m.solicitudLineaId === l.id)
-        .map((m) => ({ indicador: m.caracteristica.descripcion, valor: valorMadurez(m) })),
+        .map((m) => ({ indicador: m.caracteristica.descripcion, valor: valorMadurez(m), grupo: m.caracteristica.grupo })),
     })),
     servicioTercero: solicitud.servicioTercero ?? null,
     asignados: solicitud.asignados.map((a) => ({

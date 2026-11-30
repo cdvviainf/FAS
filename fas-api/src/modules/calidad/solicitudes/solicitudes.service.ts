@@ -87,7 +87,7 @@ async function validarReferencias(data: {
   clienteId?: number | null
   paisIds?: number[]
   asignados?: { usuarioId: string; funcion: string }[]
-}, entidadIdParaDireccion?: number, mercadoIdVigente?: number | null, paisIdsVigente?: number[]) {
+}, entidadIdParaDireccion?: number, mercadoIdVigente?: number | null, paisIdsVigente?: number[], plantaIdVigente?: number | null) {
   if (data.usuarioSolicitanteId !== undefined) {
     const solicitante = await repo.getUsuarioById(data.usuarioSolicitanteId)
     if (!solicitante) throw new ValidationError('El solicitante seleccionado no existe o fue eliminado')
@@ -97,10 +97,18 @@ async function validarReferencias(data: {
     if (!entidad) throw new ValidationError('La entidad seleccionada no existe, está inactiva/eliminada o no es de tipo Productor')
   }
   const entidadId = entidadIdParaDireccion ?? data.entidadProductorId
+  // La dirección de la visita es la de la PLANTA (2026-11-30). Solo las
+  // solicitudes sin planta (históricas) usan una dirección del productor.
+  const plantaEfectiva = data.plantaId !== undefined ? data.plantaId : plantaIdVigente
   if (data.direccionId !== undefined) {
-    if (!entidadId) throw new ValidationError('No se puede validar la dirección sin entidad')
-    const direccion = await repo.getDireccionDeEntidad(data.direccionId, entidadId)
-    if (!direccion) throw new ValidationError('La dirección seleccionada no pertenece a la entidad productora o fue eliminada')
+    if (plantaEfectiva != null) {
+      const direccion = await repo.getDireccionDeEntidad(data.direccionId, plantaEfectiva)
+      if (!direccion) throw new ValidationError('La dirección seleccionada no pertenece a la planta o fue eliminada')
+    } else {
+      if (!entidadId) throw new ValidationError('No se puede validar la dirección sin entidad')
+      const direccion = await repo.getDireccionDeEntidad(data.direccionId, entidadId)
+      if (!direccion) throw new ValidationError('La dirección seleccionada no pertenece a la entidad productora o fue eliminada')
+    }
   }
   if (data.contactoId != null) {
     if (!entidadId) throw new ValidationError('No se puede validar el contacto sin entidad')
@@ -313,6 +321,7 @@ export async function actualizarSolicitud(id: number, body: SolicitudUpdateBody,
     body.entidadProductorId ?? actual.entidadProductorId,
     actual.mercadoId,
     actual.paises.map((p) => p.pais.id),
+    actual.plantaId,
   )
   if (body.lineas !== undefined) {
     if (body.lineas.length === 0) throw new ValidationError('La solicitud debe mantener al menos una línea de producto')
@@ -321,8 +330,14 @@ export async function actualizarSolicitud(id: number, body: SolicitudUpdateBody,
 
   // Si cambia la entidad, la dirección debe venir también (y ya se validó contra la nueva entidad)
   const cambiaEntidad = body.entidadProductorId !== undefined && body.entidadProductorId !== actual.entidadProductorId
-  if (cambiaEntidad && body.direccionId === undefined) {
+  const plantaFinal = body.plantaId !== undefined ? body.plantaId : actual.plantaId
+  if (cambiaEntidad && plantaFinal == null && body.direccionId === undefined) {
     throw new ValidationError('Al cambiar el productor debe seleccionar una dirección de la nueva entidad')
+  }
+  // La dirección es de la planta: si cambia la planta, debe venir una dirección suya.
+  const cambiaPlanta = body.plantaId !== undefined && body.plantaId !== actual.plantaId
+  if (cambiaPlanta && body.plantaId != null && body.direccionId === undefined) {
+    throw new ValidationError('Al cambiar la planta debe seleccionar una dirección de la nueva planta')
   }
   // El contacto pertenece a la entidad: si cambia el productor y no se envía uno nuevo, se limpia
   if (cambiaEntidad && body.contactoId === undefined) {
@@ -433,29 +448,52 @@ async function validarDefectosCierre(
   }
 }
 
-// Valida + normaliza las características de madurez del cierre contra una especie
-// (null = sin filtro). Devuelve solo la columna relevante según tipoDato (CM-007).
+// Valida + normaliza las características del cierre contra una especie (null =
+// sin filtro). Devuelve solo las columnas relevantes según tipoDato (CM-007) y
+// modoValor (2026-11-30): UNICO = valorNumerico; RANGO = Desde/Hasta; MULTIPLE =
+// 1..cantidadValores valores (valorNumerico = promedio). Temperatura y similares
+// admiten negativos; el porcentaje va de 0 a 100.
 async function normalizarMadurezCierre(
-  cs: { caracteristicaId: number; valorNumerico?: number | null; valorTexto?: string | null }[],
+  cs: { caracteristicaId: number; valorNumerico?: number | null; valorNumericoHasta?: number | null; valores?: number[] | null; valorTexto?: string | null }[],
   especieId: number | null,
   prefBase: string,
-): Promise<{ caracteristicaId: number; valorNumerico: number | null; valorTexto: string | null }[]> {
-  const out: { caracteristicaId: number; valorNumerico: number | null; valorTexto: string | null }[] = []
+): Promise<repo.MedicionCaracteristicaInput[]> {
+  const out: repo.MedicionCaracteristicaInput[] = []
   for (const [i, c] of cs.entries()) {
-    const prefijo = `${prefBase}indicador de madurez ${i + 1}:`
+    const prefijo = `${prefBase}característica ${i + 1}:`
     const caracteristica = await repo.getCaracteristicaMadurezActiva(c.caracteristicaId)
-    if (!caracteristica) throw new ValidationError(`${prefijo} el indicador seleccionado no existe o está bloqueado`)
+    if (!caracteristica) throw new ValidationError(`${prefijo} la característica seleccionada no existe o está bloqueada`)
     if (especieId != null && caracteristica.especies.length > 0 && !caracteristica.especies.some((e) => e.especieId === especieId)) {
-      throw new ValidationError(`${prefijo} el indicador no es válido para la especie`)
+      throw new ValidationError(`${prefijo} la característica no es válida para la especie`)
     }
+    const base = { caracteristicaId: c.caracteristicaId, valorNumerico: null, valorNumericoHasta: null, valores: [] as number[], valorTexto: null }
     if (caracteristica.tipoDato === 'TEXTO') {
       if (c.valorTexto == null || c.valorTexto.trim() === '') throw new ValidationError(`${prefijo} debe registrar un valor de texto`)
-      out.push({ caracteristicaId: c.caracteristicaId, valorNumerico: null, valorTexto: c.valorTexto.trim() })
+      out.push({ ...base, valorTexto: c.valorTexto.trim() })
+      continue
+    }
+    const validarNumero = (v: number, etiqueta: string) => {
+      if (caracteristica.tipoDato === 'ENTERO' && !Number.isInteger(v)) throw new ValidationError(`${prefijo} ${etiqueta} debe ser un número entero`)
+      if (caracteristica.tipoDato === 'PORCENTAJE' && (v < 0 || v > 100)) throw new ValidationError(`${prefijo} ${etiqueta} debe estar entre 0 y 100`)
+    }
+    if (caracteristica.modoValor === 'RANGO') {
+      if (c.valorNumerico == null || c.valorNumericoHasta == null) throw new ValidationError(`${prefijo} debe registrar el rango Desde y Hasta`)
+      validarNumero(c.valorNumerico, 'el valor Desde')
+      validarNumero(c.valorNumericoHasta, 'el valor Hasta')
+      if (c.valorNumerico > c.valorNumericoHasta) throw new ValidationError(`${prefijo} el valor Desde no puede ser mayor que el Hasta`)
+      out.push({ ...base, valorNumerico: c.valorNumerico, valorNumericoHasta: c.valorNumericoHasta })
+    } else if (caracteristica.modoValor === 'MULTIPLE') {
+      const valores = c.valores ?? []
+      const maximo = caracteristica.cantidadValores ?? 50
+      if (valores.length === 0) throw new ValidationError(`${prefijo} debe registrar al menos un valor`)
+      if (valores.length > maximo) throw new ValidationError(`${prefijo} admite como máximo ${maximo} valores`)
+      valores.forEach((v, k) => validarNumero(v, `el valor ${k + 1}`))
+      const promedio = Math.round((valores.reduce((a, b) => a + b, 0) / valores.length) * 100) / 100
+      out.push({ ...base, valorNumerico: promedio, valores })
     } else {
       if (c.valorNumerico == null) throw new ValidationError(`${prefijo} debe registrar un valor numérico`)
-      if (caracteristica.tipoDato === 'ENTERO' && !Number.isInteger(c.valorNumerico)) throw new ValidationError(`${prefijo} el valor debe ser un número entero`)
-      if (caracteristica.tipoDato === 'PORCENTAJE' && c.valorNumerico > 100) throw new ValidationError(`${prefijo} el porcentaje no puede superar 100`)
-      out.push({ caracteristicaId: c.caracteristicaId, valorNumerico: c.valorNumerico, valorTexto: null })
+      validarNumero(c.valorNumerico, 'el valor')
+      out.push({ ...base, valorNumerico: c.valorNumerico })
     }
   }
   return out
@@ -501,7 +539,13 @@ export async function guardarCierreBorrador(
   // Un notificado puede ser también quien asiste (2026-11-13): pasa a ACUDIR
   // (una fila por usuario) y sigue recibiendo los correos como asignado.
   const acudeSet = new Set(body.acudeIds)
-  const notificar = solicitud.asignados.filter((a) => a.funcion === 'NOTIFICAR' && !acudeSet.has(a.usuarioId))
+  // Notificados nuevos (2026-11-30): solo los que aún no están asignados.
+  const yaAsignados = new Set(solicitud.asignados.map((a) => a.usuarioId))
+  const notificadosNuevos = (body.notificadosNuevos ?? []).filter((u) => !yaAsignados.has(u) && !acudeSet.has(u))
+  const notificar = [
+    ...solicitud.asignados.filter((a) => a.funcion === 'NOTIFICAR' && !acudeSet.has(a.usuarioId)),
+    ...notificadosNuevos.map((usuarioId) => ({ usuarioId })),
+  ]
   const acudeActuales = new Set(solicitud.asignados.filter((a) => a.funcion === 'ACUDIR').map((a) => a.usuarioId))
   const nuevos = body.acudeIds.filter((u) => !acudeActuales.has(u))
   const inspectores = await repo.getInspectoresCalidad(nuevos)
@@ -514,6 +558,24 @@ export async function guardarCierreBorrador(
   ]
   // Usuarios activos + con email (misma regla que creación/edición).
   if (asignados.length > 0) await validarReferencias({ asignados })
+
+  // Planta y dirección de la visita (2026-11-30): Calidad puede cambiarlas.
+  // La dirección debe ser de la planta efectiva; si cambia la planta, la
+  // dirección es obligatoria.
+  const cambiaPlanta = body.plantaId !== undefined && body.plantaId !== solicitud.plantaId
+  const cambiaDireccion = body.direccionId !== undefined && body.direccionId !== solicitud.direccion.id
+  if (cambiaPlanta && body.direccionId === undefined) {
+    throw new ValidationError('Al cambiar la planta debe seleccionar una dirección de la nueva planta')
+  }
+  if (cambiaPlanta || cambiaDireccion) {
+    await validarReferencias(
+      { plantaId: body.plantaId, direccionId: body.direccionId },
+      solicitud.entidadProductorId,
+      undefined,
+      undefined,
+      solicitud.plantaId,
+    )
+  }
 
   let extra: Pick<repo.CierreBorradorData, 'lineas' | 'defectosCabecera' | 'caracteristicasCabecera'>
   if (solicitud.lineas.length > 0) {
@@ -537,17 +599,44 @@ export async function guardarCierreBorrador(
     extra = { defectosCabecera: body.defectos ?? [], caracteristicasCabecera }
   }
 
-  return repo.guardarCierreBorrador(
+  const guardada = await repo.guardarCierreBorrador(
     id,
     {
       comentarios: body.comentarios?.trim() || null,
       fechaHora: body.fechaHora !== undefined ? (body.fechaHora ? new Date(body.fechaHora) : null) : undefined,
       servicioTercero: body.servicioTercero?.trim() || null,
       asignados,
+      ...(cambiaPlanta ? { plantaId: body.plantaId } : {}),
+      ...(cambiaPlanta || cambiaDireccion ? { direccionId: body.direccionId } : {}),
       ...extra,
     },
     userId,
   )
+
+  // Notificados nuevos: reciben la notificación de la solicitud (con PDF).
+  const correosNuevos = guardada.asignados.filter((a) => notificadosNuevos.includes(a.usuarioId)).map((a) => a.usuario.email)
+  if (correosNuevos.length > 0) {
+    const { subject, html } = emails.correoNotificacion(guardada)
+    await encolarCorreo({
+      to: correosNuevos,
+      subject,
+      html,
+      empresaId: getEmpresaIdActual(),
+      pdf: { tipo: 'solicitud-inspeccion', id: guardada.id },
+      origen: origenCorreo(guardada, 'Notificación'),
+    })
+  }
+
+  // Cambió el lugar de la visita: se avisa a los asignados (mismo correo de
+  // modificación que la edición de Compras). Los recién agregados ya recibieron
+  // la notificación con los datos vigentes.
+  if (cambiaPlanta || cambiaDireccion) {
+    const { subject, html } = emails.correoModificacion(guardada)
+    const nuevos = new Set(correosNuevos)
+    const destinatarios = (await destinatariosDe(guardada)).filter((c) => !nuevos.has(c))
+    await encolarCorreo({ to: destinatarios, subject, html, empresaId: getEmpresaIdActual(), origen: origenCorreo(guardada, 'Modificación') })
+  }
+  return guardada
 }
 
 // Completitud para cerrar (sobre lo guardado) → resultado de la cabecera.
@@ -604,15 +693,42 @@ export async function cerrarSolicitud(
   const resultado = cerrada.estado as 'APROBADA' | 'RECHAZADA' | 'OBJETADA' | 'MIXTO'
   await cancelarCorreoDiferido(recordatorioJobId(id))
 
-  const adjuntosCierre = cerrada.adjuntos.filter((a) => a.etapa === 'CIERRE').length
+  // Archivos del cierre (2026-11-30): van adjuntos al correo, en orden de
+  // subida, hasta MAX_ADJUNTOS_CORREO_BYTES en total (límite del servidor de
+  // correo, Office365 ~25 MB codificado). Los que no caben se listan en el
+  // correo como disponibles en el sistema.
+  const archivosCierre = cerrada.adjuntos.filter((a) => a.etapa === 'CIERRE')
+  const adjuntos: typeof archivosCierre = []
+  const enSistema: typeof archivosCierre = []
+  let total = 0
+  for (const a of archivosCierre) {
+    if (total + a.tamano <= MAX_ADJUNTOS_CORREO_BYTES) { adjuntos.push(a); total += a.tamano } else enSistema.push(a)
+  }
   const comentarios = cerrada.comentariosCierre ?? ''
-  const { subject, html } = emails.correoCierre(cerrada, comentarios, adjuntosCierre, resultado)
-  await encolarCorreo({ to: await destinatariosDe(cerrada), subject, html, empresaId: getEmpresaIdActual(), origen: origenCorreo(cerrada, 'Cierre') })
+  const { subject, html } = emails.correoCierre(cerrada, comentarios, { adjuntos: adjuntos.map((a) => a.nombre), enSistema: enSistema.map((a) => a.nombre) }, resultado)
+  await encolarCorreo({
+    to: await destinatariosDe(cerrada),
+    subject,
+    html,
+    empresaId: getEmpresaIdActual(),
+    origen: origenCorreo(cerrada, 'Cierre'),
+    ...(adjuntos.length > 0 ? { adjuntos: { tipo: 'solicitud-inspeccion' as const, id: cerrada.id, ids: adjuntos.map((a) => a.id) } } : {}),
+  })
 
   return cerrada
 }
 
 // Opciones de "Quién asiste": usuarios con el permiso Inspector Calidad.
+export async function listarPlantasConDirecciones() {
+  return repo.listPlantasConDirecciones()
+}
+
+// Opciones para agregar notificados desde Calidad (2026-11-30): usuarios
+// activos con email (misma regla que la validación de asignados).
+export async function listarUsuariosNotificables() {
+  return repo.listUsuariosNotificables()
+}
+
 export async function listarInspectoresCalidad() {
   return repo.listInspectoresCalidad()
 }
@@ -647,6 +763,8 @@ const MIMES_PERMITIDOS = new Set([
 ])
 
 export const MAX_ADJUNTO_BYTES = 10 * 1024 * 1024 // 10 MB
+// Total de archivos que se adjuntan al correo de cierre (base64 suma ~33%).
+const MAX_ADJUNTOS_CORREO_BYTES = 15 * 1024 * 1024
 
 /** Solo el solicitante, un asignado o un usuario con nivel TOTAL pueden tocar adjuntos. */
 function validarInvolucrado(solicitud: SolicitudDetalle, userId: string, tieneNivelTotal: boolean) {

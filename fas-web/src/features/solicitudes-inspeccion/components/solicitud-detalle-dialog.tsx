@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Icons } from '@/components/icons'
 import { solicitudesService } from '../service'
 import { ESTADO_LABELS, FUNCION_LABELS, TIPO_INSPECCION_LABELS, RESULTADO_CIERRE_LABELS } from '../types'
+import { formatValorMedicion } from '../medicion'
 import type { SolicitudInspeccion, EstadoLineaInspeccion } from '../types'
 import { articuloDescripcionComercial } from '@/lib/articulo'
 
@@ -67,6 +68,7 @@ export function SolicitudDetalleDialog({ solicitud, open, onOpenChange }: Solici
           <div className='space-y-2'>
             <Campo label='Solicitante'>{solicitud.usuarioSolicitante.nombre}</Campo>
             <Campo label='Productor'>{solicitud.entidadProductor.razonSocial}</Campo>
+            {solicitud.planta && <Campo label='Planta'>{solicitud.planta.descripcion}</Campo>}
             <Campo label='Lugar'>
               {direccion.descripcion} — {direccion.direccion}{direccion.comuna ? `, ${direccion.comuna.descripcion}` : ''}
               {tieneGeo && (
@@ -202,11 +204,12 @@ export function SolicitudDetalleDialog({ solicitud, open, onOpenChange }: Solici
                       )}
                       {mads.length > 0 && (
                         <ul className='mt-1 space-y-0.5 text-sm'>
-                          {mads.map((m) => {
-                            const sufijo = m.valorTexto != null ? '' : m.caracteristica.tipoDato === 'PORCENTAJE' ? '%' : m.caracteristica.unidad ? ` ${m.caracteristica.unidad.codigo}` : ''
-                            const valor = m.valorTexto != null ? m.valorTexto : String(m.valorNumerico ?? '').replace('.', ',')
-                            return <li key={m.id}>{m.caracteristica.descripcion}: {valor}{sufijo}</li>
-                          })}
+                          {mads.map((m) => (
+                            <li key={m.id}>
+                              {m.caracteristica.grupo === 'OTRAS' && <span className='text-muted-foreground'>Otra medición · </span>}
+                              {m.caracteristica.descripcion}: {formatValorMedicion(m, m.caracteristica)}
+                            </li>
+                          ))}
                         </ul>
                       )}
                     </div>
@@ -226,11 +229,9 @@ export function SolicitudDetalleDialog({ solicitud, open, onOpenChange }: Solici
                       {defsHist.map((d) => (
                         <li key={`d${d.id}`}>{d.grupoDefecto.descripcion} · {d.defecto.descripcion}: {String(d.valor).replace('.', ',')}{d.defecto.tipoMedida === 'PORCENTAJE' ? '%' : ' u.'}</li>
                       ))}
-                      {madsHist.map((m) => {
-                        const sufijo = m.valorTexto != null ? '' : m.caracteristica.tipoDato === 'PORCENTAJE' ? '%' : m.caracteristica.unidad ? ` ${m.caracteristica.unidad.codigo}` : ''
-                        const valor = m.valorTexto != null ? m.valorTexto : String(m.valorNumerico ?? '').replace('.', ',')
-                        return <li key={`m${m.id}`}>{m.caracteristica.descripcion}: {valor}{sufijo}</li>
-                      })}
+                      {madsHist.map((m) => (
+                        <li key={`m${m.id}`}>{m.caracteristica.descripcion}: {formatValorMedicion(m, m.caracteristica)}</li>
+                      ))}
                     </ul>
                   </div>
                 )

@@ -12,6 +12,7 @@ export async function crearRegistros(data: {
   origen: string | null
   pdfTipo: string | null
   pdfId: number | null
+  adjuntos?: Prisma.InputJsonValue | null
 }) {
   const empresaId = getEmpresaIdActual()!
   const ids: number[] = []
@@ -27,6 +28,7 @@ export async function crearRegistros(data: {
         origen: data.origen,
         pdfTipo: data.pdfTipo,
         pdfId: data.pdfId,
+        ...(data.adjuntos ? { adjuntos: data.adjuntos } : {}),
       },
       select: { id: true },
     })

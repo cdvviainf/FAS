@@ -19,10 +19,24 @@ export interface CorreoJobData {
   // documentos.service.obtenerPdf al momento del envío (igual criterio que el
   // job 'recordatorio-solicitud', que reconstruye su correo al enviar).
   pdf?: { tipo: string; id: number }
+  // Archivos adjuntos de un documento (2026-11-30): solo el descriptor; el
+  // worker lee los binarios de la BD al enviar (mismo criterio que `pdf`).
+  adjuntos?: AdjuntosDocumento
   // Visor de correos (2026-11-11): origen legible y, en el job, el registro
   // (CorreoEnviado) de ESTE destinatario.
   origen?: string | null
   correoId?: number
+}
+
+export interface AdjuntosDocumento {
+  tipo: 'solicitud-inspeccion'
+  id: number
+  ids: number[]
+}
+
+function esAdjuntosDocumento(v: unknown): v is AdjuntosDocumento {
+  const o = v as AdjuntosDocumento | null
+  return !!o && o.tipo === 'solicitud-inspeccion' && typeof o.id === 'number' && Array.isArray(o.ids)
 }
 
 export interface RecordatorioJobData {
@@ -61,6 +75,7 @@ export async function encolarCorreo(data: CorreoJobData) {
       origen: data.origen ?? null,
       pdfTipo: data.pdf?.tipo ?? null,
       pdfId: data.pdf?.id ?? null,
+      adjuntos: data.adjuntos ? { ...data.adjuntos } : null,
     }),
   )
   // CE-QA-001: si falla el encolado de un destinatario, su registro queda
@@ -89,6 +104,7 @@ export async function reencolarRegistro(registro: {
   origen: string | null
   pdfTipo: string | null
   pdfId: number | null
+  adjuntos?: unknown
 }) {
   const data: CorreoJobData = {
     to: [registro.destinatario],
@@ -98,6 +114,7 @@ export async function reencolarRegistro(registro: {
     origen: registro.origen,
     correoId: registro.id,
     ...(registro.pdfTipo && registro.pdfId != null ? { pdf: { tipo: registro.pdfTipo, id: registro.pdfId } } : {}),
+    ...(esAdjuntosDocumento(registro.adjuntos) ? { adjuntos: registro.adjuntos } : {}),
   }
   try {
     await correosQueue.add('enviar', data, opcionesBase)
@@ -169,6 +186,16 @@ async function enviarJob(data: CorreoJobData) {
     const { obtenerPdf } = await import('../documentos/documentos.service.js')
     const { buffer, nombreArchivo } = await obtenerPdf(data.pdf.tipo, data.pdf.id, data.empresaId)
     attachments = [{ filename: nombreArchivo, content: buffer, contentType: 'application/pdf' }]
+  }
+  // Archivos del documento (2026-11-30). Si alguno ya no existe (se eliminó
+  // tras encolar), simplemente no se adjunta.
+  if (data.adjuntos && data.adjuntos.ids.length > 0) {
+    const { getAdjuntosParaCorreo } = await import('../calidad/solicitudes/solicitudes.repository.js')
+    const archivos = await getAdjuntosParaCorreo(data.adjuntos.id, data.adjuntos.ids)
+    attachments = [
+      ...(attachments ?? []),
+      ...archivos.map((a) => ({ filename: a.nombre, content: Buffer.from(a.datos), contentType: a.mime })),
+    ]
   }
   await enviarCorreo({ to: data.to, subject: data.subject, html: data.html, attachments })
 }

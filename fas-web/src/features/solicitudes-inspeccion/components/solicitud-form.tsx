@@ -182,9 +182,32 @@ export function SolicitudForm({ solicitudId }: SolicitudFormProps) {
     enabled: !!productorId,
     staleTime: 30_000,
   })
-  const direcciones = productorDetalle?.direcciones ?? []
+  // La dirección de la visita es la de la PLANTA (2026-11-30); el contacto sigue
+  // siendo del productor.
+  const { data: plantaDetalle } = useQuery({
+    queryKey: ['entidad-detalle', plantaId],
+    queryFn: () => entidadesService.getById(plantaId!),
+    enabled: !!plantaId,
+    staleTime: 30_000,
+  })
+  const direcciones = plantaDetalle?.direcciones ?? []
   const direccionSel = direcciones.find((d) => d.id === direccionId)
   const contactos = productorDetalle?.contactos ?? []
+
+  // Si la planta tiene una sola dirección, se preselecciona.
+  useEffect(() => {
+    const dirs = plantaDetalle?.direcciones ?? []
+    if (plantaId && direccionId == null && plantaDetalle?.id === plantaId && dirs.length === 1) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setDireccionId(dirs[0].id)
+    }
+  }, [plantaId, direccionId, plantaDetalle])
+
+  function cambiarPlanta(id: number | null) {
+    if (id === plantaId) return
+    setPlantaId(id)
+    setDireccionId(null)
+  }
 
   // Al crear, el solicitante se precarga con el usuario de la sesión actual
   // (editable — alguien puede crear la solicitud en nombre de otro usuario).
@@ -276,7 +299,8 @@ export function SolicitudForm({ solicitudId }: SolicitudFormProps) {
     if (!isEdit && !temporada) e.temporada = 'Selecciona una temporada activa en la barra superior'
     if (!usuarioSolicitanteId) e.usuarioSolicitanteId = 'El solicitante es requerido'
     if (!productorId) e.productor = 'El productor es requerido'
-    if (!direccionId) e.direccion = 'La dirección es requerida'
+    if (!plantaId) e.planta = 'La planta es requerida'
+    if (!direccionId) e.direccion = 'La dirección de la planta es requerida'
     // La fecha de visita ya no es obligatoria (2026-10-13): se fija al editar la
     // visita o en el cierre.
     // 2026-10-05: ya no se exige un asignado con función Acudir — basta con al
@@ -415,7 +439,7 @@ export function SolicitudForm({ solicitudId }: SolicitudFormProps) {
             {errors.usuarioSolicitanteId && <p className='text-xs text-destructive'>{errors.usuarioSolicitanteId}</p>}
           </div>
 
-          {/* Fila 1: Productor, Dirección */}
+          {/* Fila 1: Productor, Planta, Dirección de la planta */}
           <div className='grid gap-4 sm:grid-cols-2'>
             <div className='space-y-1.5'>
               <Label>Productor <span className='text-destructive'>*</span></Label>
@@ -424,10 +448,9 @@ export function SolicitudForm({ solicitudId }: SolicitudFormProps) {
                 onChange={(v) => {
                   const id = Number(v)
                   setProductorId(id)
-                  setDireccionId(null)
                   setContactoId(null)
                   // Si el productor también es planta, autocompleta la planta (editable).
-                  if (plantas.some((p) => p.id === id)) setPlantaId(id)
+                  if (plantas.some((p) => p.id === id)) cambiarPlanta(id)
                 }}
                 placeholder='Seleccionar productor...'
                 searchPlaceholder='Buscar productor...'
@@ -436,21 +459,22 @@ export function SolicitudForm({ solicitudId }: SolicitudFormProps) {
               {errors.productor && <p className='text-xs text-destructive'>{errors.productor}</p>}
             </div>
             <div className='space-y-1.5'>
-              <Label>Planta</Label>
+              <Label>Planta <span className='text-destructive'>*</span></Label>
               <Combobox
                 value={plantaId ? String(plantaId) : ''}
-                onChange={(v) => setPlantaId(v ? Number(v) : null)}
+                onChange={(v) => cambiarPlanta(v ? Number(v) : null)}
                 placeholder='Seleccionar planta...'
                 searchPlaceholder='Buscar planta...'
                 options={plantas.map((p) => ({ value: String(p.id), label: p.descripcion }))}
               />
               <p className='text-muted-foreground text-xs'>Se autocompleta si el productor también es planta (editable).</p>
+              {errors.planta && <p className='text-xs text-destructive'>{errors.planta}</p>}
             </div>
             <div className='space-y-1.5'>
-              <Label>Dirección <span className='text-destructive'>*</span></Label>
-              <Select value={direccionId ? String(direccionId) : ''} onValueChange={(v) => setDireccionId(Number(v))} disabled={!productorId}>
+              <Label>Dirección de la planta <span className='text-destructive'>*</span></Label>
+              <Select value={direccionId ? String(direccionId) : ''} onValueChange={(v) => setDireccionId(Number(v))} disabled={!plantaId}>
                 <SelectTrigger className='w-full'>
-                  <SelectValue placeholder={productorId ? 'Seleccionar dirección...' : 'Selecciona un productor primero'} />
+                  <SelectValue placeholder={plantaId ? (direcciones.length === 0 && plantaDetalle ? 'La planta no tiene direcciones' : 'Seleccionar dirección...') : 'Selecciona una planta primero'} />
                 </SelectTrigger>
                 <SelectContent>
                   {direcciones.map((d) => (
@@ -469,6 +493,9 @@ export function SolicitudForm({ solicitudId }: SolicitudFormProps) {
                 >
                   <Icons.mapPin className='h-3 w-3' /> Ver ubicación en mapa
                 </a>
+              )}
+              {plantaDetalle?.id === plantaId && direccionId != null && !direccionSel && (
+                <p className='text-xs text-amber-600'>La dirección registrada no es de esta planta: selecciona una dirección de la planta.</p>
               )}
               {errors.direccion && <p className='text-xs text-destructive'>{errors.direccion}</p>}
             </div>

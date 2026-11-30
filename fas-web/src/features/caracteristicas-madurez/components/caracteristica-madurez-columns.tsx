@@ -3,15 +3,32 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import { Badge } from '@/components/ui/badge'
 import type { MantenedorSimple } from '@/features/mantenedor-simple/types'
-import { TIPO_DATO_MADUREZ_LABELS, type TipoDatoMadurez } from './caracteristica-madurez-form-sheet'
+import {
+  GRUPO_CARACTERISTICA_LABELS,
+  MODO_VALOR_LABELS,
+  TIPO_DATO_MADUREZ_LABELS,
+  type GrupoCaracteristica,
+  type ModoValorCaracteristica,
+  type TipoDatoMadurez,
+} from './caracteristica-madurez-form-sheet'
 
 type Item = MantenedorSimple & {
   tipoDato?: TipoDatoMadurez
+  grupo?: GrupoCaracteristica
+  modoValor?: ModoValorCaracteristica
+  cantidadValores?: number | null
   unidad?: { id: number; descripcion: string } | null
   especies?: { especieId: number; especie: { id: number; descripcion: string } }[]
 }
 
 export const caracteristicaMadurezExtraColumns: ColumnDef<MantenedorSimple>[] = [
+  {
+    id: 'grupo',
+    header: () => 'Grupo',
+    meta: { label: 'Grupo' },
+    enableSorting: false,
+    cell: ({ row }) => GRUPO_CARACTERISTICA_LABELS[(row.original as Item).grupo ?? 'MADUREZ'],
+  },
   {
     id: 'tipoDato',
     header: () => 'Tipo de dato',
@@ -28,6 +45,17 @@ export const caracteristicaMadurezExtraColumns: ColumnDef<MantenedorSimple>[] = 
     meta: { label: 'Unidad' },
     enableSorting: false,
     cell: ({ row }) => (row.original as Item).unidad?.descripcion ?? '—',
+  },
+  {
+    id: 'modoValor',
+    header: () => 'Captura',
+    meta: { label: 'Captura' },
+    enableSorting: false,
+    cell: ({ row }) => {
+      const it = row.original as Item
+      const modo = it.modoValor ?? 'UNICO'
+      return modo === 'MULTIPLE' ? `${it.cantidadValores ?? '—'} valores` : MODO_VALOR_LABELS[modo]
+    },
   },
   {
     id: 'especies',

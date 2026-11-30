@@ -15,6 +15,10 @@ export async function solicitudesRoutes(app: FastifyInstance) {
   // Opciones de "Quién asiste" (usuarios con permiso Inspector Calidad). Antes
   // de '/solicitudes/:id' por legibilidad (Fastify prioriza la ruta estática).
   app.get('/solicitudes/inspectores', { preHandler: [requireAuth, requireAnyLevel(ITEMS_LECTURA, 'LECTURA')] }, ctrl.listInspectores)
+  // Plantas + direcciones para cambiar el lugar de la visita (2026-11-30).
+  app.get('/solicitudes/plantas', { preHandler: [requireAuth, requireAnyLevel(ITEMS_LECTURA, 'LECTURA')] }, ctrl.listPlantas)
+  // Usuarios para agregar notificados desde "Editar inspección" (2026-11-30).
+  app.get('/solicitudes/usuarios-notificables', { preHandler: [requireAuth, requireAnyLevel(ITEMS_LECTURA, 'LECTURA')] }, ctrl.listUsuariosNotificables)
   app.get('/solicitudes/:id', { preHandler: [requireAuth, requireAnyLevel(ITEMS_LECTURA, 'LECTURA')] }, ctrl.getById)
   app.get('/solicitudes/:id/adjuntos/:adjuntoId/descarga', { preHandler: [requireAuth, requireAnyLevel(ITEMS_LECTURA, 'LECTURA')] }, ctrl.descargarAdjunto)
 

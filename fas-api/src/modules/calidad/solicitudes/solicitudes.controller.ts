@@ -66,6 +66,14 @@ export async function guardarCierre(req: FastifyRequest, reply: FastifyReply) {
   return reply.send({ data: solicitud })
 }
 
+export async function listPlantas(_req: FastifyRequest, reply: FastifyReply) {
+  return reply.send({ data: await service.listarPlantasConDirecciones() })
+}
+
+export async function listUsuariosNotificables(_req: FastifyRequest, reply: FastifyReply) {
+  return reply.send({ data: await service.listarUsuariosNotificables() })
+}
+
 export async function listInspectores(_req: FastifyRequest, reply: FastifyReply) {
   return reply.send({ data: await service.listarInspectoresCalidad() })
 }

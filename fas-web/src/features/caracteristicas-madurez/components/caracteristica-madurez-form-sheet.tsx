@@ -37,8 +37,27 @@ export const TIPO_DATO_MADUREZ_LABELS: Record<TipoDatoMadurez, string> = {
   TEXTO: 'Texto',
 }
 
+// Grupo (2026-11-30): Madurez u Otras mediciones (Temperatura…). Modo de
+// captura: valor único, rango Desde–Hasta o N valores. TEXTO solo admite único.
+export type GrupoCaracteristica = 'MADUREZ' | 'OTRAS'
+export type ModoValorCaracteristica = 'UNICO' | 'RANGO' | 'MULTIPLE'
+
+export const GRUPO_CARACTERISTICA_LABELS: Record<GrupoCaracteristica, string> = {
+  MADUREZ: 'Madurez',
+  OTRAS: 'Otras mediciones',
+}
+
+export const MODO_VALOR_LABELS: Record<ModoValorCaracteristica, string> = {
+  UNICO: 'Valor único',
+  RANGO: 'Rango (desde – hasta)',
+  MULTIPLE: 'Cantidad de valores',
+}
+
 export interface CaracteristicaMadurezItem extends MantenedorSimple {
   tipoDato?: TipoDatoMadurez
+  grupo?: GrupoCaracteristica
+  modoValor?: ModoValorCaracteristica
+  cantidadValores?: number | null
   unidadId?: number | null
   unidad?: { id: number; codigo: string; descripcion: string } | null
   especies?: { especieId: number; especie: { id: number; descripcion: string } }[]
@@ -60,6 +79,9 @@ export function CaracteristicaMadurezFormSheet({ item, open, onOpenChange }: Pro
   const [descripcionExtranjera, setDescripcionExtranjera] = useState('')
   const [tipoDato, setTipoDato] = useState<TipoDatoMadurez>('DECIMAL')
   const [unidadId, setUnidadId] = useState<number | null>(null)
+  const [grupo, setGrupo] = useState<GrupoCaracteristica>('MADUREZ')
+  const [modoValor, setModoValor] = useState<ModoValorCaracteristica>('UNICO')
+  const [cantidadValores, setCantidadValores] = useState('')
   const [especieIds, setEspecieIds] = useState<number[]>([])
   const [bloqueado, setBloqueado] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -87,6 +109,9 @@ export function CaracteristicaMadurezFormSheet({ item, open, onOpenChange }: Pro
       setDescripcionExtranjera(item.descripcionExtranjera ?? '')
       setTipoDato(item.tipoDato ?? 'DECIMAL')
       setUnidadId(item.unidadId ?? null)
+      setGrupo(item.grupo ?? 'MADUREZ')
+      setModoValor(item.modoValor ?? 'UNICO')
+      setCantidadValores(item.cantidadValores != null ? String(item.cantidadValores) : '')
       setEspecieIds((item.especies ?? []).map((e) => e.especieId))
       setBloqueado(item.bloqueado ?? false)
     } else {
@@ -95,6 +120,9 @@ export function CaracteristicaMadurezFormSheet({ item, open, onOpenChange }: Pro
       setDescripcionExtranjera('')
       setTipoDato('DECIMAL')
       setUnidadId(null)
+      setGrupo('MADUREZ')
+      setModoValor('UNICO')
+      setCantidadValores('')
       setEspecieIds([])
       setBloqueado(false)
     }
@@ -103,8 +131,12 @@ export function CaracteristicaMadurezFormSheet({ item, open, onOpenChange }: Pro
 
   const mutation = useMutation({
     mutationFn: async () => {
-      // La unidad no aplica a TEXTO: se envía null.
+      // La unidad no aplica a TEXTO: se envía null. TEXTO siempre es valor único.
+      const modo: ModoValorCaracteristica = tipoDato === 'TEXTO' ? 'UNICO' : modoValor
       const payload = {
+        grupo,
+        modoValor: modo,
+        cantidadValores: modo === 'MULTIPLE' ? parseInt(cantidadValores, 10) : null,
         descripcion: descripcion.trim(),
         descripcionExtranjera: descripcionExtranjera.trim() || undefined,
         tipoDato,
@@ -127,6 +159,10 @@ export function CaracteristicaMadurezFormSheet({ item, open, onOpenChange }: Pro
     const e: Record<string, string> = {}
     if (!isEdit && !codigo.trim()) e.codigo = 'El código es requerido'
     if (!descripcion.trim()) e.descripcion = 'La descripción es requerida'
+    if (tipoDato !== 'TEXTO' && modoValor === 'MULTIPLE') {
+      const n = Number(cantidadValores)
+      if (!Number.isInteger(n) || n < 2 || n > 50) e.cantidadValores = 'Indica una cantidad entre 2 y 50'
+    }
     setErrors(e)
     return Object.keys(e).length === 0
   }
@@ -143,8 +179,8 @@ export function CaracteristicaMadurezFormSheet({ item, open, onOpenChange }: Pro
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className='flex w-full flex-col sm:max-w-lg'>
         <SheetHeader>
-          <SheetTitle>{isEdit ? `Editar Indicador ${item?.codigo}` : 'Nuevo Indicador de Madurez'}</SheetTitle>
-          <SheetDescription>Indicador de madurez (ej. Firmeza, Brix): tipo de dato, unidad y especies para las que aplica.</SheetDescription>
+          <SheetTitle>{isEdit ? `Editar Indicador ${item?.codigo}` : 'Nuevo Indicador'}</SheetTitle>
+          <SheetDescription>Característica que se mide en el cierre de la inspección: de madurez (Firmeza, Brix) u otras mediciones (Temperatura). Tipo de dato, forma de captura, unidad y especies.</SheetDescription>
         </SheetHeader>
 
         <div className='flex-1 space-y-4 overflow-auto px-1 py-2'>
@@ -166,6 +202,19 @@ export function CaracteristicaMadurezFormSheet({ item, open, onOpenChange }: Pro
           </div>
 
           <div className='space-y-1.5'>
+            <Label>Grupo <span className='text-destructive'>*</span></Label>
+            <Select value={grupo} onValueChange={(v) => setGrupo(v as GrupoCaracteristica)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {(Object.keys(GRUPO_CARACTERISTICA_LABELS) as GrupoCaracteristica[]).map((g) => (
+                  <SelectItem key={g} value={g}>{GRUPO_CARACTERISTICA_LABELS[g]}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className='text-muted-foreground text-xs'>En el cierre de la inspección cada grupo se muestra en su propia sección.</p>
+          </div>
+
+          <div className='space-y-1.5'>
             <Label>Tipo de dato <span className='text-destructive'>*</span></Label>
             <Select value={tipoDato} onValueChange={(v) => setTipoDato(v as TipoDatoMadurez)}>
               <SelectTrigger><SelectValue /></SelectTrigger>
@@ -177,6 +226,35 @@ export function CaracteristicaMadurezFormSheet({ item, open, onOpenChange }: Pro
             </Select>
             <p className='text-muted-foreground text-xs'>Define cómo se ingresa el valor en el cierre de la inspección.</p>
           </div>
+
+          {tipoDato !== 'TEXTO' && (
+            <div className='space-y-1.5'>
+              <Label>Forma de captura <span className='text-destructive'>*</span></Label>
+              <Select value={modoValor} onValueChange={(v) => setModoValor(v as ModoValorCaracteristica)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(MODO_VALOR_LABELS) as ModoValorCaracteristica[]).map((m) => (
+                    <SelectItem key={m} value={m}>{MODO_VALOR_LABELS[m]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {modoValor === 'MULTIPLE' && (
+                <div className='flex items-center gap-2 pt-1'>
+                  <Input
+                    type='number'
+                    min={2}
+                    max={50}
+                    step={1}
+                    className='w-24'
+                    value={cantidadValores}
+                    onChange={(e) => setCantidadValores(e.target.value)}
+                  />
+                  <span className='text-muted-foreground text-xs'>valores por medición (ej. 10 frutos). Se registra además el promedio.</span>
+                </div>
+              )}
+              {errors.cantidadValores && <p className='text-xs text-destructive'>{errors.cantidadValores}</p>}
+            </div>
+          )}
 
           {tipoDato !== 'TEXTO' && (
             <div className='space-y-1.5'>
