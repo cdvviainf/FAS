@@ -85,7 +85,7 @@ export async function obtenerTipoCambioSugerido(monedaCodigo: string, fecha?: st
   if (monedaCodigo.toUpperCase() === 'CLP') return { valor: 1, fecha: null, moneda: 'CLP' }
   const tc = await obtenerTipoCambio(monedaCodigo, fecha ? new Date(fecha) : undefined)
   if ('error' in tc) throw new ValidationError(tc.error)
-  return { valor: tc.valor, fecha: tc.fecha, moneda: monedaCodigo }
+  return { valor: tc.valor, fecha: tc.fecha, moneda: monedaCodigo, fuente: tc.fuente }
 }
 
 // La Factura Nacional es en CLP: si la moneda de la proforma no es CLP, se exige

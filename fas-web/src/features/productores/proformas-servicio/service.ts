@@ -40,7 +40,7 @@ export const proformasProductorService = {
 
   // Tipo de cambio sugerido (CLP por 1 unidad) desde la fuente oficial, para el
   // botón "Obtener" del form cuando la moneda no es CLP.
-  async obtenerTipoCambio(moneda: string, fecha?: string): Promise<{ data: { valor: number; fecha: string | null; moneda: string } }> {
+  async obtenerTipoCambio(moneda: string, fecha?: string): Promise<{ data: { valor: number; fecha: string | null; moneda: string; fuente: string | null } }> {
     const sp: Record<string, string> = { moneda }
     if (fecha) sp.fecha = fecha
     return api.get('productores/proformas/tipo-cambio', { searchParams: sp }).json()

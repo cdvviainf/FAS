@@ -2,6 +2,7 @@ import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import { NotFoundError, ValidationError } from '../../../shared/errors.js'
 import { obtenerPdf } from '../../documentos/documentos.service.js'
 import { getEntidadParaDte } from '../facturacion/dte-emitidos.repository.js'
+import { obtenerTipoCambio } from '../facturacion/tipo-cambio.adapter.js'
 import * as repo from './generador-dte.repository.js'
 import type {
   ClaseDocumentoManual,
@@ -134,4 +135,15 @@ export async function obtenerDatosReceptor(entidadId: number) {
     { campo: 'comuna', etiqueta: 'Comuna', valor: c.comuna },
   ].map((x) => ({ ...x, valor: x.valor?.trim() ? x.valor.trim() : null }))
   return { campos, faltantes: campos.filter((x) => x.valor == null).map((x) => x.etiqueta) }
+}
+
+// Tipo de cambio sugerido (botón "Obtener", 2026-11-30) — mismo criterio que las
+// Proformas: CLP = 1; otra moneda = fuentes configuradas (Integraciones TC_*),
+// paridad de la fecha del documento (o día hábil anterior). Devuelve la fecha
+// real de la paridad para mostrarla junto al valor.
+export async function obtenerTipoCambioSugerido(monedaCodigo: string, fecha?: string) {
+  if (monedaCodigo.toUpperCase() === 'CLP') return { valor: 1, fecha: null, moneda: 'CLP', fuente: null }
+  const tc = await obtenerTipoCambio(monedaCodigo, fecha ? new Date(fecha) : undefined)
+  if ('error' in tc) throw new ValidationError(tc.error)
+  return { valor: tc.valor, fecha: tc.fecha, moneda: monedaCodigo, fuente: tc.fuente }
 }

@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Icons } from '@/components/icons'
 import { formatMonto, formatFechaCorta } from '@/lib/format'
+import { TipoCambioFecha } from '@/components/shared/tipo-cambio-fecha'
 import { usePuedeEscribir } from '@/hooks/use-item-acceso'
 import { facturaNacionalPorIdOptions, facturasNacionalKeys } from '../queries'
 import { facturaNacionalService, hoyFecha } from '../service'
@@ -81,6 +82,8 @@ function Detalle({ factura }: { factura: FacturaNacional }) {
   const [tipoCambio, setTipoCambio] = useState(factura.tipoCambio ?? '')
   // Fecha de la paridad usada (null = ingreso manual) — se persiste (VN-QA-002).
   const [fechaTipoCambio, setFechaTipoCambio] = useState<string | null>(factura.fechaTipoCambio?.slice(0, 10) ?? null)
+  // Fuente del TC traído por API en esta sesión (no se persiste; solo informativa).
+  const [fuenteTipoCambio, setFuenteTipoCambio] = useState<string | null>(null)
   const [lineas, setLineas] = useState<LineaEdit[]>(
     factura.lineas.map((l) => ({
       descripcion: l.descripcion,
@@ -162,8 +165,9 @@ function Detalle({ factura }: { factura: FacturaNacional }) {
     onSuccess: ({ data }) => {
       setTipoCambio(String(data.valor))
       setFechaTipoCambio(data.fecha)
+      setFuenteTipoCambio(data.fuente ?? null)
       setDirty(true)
-      toast.success(`Tipo de cambio ${data.valor} CLP/${data.moneda} (${data.fecha})`)
+      toast.success(`Tipo de cambio ${data.valor} CLP/${data.moneda} al ${formatFechaCorta(data.fecha)}`)
     },
     onError: (e: Error) => toast.error(e.message || 'No se pudo obtener el tipo de cambio'),
   })
@@ -486,6 +490,7 @@ function Detalle({ factura }: { factura: FacturaNacional }) {
                   </Button>
                 )}
               </div>
+              <TipoCambioFecha fecha={fechaTipoCambio} fuente={fechaTipoCambio ? fuenteTipoCambio : null} />
               <p className='text-muted-foreground text-xs'>
                 Los precios se ingresan en {monedaOrigen} y se facturan en CLP convertidos con este valor.
               </p>

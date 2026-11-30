@@ -28,7 +28,7 @@ import { condicionesPagoService } from '@/features/condiciones-pago/service'
 import { FECHA_REFERENCIA_LABELS } from '@/features/condiciones-pago/types'
 import type { MantenedorSimple, MantenedorSimpleListResponse } from '@/features/mantenedor-simple/types'
 import { entidadesService } from '@/features/entidades/service'
-import { formatMonto } from '@/lib/format'
+import { formatFechaCorta, formatMonto } from '@/lib/format'
 import { proformaProductorDetailOptions, proformasProductorKeys } from '../queries'
 import { proformasProductorService } from '../service'
 import type {
@@ -36,6 +36,7 @@ import type {
   ProformaProductorLineaInput,
 } from '../types'
 import { ESTADO_PROFORMA_PRODUCTOR_LABELS } from '../types'
+import { TipoCambioFecha } from '@/components/shared/tipo-cambio-fecha'
 
 const monedasService = createMantenedorService('monedas')
 const formasPagoService = createMantenedorService('formas-pago')
@@ -235,13 +236,20 @@ export function ProformaProductorForm({ proformaProductorId }: ProformaProductor
     },
   })
 
+  // TC traído por API (2026-11-30): su fecha de paridad se muestra bajo el campo
+  // mientras el valor y la moneda sigan siendo los obtenidos (editar a mano o
+  // cambiar de moneda la oculta — ya no es esa paridad).
+  const [tcObtenido, setTcObtenido] = useState<{ valor: string; monedaId: number; fecha: string | null; fuente: string | null } | null>(null)
+  const tcVigente = tcObtenido && tcObtenido.valor === fields.tipoCambio && tcObtenido.monedaId === fields.monedaId ? tcObtenido : null
+
   const obtenerTcMutation = useMutation({
     mutationFn: (v: { monedaId: number; codigo: string }) => proformasProductorService.obtenerTipoCambio(v.codigo),
     onSuccess: (res, v) => {
       // Descartar si la moneda cambió mientras se consultaba (race USD→EUR).
       if (monedaIdActualRef.current !== v.monedaId) return
       setFields((f) => ({ ...f, tipoCambio: String(res.data.valor) }))
-      toast.success(`Tipo de cambio ${res.data.valor}${res.data.fecha ? ` (${res.data.fecha})` : ''}`)
+      setTcObtenido({ valor: String(res.data.valor), monedaId: v.monedaId, fecha: res.data.fecha, fuente: res.data.fuente ?? null })
+      toast.success(`Tipo de cambio ${res.data.valor}${res.data.fecha ? ` al ${formatFechaCorta(res.data.fecha)}` : ''}`)
     },
     onError: (e: Error) => toast.error(e.message || 'No se pudo obtener el tipo de cambio — ingrésalo manualmente'),
   })
@@ -452,6 +460,7 @@ export function ProformaProductorForm({ proformaProductorId }: ProformaProductor
                       Obtener
                     </Button>
                   </div>
+                  <TipoCambioFecha fecha={tcVigente?.fecha} fuente={tcVigente?.fuente} />
                   {errors.tipoCambio && <p className='text-xs text-destructive'>{errors.tipoCambio}</p>}
                   <p className='text-xs text-muted-foreground'>
                     CLP por 1 {monedaSeleccionada?.codigo ?? 'unidad'}. Se usa para convertir la Factura Nacional a CLP.

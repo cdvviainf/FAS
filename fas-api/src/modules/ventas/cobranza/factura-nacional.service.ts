@@ -993,7 +993,7 @@ export async function obtenerTipoCambioSugerido(id: number, fecha?: string) {
   const monedaOrigen = embarque?.notaVenta.moneda.codigo ?? ''
   const tc = await obtenerTipoCambio(monedaOrigen, fecha ? new Date(fecha) : undefined)
   if ('error' in tc) throw new ValidationError(tc.error)
-  return { valor: tc.valor, fecha: tc.fecha, moneda: monedaOrigen }
+  return { valor: tc.valor, fecha: tc.fecha, moneda: monedaOrigen, fuente: tc.fuente }
 }
 
 export async function reabrirFactura(id: number) {

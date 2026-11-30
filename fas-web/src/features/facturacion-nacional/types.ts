@@ -189,6 +189,7 @@ export interface TipoCambioSugerido {
   valor: number
   fecha: string
   moneda: string
+  fuente?: string | null
 }
 
 export interface FacturasNacionalListFilters {

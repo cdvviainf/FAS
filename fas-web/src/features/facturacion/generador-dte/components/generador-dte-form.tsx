@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -25,7 +25,8 @@ import { FECHA_REFERENCIA_LABELS } from '@/features/condiciones-pago/types'
 import { entidadesService } from '@/features/entidades/service'
 import { articulosService } from '@/features/materiales/articulos/service'
 import { facturaNacionalService } from '@/features/facturacion-nacional/service'
-import { formatMonto } from '@/lib/format'
+import { formatFechaCorta, formatMonto } from '@/lib/format'
+import { TipoCambioFecha } from '@/components/shared/tipo-cambio-fecha'
 import { generadorDteDetailOptions, generadorDteKeys, generadorDteReceptorOptions } from '../queries'
 import { generadorDteService } from '../service'
 import {
@@ -148,6 +149,27 @@ export function GeneradorDteForm({ documentoId }: GeneradorDteFormProps) {
 
   const monedaSeleccionada = (monedasData?.data ?? []).find((m) => m.id === monedaId)
   const esMonedaNoClp = !!monedaSeleccionada && monedaSeleccionada.codigo !== 'CLP'
+
+  // Tipo de cambio por API (botón "Obtener", 2026-11-30) — paridad de la fecha
+  // del documento. La fecha se muestra bajo el campo mientras el valor y la
+  // moneda sigan siendo los obtenidos (editar a mano o cambiar de moneda la oculta).
+  const monedaIdActualRef = useRef(monedaId)
+  useEffect(() => {
+    monedaIdActualRef.current = monedaId
+  }, [monedaId])
+  const [tcObtenido, setTcObtenido] = useState<{ valor: string; monedaId: number; fecha: string | null; fuente: string | null } | null>(null)
+  const tcVigente = tcObtenido && tcObtenido.valor === tipoCambio && tcObtenido.monedaId === monedaId ? tcObtenido : null
+  const obtenerTc = useMutation({
+    mutationFn: (v: { monedaId: number; codigo: string; fecha?: string }) => generadorDteService.obtenerTipoCambio(v.codigo, v.fecha),
+    onSuccess: (res, v) => {
+      // Descartar si la moneda cambió mientras se consultaba.
+      if (monedaIdActualRef.current !== v.monedaId) return
+      setTipoCambio(String(res.data.valor))
+      setTcObtenido({ valor: String(res.data.valor), monedaId: v.monedaId, fecha: res.data.fecha, fuente: res.data.fuente ?? null })
+      toast.success(`Tipo de cambio ${res.data.valor}${res.data.fecha ? ` al ${formatFechaCorta(res.data.fecha)}` : ''}`)
+    },
+    onError: (e: Error) => toast.error(e.message || 'No se pudo obtener el tipo de cambio — ingrésalo manualmente'),
+  })
 
   const condicionPagoSeleccionada = (condicionesPagoData?.data ?? []).find((c) => c.id === condicionPagoId)
   const cuotasPreview = condicionPagoSeleccionada?.cuotas ?? []
@@ -507,12 +529,25 @@ export function GeneradorDteForm({ documentoId }: GeneradorDteFormProps) {
               {esMonedaNoClp && (
                 <div className='space-y-1.5'>
                   <Label>Tipo de cambio <span className='text-destructive'>*</span></Label>
-                  <Input
-                    type='number' min='0' step='0.0001' inputMode='decimal'
-                    placeholder={`CLP por 1 ${monedaCodigo}`}
-                    value={tipoCambio}
-                    onChange={(e) => setTipoCambio(e.target.value)}
-                  />
+                  <div className='flex gap-2'>
+                    <Input
+                      type='number' min='0' step='0.0001' inputMode='decimal'
+                      placeholder={`CLP por 1 ${monedaCodigo}`}
+                      value={tipoCambio}
+                      onChange={(e) => setTipoCambio(e.target.value)}
+                      className='flex-1'
+                    />
+                    <Button
+                      type='button'
+                      variant='outline'
+                      onClick={() => obtenerTc.mutate({ monedaId, codigo: monedaCodigo, fecha: fechaDocumento || undefined })}
+                      isLoading={obtenerTc.isPending}
+                      disabled={soloLectura || !monedaCodigo}
+                    >
+                      Obtener
+                    </Button>
+                  </div>
+                  <TipoCambioFecha fecha={tcVigente?.fecha} fuente={tcVigente?.fuente} />
                   {errors.tipoCambio && <p className='text-xs text-destructive'>{errors.tipoCambio}</p>}
                 </div>
               )}

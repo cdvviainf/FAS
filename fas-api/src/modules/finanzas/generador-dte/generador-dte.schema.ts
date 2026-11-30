@@ -93,3 +93,19 @@ export const documentoManualListQuerySchema = z.object({
 
 export type DocumentoManualCreateBody = z.infer<typeof documentoManualCreateSchema>
 export type DocumentoManualUpdateBody = z.infer<typeof documentoManualUpdateSchema>
+
+// Tipo de cambio sugerido (botón "Obtener", 2026-11-30) — mismo contrato que las
+// Proformas: moneda + fecha opcional del documento (YYYY-MM-DD, fecha real).
+export const tipoCambioQuerySchema = z.object({
+  moneda: z.string().trim().min(1, 'La moneda es requerida'),
+  fecha: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (YYYY-MM-DD)')
+    .refine((v) => {
+      const [a, m, d] = v.split('-').map(Number)
+      const f = new Date(Date.UTC(a, m - 1, d))
+      return f.getUTCFullYear() === a && f.getUTCMonth() === m - 1 && f.getUTCDate() === d
+    }, 'Fecha inválida')
+    .optional(),
+})

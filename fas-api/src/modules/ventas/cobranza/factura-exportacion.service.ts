@@ -1247,7 +1247,7 @@ export async function obtenerTipoCambioSugerido(id: number, fecha?: Date) {
   const fechaEfectiva = fecha ?? factura.fechaDocumento ?? undefined
   const tc = await obtenerTipoCambio(embarque.notaVenta.moneda.codigo, fechaEfectiva)
   if ('error' in tc) throw new ValidationError(tc.error)
-  return { valor: tc.valor, fecha: tc.fecha, moneda: embarque.notaVenta.moneda.codigo }
+  return { valor: tc.valor, fecha: tc.fecha, moneda: embarque.notaVenta.moneda.codigo, fuente: tc.fuente }
 }
 
 export async function listarFacturas(filters: FacturasExportacionListFilters) {

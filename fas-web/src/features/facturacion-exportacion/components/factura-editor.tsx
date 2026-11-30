@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { Icons } from '@/components/icons'
 import { AlertModal } from '@/components/modal/alert-modal'
 import { formatMonto } from '@/lib/format'
+import { TipoCambioFecha } from '@/components/shared/tipo-cambio-fecha'
 import { usePuedeEscribir } from '@/hooks/use-item-acceso'
 import { facturasKeys } from '../queries'
 import { facturaExportacionService, hoyFecha, proformaService } from '../service'
@@ -102,6 +103,8 @@ export function FacturaEditor({ factura }: { factura: FacturaExportacion }) {
   const esMonedaExtranjera = factura.moneda.codigo !== 'CLP'
   const [tipoCambio, setTipoCambio] = useState<string>(factura.tipoCambio ?? '')
   const [fechaTipoCambio, setFechaTipoCambio] = useState<string | null>(factura.fechaTipoCambio)
+  // Fuente del TC traído por API en esta sesión (no se persiste; solo informativa).
+  const [fuenteTipoCambio, setFuenteTipoCambio] = useState<string | null>(null)
   const [observaciones, setObservaciones] = useState<string>(factura.observaciones ?? '')
 
   // El DTE del SII (110) se emite siempre en español (2026-11-13): el idioma de
@@ -279,6 +282,7 @@ export function FacturaEditor({ factura }: { factura: FacturaExportacion }) {
     onSuccess: ({ data }) => {
       setTipoCambio(String(data.valor))
       setFechaTipoCambio(data.fecha)
+      setFuenteTipoCambio(data.fuente ?? null)
       setDirty(true)
       toast.success(`Tipo de cambio ${data.valor} CLP/${data.moneda} (${data.fecha})`)
     },
@@ -522,11 +526,8 @@ export function FacturaEditor({ factura }: { factura: FacturaExportacion }) {
                   <Icons.download className='mr-2 h-4 w-4' /> Obtener
                 </Button>
               </div>
-              <p className='text-muted-foreground text-xs'>
-                {fechaTipoCambio
-                  ? `Dólar/euro observado del Banco Central · ${fechaTipoCambio.slice(0, 10)}`
-                  : 'El SII lo exige para facturar en moneda extranjera.'}
-              </p>
+              <TipoCambioFecha fecha={fechaTipoCambio} fuente={fechaTipoCambio ? fuenteTipoCambio : null} />
+              <p className='text-muted-foreground text-xs'>El SII lo exige para facturar en moneda extranjera.</p>
             </div>
           )}
           <div className='w-full space-y-1.5'>

@@ -36,6 +36,13 @@ export const generadorDteService = {
     return api.get(`generador-dte/receptor/${entidadId}`).json()
   },
 
+  // Tipo de cambio sugerido (botón "Obtener", 2026-11-30): CLP por 1 unidad de
+  // la moneda a la fecha del documento, desde las fuentes configuradas (TC_*).
+  async obtenerTipoCambio(moneda: string, fecha?: string): Promise<{ data: { valor: number; fecha: string | null; moneda: string; fuente: string | null } }> {
+    const searchParams: Record<string, string> = { moneda }
+    if (fecha) searchParams.fecha = fecha
+    return api.get('generador-dte/tipo-cambio', { searchParams }).json()
+  },
   async anular(id: number): Promise<{ data: DocumentoManualDetalle }> {
     return api.post(`generador-dte/${id}/anular`).json()
   },

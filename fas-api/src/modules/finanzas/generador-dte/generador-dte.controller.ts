@@ -5,6 +5,7 @@ import {
   documentoManualParamsSchema,
   documentoManualListQuerySchema,
   receptorParamsSchema,
+  tipoCambioQuerySchema,
 } from './generador-dte.schema.js'
 import * as service from './generador-dte.service.js'
 
@@ -51,4 +52,9 @@ export async function descargarPdfBorrador(req: FastifyRequest, reply: FastifyRe
 export async function datosReceptor(req: FastifyRequest, reply: FastifyReply) {
   const { entidadId } = receptorParamsSchema.parse(req.params)
   return reply.send({ data: await service.obtenerDatosReceptor(entidadId) })
+}
+
+export async function tipoCambio(req: FastifyRequest, reply: FastifyReply) {
+  const { moneda, fecha } = tipoCambioQuerySchema.parse(req.query)
+  return reply.send({ data: await service.obtenerTipoCambioSugerido(moneda, fecha) })
 }
