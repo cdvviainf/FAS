@@ -359,12 +359,10 @@ export async function listarResponsablesVenta() {
 }
 
 export async function crearNotaVenta(body: NotaVentaCreateInput, creadoPor: string) {
-  // Si el body OMITE exportador (undefined), se defaultea al de la empresa activa
-  // (Agrosan) para consumidores de API que no lo envíen. Un `null` EXPLÍCITO
-  // ("Sin exportador" en el form) se respeta — no se re-asigna (AVR-QA-R1-001).
-  if (body.exportadorId === undefined) {
-    const porDefecto = await repo.getExportadorPorDefecto()
-    if (porDefecto) body = { ...body, exportadorId: porDefecto.id }
+  // Exportador OBLIGATORIO (2026-11-30): si no viene, se usa el de la empresa
+  // activa. Supersede AVR-QA-R1-001 ("Sin exportador" ya no existe).
+  if (body.exportadorId == null) {
+    body = { ...body, exportadorId: await exportadorPorDefectoObligatorio() }
   }
   // Responsable de venta: por defecto el usuario digitador (si se omite).
   if (body.responsableVentaId === undefined) body = { ...body, responsableVentaId: creadoPor }
@@ -376,8 +374,25 @@ export async function crearNotaVenta(body: NotaVentaCreateInput, creadoPor: stri
   return ejecutarConFkTraducida(() => repo.createNotaVenta({ ...body, temporadaId }, creadoPor))
 }
 
+// Exportador por defecto obligatorio (2026-11-30): la entidad EXPORTADORA de la
+// empresa activa. Si no existe, el error indica cómo resolverlo.
+async function exportadorPorDefectoObligatorio(): Promise<number> {
+  const porDefecto = await repo.getExportadorPorDefecto()
+  if (!porDefecto) {
+    throw new ValidationError(
+      'El exportador es obligatorio y no se encontró la exportadora de la empresa activa: crea (o marca con tipo Exportador) la entidad con el RUT de la empresa en Entidades, o selecciona un exportador.',
+    )
+  }
+  return porDefecto.id
+}
+
 export async function actualizarNotaVenta(id: number, body: NotaVentaUpdateInput, actualizadoPor: string) {
   const existente = await obtenerNotaVenta(id)
+  // Exportador obligatorio (2026-11-30): no se puede quitar. Los Cierres antiguos
+  // sin exportador lo toman de la empresa activa al editarse.
+  if (body.exportadorId === null || (body.exportadorId === undefined && existente.exportadorId == null)) {
+    body = { ...body, exportadorId: await exportadorPorDefectoObligatorio() }
+  }
   requireAbierta(existente)
   await requireEditorCierre(existente, actualizadoPor)
   rechazarCambioTemporada(body.temporadaId, existente.temporadaId)
@@ -404,6 +419,7 @@ export async function actualizarNotaVenta(id: number, body: NotaVentaUpdateInput
 
   const efectivo: ReferenciasHeader = {
     clienteId: body.clienteId ?? existente.clienteId,
+    exportadorId: body.exportadorId ?? existente.exportadorId,
     compradorContactoId: body.compradorContactoId !== undefined ? body.compradorContactoId : existente.compradorContactoId,
     notifyId: body.notifyId !== undefined ? body.notifyId : existente.notifyId,
     consignatarioId: body.consignatarioId !== undefined ? body.consignatarioId : existente.consignatarioId,
@@ -445,7 +461,9 @@ export async function duplicarNotaVenta(id: number, userId: string) {
   }
   // El duplicado es un Cierre nuevo: toma la temporada del selector superior.
   const temporadaId = await temporadaDelRegistro(new Date(), origen.temporadaId)
-  return ejecutarConFkTraducida(() => repo.duplicarNotaVenta(id, userId, userId, temporadaId))
+  // Exportador obligatorio (2026-11-30): si el origen no tenía, el de la empresa.
+  const exportadorId = origen.exportadorId ?? (await exportadorPorDefectoObligatorio())
+  return ejecutarConFkTraducida(() => repo.duplicarNotaVenta(id, userId, userId, temporadaId, exportadorId))
 }
 
 export async function eliminarNotaVenta(id: number, eliminadoPor: string) {

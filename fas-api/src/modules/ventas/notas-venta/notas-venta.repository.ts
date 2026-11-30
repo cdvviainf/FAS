@@ -347,7 +347,7 @@ export async function updateNotaVenta(id: number, data: NotaVentaUpdateInput, ac
 // re-snapshotean desde la Condición de Pago VIGENTE (no se copia el snapshot
 // del origen) y se resuelven contra las líneas copiadas. Todo en una sola
 // transacción con el mismo lock de folio que createNotaVenta.
-export async function duplicarNotaVenta(origenId: number, creadoPor: string, responsableVentaId: string | null, temporadaId: number) {
+export async function duplicarNotaVenta(origenId: number, creadoPor: string, responsableVentaId: string | null, temporadaId: number, exportadorId: number) {
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_NOTA_VENTA}::int, 0)`
 
@@ -371,7 +371,7 @@ export async function duplicarNotaVenta(origenId: number, creadoPor: string, res
         temporadaId,
         tipoVenta: origen.tipoVenta,
         clienteId: origen.clienteId,
-        exportadorId: origen.exportadorId,
+        exportadorId,
         compradorContactoId: origen.compradorContactoId,
         notifyId: origen.notifyId,
         consignatarioId: origen.consignatarioId,
@@ -566,15 +566,24 @@ export async function getEntidadTipos(ids: number[]) {
 export async function getExportadorPorDefecto() {
   const empresaId = getEmpresaIdActual()
   if (!empresaId) return null
-  const empresa = await prisma.empresa.findUnique({ where: { id: empresaId }, select: { rut: true } })
-  if (!empresa?.rut) return null
+  const empresa = await prisma.empresa.findUnique({ where: { id: empresaId }, select: { rut: true, razonSocial: true } })
+  if (!empresa) return null
   const norm = (s: string) => s.replace(/[.\-\s]/g, '').toUpperCase()
-  const rutEmpresa = norm(empresa.rut)
   const exportadoras = await prisma.entidad.findMany({
     where: { eliminadoEn: null, activo: true, tipos: { has: 'EXPORTADORA' } },
     select: { id: true, codigo: true, descripcion: true, razonSocial: true, identificador: true },
   })
-  return exportadoras.find((e) => e.identificador && norm(e.identificador) === rutEmpresa) ?? null
+  // 1) Por RUT de la empresa. 2) Respaldo (2026-11-30): misma razón social, para
+  // empresas sin RUT cargado o con la entidad registrada con otro formato.
+  if (empresa.rut) {
+    const rutEmpresa = norm(empresa.rut)
+    const porRut = exportadoras.find((e) => e.identificador && norm(e.identificador) === rutEmpresa)
+    if (porRut) return porRut
+  }
+  const nombre = (s: string | null) => (s ?? '').normalize('NFD').replace(/[\u0300-\u036f.,]/g, '').replace(/\s+/g, ' ').trim().toUpperCase()
+  const razon = nombre(empresa.razonSocial)
+  if (!razon) return null
+  return exportadoras.find((e) => nombre(e.razonSocial) === razon || nombre(e.descripcion) === razon) ?? null
 }
 
 export async function getDireccion(direccionId: number) {

@@ -416,32 +416,32 @@ export function NotaVentaForm({ notaVentaId }: NotaVentaFormProps) {
     }
   }, [isEdit, fields.clienteId, clientePlaceholder])
 
-  // Exportador por defecto (2026-10-21): al crear, se precarga la EXPORTADORA de
-  // la empresa activa (Agrosan). Editable. No aplica al editar.
-  const { data: exportadorDefaultData } = useQuery({
+  // Exportador OBLIGATORIO (2026-11-30): se precarga la EXPORTADORA de la
+  // empresa activa al crear y también al editar un Cierre antiguo sin
+  // exportador. Editable, pero no se puede dejar vacío.
+  const { data: exportadorDefaultData, isFetched: exportadorDefaultCargado } = useQuery({
     queryKey: ['exportador-predeterminado'],
     queryFn: () => notasVentaService.exportadorPredeterminado(),
-    enabled: !isEdit,
     staleTime: 5 * 60_000,
   })
-  // Precarga el default UNA sola vez (al llegar el dato), no cada vez que el
-  // campo queda en null — si no, elegir "Sin exportador" (null) se re-pisaría
-  // con el default (AVR-QA-R1-001).
   const exportadorInitRef = useRef(false)
   useEffect(() => {
-    if (isEdit || exportadorInitRef.current) return
+    if (exportadorInitRef.current) return
+    if (isEdit && isLoading) return
     const def = exportadorDefaultData?.data
     if (def) {
       exportadorInitRef.current = true
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setFields((f) => ({ ...f, exportadorId: def.id }))
+      setFields((f) => (f.exportadorId ? f : { ...f, exportadorId: def.id }))
     }
-  }, [isEdit, exportadorDefaultData])
+  }, [isEdit, isLoading, exportadorDefaultData])
+  const sinExportadorEmpresa = exportadorDefaultCargado && !exportadorDefaultData?.data
 
   function validate(): boolean {
     const e: Record<string, string> = {}
     if (!fields.fecha) e.fecha = 'La fecha es requerida'
     if (!fields.clienteId) e.clienteId = 'El cliente es requerido'
+    if (!fields.exportadorId) e.exportadorId = 'El exportador es requerido'
     if (!fields.tipoEmbarqueId) e.tipoEmbarqueId = 'El tipo de embarque es requerido'
     if (!fields.mercadoId) e.mercadoId = 'El mercado es requerido'
     if (!fields.paisDestinoId) e.paisDestinoId = 'El país destino es requerido'
@@ -835,17 +835,22 @@ export function NotaVentaForm({ notaVentaId }: NotaVentaFormProps) {
           {/* Fila 2: Exportador (2 columnas), Responsable de Venta */}
           <div className='grid gap-4 sm:grid-cols-3'>
             <div className='space-y-1.5 sm:col-span-2'>
-              <Label>Exportador</Label>
+              <Label>Exportador <span className='text-destructive'>*</span></Label>
               <Combobox
                 value={fields.exportadorId ? String(fields.exportadorId) : ''}
-                onChange={(v) => setFields((f) => ({ ...f, exportadorId: Number(v) }))}
-                placeholder='Sin exportador'
+                onChange={(v) => setFields((f) => ({ ...f, exportadorId: v ? Number(v) : f.exportadorId }))}
+                placeholder='Seleccionar exportador...'
                 searchPlaceholder='Buscar exportador...'
-                noneLabel='Sin definir'
-                onNone={() => setFields((f) => ({ ...f, exportadorId: null }))}
                 options={exportadores.map((e) => ({ value: String(e.id), label: e.descripcion }))}
               />
-              <p className='text-muted-foreground text-xs'>Por defecto, la exportadora de la empresa (Agrosan). Editable.</p>
+              {sinExportadorEmpresa ? (
+                <p className='text-xs text-amber-600'>
+                  No se encontró la exportadora de la empresa activa: crea en Entidades la entidad con el RUT de la empresa y tipo Exportador, o selecciona una.
+                </p>
+              ) : (
+                <p className='text-muted-foreground text-xs'>Por defecto, la exportadora de la empresa activa. Editable.</p>
+              )}
+              {errors.exportadorId && <p className='text-xs text-destructive'>{errors.exportadorId}</p>}
             </div>
             <div className='space-y-1.5'>
               <Label>Responsable de Venta</Label>
