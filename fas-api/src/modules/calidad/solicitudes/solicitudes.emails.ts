@@ -54,16 +54,16 @@ function textoMadurez(m: NonNullable<SolicitudParaCorreo['madurez']>[number]): s
 // Resultado del cierre POR LÍNEA (2026-11-03): veredicto + defectos + madurez.
 function bloqueResultadoCierre(s: SolicitudParaCorreo): string {
   if (!s.lineas || s.lineas.length === 0) return ''
-  const bloques = s.lineas.map((l, i) => {
+  const bloques = s.lineas.map((l) => {
     const defs = (s.defectos ?? []).filter((d) => d.solicitudLineaId === l.id).map(textoDefecto)
     const mads = (s.madurez ?? []).filter((m) => m.solicitudLineaId === l.id).map(textoMadurez)
     const veredicto = l.estadoCierre ? (RESULTADO_LINEA_LABELS[l.estadoCierre] ?? l.estadoCierre) : 'Pendiente'
     const items = [...defs, ...mads]
-    return `<p style="margin:6px 0 2px"><strong>Línea ${i + 1}</strong> — ${esc(l.especie.descripcion)} · ${esc(l.variedad.descripcion)}: <strong>${esc(veredicto)}</strong></p>${
+    return `<p style="margin:6px 0 2px">${esc(l.especie.descripcion)} · ${esc(l.variedad.descripcion)}: <strong>${esc(veredicto)}</strong></p>${
       items.length > 0 ? `<ul style="margin:0 0 4px 18px;padding:0">${items.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''
     }`
   })
-  return `<div style="margin-top:8px"><h4 style="margin:12px 0 4px">Resultado por línea</h4>${bloques.join('')}</div>`
+  return `<div style="margin-top:8px"><h4 style="margin:12px 0 4px">Resultado</h4>${bloques.join('')}</div>`
 }
 
 const fmtFechaCorta = new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeZone: 'America/Santiago' })
@@ -124,7 +124,7 @@ function bloqueLineas(lineas: SolicitudParaCorreo['lineas']): string {
       l.calidades.length > 0 ? fila('Calidades permitidas', l.calidades.map((c) => esc(`${c.notaCalidad.descripcion}/${c.notaCondicion.descripcion}`)).join(', ')) : '',
       l.cantidadPallets != null ? fila('Cant. pallets', String(l.cantidadPallets)) : '',
     ].join('')
-    return `<h4 style="margin:12px 0 4px">Línea ${i + 1}</h4><table style="border-collapse:collapse;font-size:14px">${filas}</table>`
+    return `<table style="border-collapse:collapse;font-size:14px;${i > 0 ? 'margin-top:10px;border-top:1px solid #ddd' : ''}">${filas}</table>`
   })
   return `<div style="margin-top:8px"><h4 style="margin:12px 0 4px">Detalle de producto</h4>${bloques.join('')}</div>`
 }
@@ -182,7 +182,7 @@ function bloqueArchivosCierre(a: { adjuntos: string[]; enSistema: string[] }): s
 
 export function correoCierre(s: SolicitudParaCorreo, comentarios: string, archivos: { adjuntos: string[]; enSistema: string[] }, resultado: 'APROBADA' | 'RECHAZADA' | 'OBJETADA' | 'MIXTO') {
   // MIXTO = cierre por línea con veredictos distintos (ver detalle por línea).
-  const label = resultado === 'MIXTO' ? 'CERRADA (resultado por línea)' : resultado
+  const label = resultado === 'MIXTO' ? 'CERRADA' : resultado
   return {
     subject: `[FAS] Solicitud de inspección ${s.codigo} ${label}`,
     html: envolver(
