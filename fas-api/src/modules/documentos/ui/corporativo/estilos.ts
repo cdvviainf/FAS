@@ -141,3 +141,27 @@ export const cabeceraCorporativaCss = `
   /* Subtítulo opcional bajo la línea de N°/fecha (ej. "Venta internacional"). */
   .oc3-cab-subtitulo { font-size: 10pt; letter-spacing: 1.2pt; color: ${AZUL}; margin-top: 0.5mm; }
 `
+
+// Cabecera con TÍTULO EN LA BANDA (2026-11-30, CabeceraTitulo): logo a la
+// izquierda y bloque del documento (título, N° | fecha, subtítulo, etiqueta
+// Borrador/Copia) a la derecha, donde antes iba la imagen de la especie.
+// Constante NUEVA y autocontenida (clases oc4-*): no altera ocV3Css ni
+// cabeceraCorporativaCss, que siguen usando las versiones ya emitidas.
+export const cabeceraTituloCss = `
+  .oc4-cab { display: flex; justify-content: space-between; align-items: center; gap: 6mm; min-height: 22mm; margin-bottom: 4mm; }
+  .oc4-cab-logo { height: 22mm; flex: 0 0 auto; display: flex; align-items: center; }
+  .oc4-cab-logo img { height: 100%; max-width: 80mm; object-fit: contain; object-position: left center; display: block; }
+  .oc4-cab-info { flex: 0 1 auto; min-width: 0; color: ${AZUL}; }
+  .oc4-cab-titulo { font-size: 20pt; font-weight: 800; letter-spacing: 0.3pt; line-height: 1.1; text-transform: uppercase; }
+  .oc4-cab-numero { font-size: 11pt; margin-top: 1mm; }
+  .oc4-sep { color: ${BORDE}; margin: 0 2mm; }
+  .oc4-cab-subtitulo { font-size: 10pt; letter-spacing: 1.2pt; margin-top: 0.5mm; }
+  .oc4-cab-estado { margin-top: 1.5mm; }
+  .oc4-cab .oc3-estado { display: inline-flex; align-items: center; gap: 1.5mm; padding: 1.2mm 4mm; border-radius: 1.8mm; font-weight: 800; font-size: 9pt; letter-spacing: 0.4pt; background: #D3E2F0; color: ${AZUL}; white-space: nowrap; }
+  .oc4-cab .oc3-estado-fecha { font-weight: 600; font-size: 8pt; margin-left: 1mm; }
+  /* Hojas siguientes (Términos de la OC): misma disposición, más baja. */
+  .oc4-cab--compacta { min-height: 18mm; margin-bottom: 5mm; }
+  .oc4-cab--compacta .oc4-cab-logo { height: 18mm; }
+  .oc4-cab--compacta .oc4-cab-titulo { font-size: 16pt; }
+  .oc4-cab--compacta .oc4-cab-numero { font-size: 10pt; }
+`

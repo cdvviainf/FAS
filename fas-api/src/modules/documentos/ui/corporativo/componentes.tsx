@@ -85,3 +85,42 @@ export function CabeceraCorporativa(props: {
 }
 
 export { ICONOS, type NombreIcono }
+
+// Cabecera con TÍTULO EN LA BANDA (2026-11-30): reemplaza la imagen de la
+// especie por el bloque del documento — logo de la empresa a la izquierda y, a
+// la derecha, el TIPO DE DOCUMENTO, N° | fecha de emisión, subtítulo y etiqueta
+// Borrador/Copia. Componente NUEVO: CabeceraCorporativa no se toca para que las
+// versiones ya emitidas se reimpriman idénticas (Etapa 4 §8). Estilos:
+// cabeceraTituloCss (estilos.ts).
+export function CabeceraTitulo(props: {
+  logoDataUri?: string | null
+  titulo: string
+  etiquetaNumero: string
+  numero: string
+  etiquetaFecha?: string | null // null/'' → solo la fecha, sin etiqueta
+  fecha: string
+  subtitulo?: string | null
+  marca?: MarcaEstado
+  textoBorrador: string
+  textoCopia: string
+  compacta?: boolean // hojas siguientes (ej. Términos de la OC): banda más baja
+}) {
+  return (
+    <header className={`oc4-cab${props.compacta ? ' oc4-cab--compacta' : ''}`}>
+      <div className='oc4-cab-logo'>{props.logoDataUri && <img src={props.logoDataUri} alt='' />}</div>
+      <div className='oc4-cab-info'>
+        <div className='oc4-cab-titulo'>{props.titulo}</div>
+        <div className='oc4-cab-numero'>
+          <strong>{props.etiquetaNumero} {props.numero}</strong> <span className='oc4-sep'>|</span>{' '}
+          {props.etiquetaFecha ? `${props.etiquetaFecha}: ` : ''}{props.fecha}
+        </div>
+        {props.subtitulo ? <div className='oc4-cab-subtitulo'>{props.subtitulo}</div> : null}
+        {props.marca ? (
+          <div className='oc4-cab-estado'>
+            <EtiquetaEstado marca={props.marca} textoBorrador={props.textoBorrador} textoCopia={props.textoCopia} />
+          </div>
+        ) : null}
+      </div>
+    </header>
+  )
+}

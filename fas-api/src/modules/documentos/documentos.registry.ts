@@ -63,6 +63,21 @@ import { resolverDocumentoManual } from './resolvers/documento-manual.resolver.j
 import { documentoManualPdfPayloadSchema } from './schemas/documento-manual.schema.js'
 import { DocumentoManualV1 } from './templates/documento-manual/v1/index.js'
 import { DocumentoManualV2 } from './templates/documento-manual/v2/index.js'
+import { FichaProductorV3 } from './templates/ficha-productor/v3/index.js'
+import { SolicitudPagoV2 } from './templates/solicitud-pago/v2/index.js'
+import { ProformaProductorV4 } from './templates/proforma-productor/v4/index.js'
+import { ProformaMaterialV4 } from './templates/proforma-material/v4/index.js'
+import { DocumentoManualV3 } from './templates/documento-manual/v3/index.js'
+import { OrdenCompraV4 } from './templates/orden-compra/v4/index.js'
+import { InstructivoEmbalajeV3 } from './templates/instructivo-embalaje/v3/index.js'
+import { SolicitudInspeccionV4 } from './templates/solicitud-inspeccion/v4/index.js'
+import { CierreComercialV6 } from './templates/cierre-comercial/v6/index.js'
+import { MovimientoV3 } from './templates/movimiento/v3/index.js'
+import { MovimientoGuiaDespachoV3 } from './templates/movimiento-guia-despacho/v3/index.js'
+import { OrdenCompraMaterialV3 } from './templates/orden-compra-material/v3/index.js'
+import { InstructivoEmbarqueV5 } from './templates/instructivo-embarque/v5/index.js'
+import { ProformaV4 } from './templates/proforma/v4/index.js'
+import { FacturaComercialV3 } from './templates/factura-exportacion/v3/index.js'
 import type { DocumentRegistry } from './documentos.types.js'
 
 // Registro central — Etapa 4 §4: "un solo lugar donde se declara todo".
@@ -73,9 +88,10 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     titulo: 'Ficha de Productor',
     resolver: resolverFichaProductor,
     schema: fichaProductorPdfPayloadSchema,
-    plantillaActual: 'v2',
+    plantillaActual: 'v3',
+    // v3 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
     // v2 = cabecera corporativa (2026-11-08, plantilla propia); v1 congelada para reimpresiones.
-    plantillas: { v1: FichaProductorV1, v2: FichaProductorV2 },
+    plantillas: { v1: FichaProductorV1, v2: FichaProductorV2, v3: FichaProductorV3 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '14mm 12mm 16mm' },
     // Mismo ítem que gatea el listado/ficha del productor (productores.routes.ts).
     itemMenu: 'PROD_FICHA',
@@ -88,8 +104,9 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     titulo: 'Solicitud de Pago a Productor',
     resolver: resolverSolicitudPago,
     schema: solicitudPagoPdfPayloadSchema,
-    plantillaActual: 'v1',
-    plantillas: { v1: SolicitudPagoV1 },
+    plantillaActual: 'v2',
+    // v2 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
+    plantillas: { v1: SolicitudPagoV1, v2: SolicitudPagoV2 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '14mm 12mm 16mm' },
     itemMenu: 'PROD_SOLICITUD_PAGO',
     controlCopia: false,
@@ -100,10 +117,11 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     titulo: 'Proforma de Servicios a Productor',
     resolver: resolverProformaProductor,
     schema: proformaProductorPdfPayloadSchema,
-    plantillaActual: 'v3',
+    plantillaActual: 'v4',
+    // v4 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
     // v3 = Tipo de documento + vencimiento estimado por cuota (2026-11-09); v2 =
     // cabecera corporativa (2026-11-08); v1/v2 congeladas para reimpresiones.
-    plantillas: { v1: ProformaProductorV1, v2: ProformaProductorV2, v3: ProformaProductorV3 },
+    plantillas: { v1: ProformaProductorV1, v2: ProformaProductorV2, v3: ProformaProductorV3, v4: ProformaProductorV4 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '14mm 12mm 16mm' },
     itemMenu: 'PRODUCTORES_PROFORMA',
     // Previsualización para revisar antes de aceptar/rechazar — sin emisión oficial.
@@ -115,10 +133,11 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     titulo: 'Proforma de Venta de Materiales',
     resolver: resolverProformaMaterial,
     schema: proformaMaterialPdfPayloadSchema,
-    plantillaActual: 'v3',
+    plantillaActual: 'v4',
+    // v4 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
     // v3 = Tipo de documento + vencimiento estimado por cuota (2026-11-09); v2 =
     // cabecera corporativa (2026-11-08); v1/v2 congeladas para reimpresiones.
-    plantillas: { v1: ProformaMaterialV1, v2: ProformaMaterialV2, v3: ProformaMaterialV3 },
+    plantillas: { v1: ProformaMaterialV1, v2: ProformaMaterialV2, v3: ProformaMaterialV3, v4: ProformaMaterialV4 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '14mm 12mm 16mm' },
     itemMenu: 'MATERIALES_PROFORMA',
     controlCopia: false,
@@ -131,9 +150,10 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     titulo: 'Documento Manual (Generador DTE)',
     resolver: resolverDocumentoManual,
     schema: documentoManualPdfPayloadSchema,
-    plantillaActual: 'v2',
+    plantillaActual: 'v3',
+    // v3 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
     // v2 = cabecera corporativa (2026-11-08, plantilla propia); v1 congelada para reimpresiones.
-    plantillas: { v1: DocumentoManualV1, v2: DocumentoManualV2 },
+    plantillas: { v1: DocumentoManualV1, v2: DocumentoManualV2, v3: DocumentoManualV3 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '14mm 12mm 16mm' },
     itemMenu: 'GENERADOR_DTE',
     controlCopia: false,
@@ -148,8 +168,9 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     // + hoja de Términos por empresa + numeración de páginas. v1/v2 se
     // conservan para reimpresiones de OC ya emitidas con esa versión (regla de
     // versionado, Etapa 4 §4).
-    plantillaActual: 'v3',
-    plantillas: { v1: OrdenCompraV1, v2: OrdenCompraV2, v3: OrdenCompraV3 },
+    plantillaActual: 'v4',
+    // v4 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
+    plantillas: { v1: OrdenCompraV1, v2: OrdenCompraV2, v3: OrdenCompraV3, v4: OrdenCompraV4 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '10mm 10mm 14mm' },
     itemMenu: 'COMPRAS_OC',
     controlCopia: true,
@@ -160,9 +181,10 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     titulo: 'Instructivo de Embalaje',
     resolver: resolverInstructivoEmbalaje,
     schema: instructivoEmbalajePdfPayloadSchema,
-    plantillaActual: 'v2',
+    plantillaActual: 'v3',
+    // v3 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
     // v2 = cabecera corporativa (2026-11-08, plantilla propia); v1 congelada para reimpresiones.
-    plantillas: { v1: InstructivoEmbalajeV1, v2: InstructivoEmbalajeV2 },
+    plantillas: { v1: InstructivoEmbalajeV1, v2: InstructivoEmbalajeV2, v3: InstructivoEmbalajeV3 },
     pagina: { formato: 'A4', orientacion: 'landscape', margen: '14mm 12mm 16mm' },
     itemMenu: 'COMPRAS_INSTRUCTIVO',
     // Solo previsualizar y descargar, sin marca de agua — sin versión oficial
@@ -175,10 +197,11 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     titulo: 'Solicitud de Inspección',
     resolver: resolverSolicitudInspeccion,
     schema: solicitudInspeccionPdfPayloadSchema,
-    plantillaActual: 'v3',
+    plantillaActual: 'v4',
+    // v4 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
     // v2 = cabecera corporativa (2026-11-08); v3 = resultado por línea en tabla
     // (un defecto/indicador por fila) + Servicio Tercero (2026-11-10). v1/v2 congeladas.
-    plantillas: { v1: SolicitudInspeccionV1, v2: SolicitudInspeccionV2, v3: SolicitudInspeccionV3 },
+    plantillas: { v1: SolicitudInspeccionV1, v2: SolicitudInspeccionV2, v3: SolicitudInspeccionV3, v4: SolicitudInspeccionV4 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '14mm 12mm 16mm' },
     // Any-of: LECTURA en cualquiera de los dos ítems habilita ver/descargar —
     // mismo criterio que ya usan las rutas de detalle de Solicitud
@@ -194,11 +217,12 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     schema: cierreComercialPdfPayloadSchema,
     // v2 (2026-11-06): formato corporativo "Sales Order", bilingüe. v1 se
     // conserva para reimpresiones (regla de versionado, Etapa 4 §4).
-    plantillaActual: 'v5',
+    plantillaActual: 'v6',
+    // v6 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
     // v3 = cabecera corporativa única (2026-11-08); v4 = Calidad / Condición por
     // línea (2026-11-09); v5 = "Tipo de embarque" en vez de "Embalaje" en el
     // bloque de Embarque (2026-11-26). v1–v4 se conservan para reimpresiones.
-    plantillas: { v1: CierreComercialV1, v2: CierreComercialV2, v3: CierreComercialV3, v4: CierreComercialV4, v5: CierreComercialV5 },
+    plantillas: { v1: CierreComercialV1, v2: CierreComercialV2, v3: CierreComercialV3, v4: CierreComercialV4, v5: CierreComercialV5, v6: CierreComercialV6 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '10mm 10mm 14mm' },
     itemMenu: 'VENTAS_NV',
     controlCopia: true,
@@ -209,9 +233,10 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     titulo: 'Movimiento de Materiales',
     resolver: resolverMovimiento,
     schema: movimientoPdfPayloadSchema,
-    plantillaActual: 'v2',
+    plantillaActual: 'v3',
+    // v3 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
     // v2 = cabecera corporativa (2026-11-08, plantilla propia); v1 congelada para reimpresiones.
-    plantillas: { v1: MovimientoV1, v2: MovimientoV2 },
+    plantillas: { v1: MovimientoV1, v2: MovimientoV2, v3: MovimientoV3 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '14mm 12mm 16mm' },
     itemMenu: 'OPER_MATERIALES',
     controlCopia: true,
@@ -224,9 +249,10 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     titulo: 'Guía de Despacho (interna)',
     resolver: resolverMovimientoGuiaDespacho,
     schema: movimientoPdfPayloadSchema,
-    plantillaActual: 'v2',
+    plantillaActual: 'v3',
+    // v3 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
     // v2 = cabecera corporativa (2026-11-08, plantilla propia); v1 congelada para reimpresiones.
-    plantillas: { v1: MovimientoGuiaDespachoV1, v2: MovimientoGuiaDespachoV2 },
+    plantillas: { v1: MovimientoGuiaDespachoV1, v2: MovimientoGuiaDespachoV2, v3: MovimientoGuiaDespachoV3 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '14mm 12mm 16mm' },
     itemMenu: 'OPER_MATERIALES',
     controlCopia: true,
@@ -237,9 +263,10 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     titulo: 'Orden de Compra de Materiales',
     resolver: resolverOrdenCompraMaterial,
     schema: ordenCompraMaterialPdfPayloadSchema,
-    plantillaActual: 'v2',
+    plantillaActual: 'v3',
+    // v3 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
     // v2 = cabecera corporativa (2026-11-08, plantilla propia); v1 congelada para reimpresiones.
-    plantillas: { v1: OrdenCompraMaterialV1, v2: OrdenCompraMaterialV2 },
+    plantillas: { v1: OrdenCompraMaterialV1, v2: OrdenCompraMaterialV2, v3: OrdenCompraMaterialV3 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '14mm 12mm 16mm' },
     itemMenu: 'MATERIALES_OC',
     controlCopia: true,
@@ -250,11 +277,12 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     titulo: 'Instructivo de Embarque',
     resolver: resolverInstructivoEmbarque,
     schema: instructivoEmbarquePdfPayloadSchema,
-    plantillaActual: 'v4',
+    plantillaActual: 'v5',
+    // v5 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
     // v2 = cabecera corporativa (2026-11-08, plantilla propia); v3 = todos los
     // Notify del Cliente (2026-11-10); v4 = formato corporativo "Shipping
     // Instruction" ES/EN (2026-11-11). v1–v3 congeladas para reimpresiones.
-    plantillas: { v1: InstructivoEmbarqueV1, v2: InstructivoEmbarqueV2, v3: InstructivoEmbarqueV3, v4: InstructivoEmbarqueV4 },
+    plantillas: { v1: InstructivoEmbarqueV1, v2: InstructivoEmbarqueV2, v3: InstructivoEmbarqueV3, v4: InstructivoEmbarqueV4, v5: InstructivoEmbarqueV5 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '14mm 12mm 16mm' },
     itemMenu: 'VENTAS_EMBARQUES',
     // Un documento por InstructivoHijo (Planta), regenerable en cualquier
@@ -268,10 +296,11 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     titulo: 'Proforma de Exportación',
     resolver: resolverProforma,
     schema: proformaPdfPayloadSchema,
-    plantillaActual: 'v3',
+    plantillaActual: 'v4',
+    // v4 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
     // v2 = cabecera corporativa (2026-11-08, plantilla propia); v1 congelada para reimpresiones.
     // v3 (2026-11-12): Exportador = EXPORTADORA de la NV + contactos documentales.
-    plantillas: { v1: ProformaV1, v2: ProformaV2, v3: ProformaV3 },
+    plantillas: { v1: ProformaV1, v2: ProformaV2, v3: ProformaV3, v4: ProformaV4 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '14mm 12mm 16mm' },
     itemMenu: 'FACT_EXPORTACION',
     // Control de copia (2026-11-07, supersede el criterio anterior "sin
@@ -296,9 +325,10 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     titulo: 'Factura Comercial de Exportación',
     resolver: resolverFacturaExportacion,
     schema: proformaPdfPayloadSchema, // misma forma de payload que la Proforma
-    plantillaActual: 'v2',
+    plantillaActual: 'v3',
+    // v3 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
     // reusa la plantilla (variante='FACTURA'); v2 = cabecera corporativa (2026-11-08).
-    plantillas: { v1: ProformaV1, v2: ProformaV2 },
+    plantillas: { v1: ProformaV1, v2: ProformaV2, v3: FacturaComercialV3 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '14mm 12mm 16mm' },
     itemMenu: 'FACT_EXPORTACION',
     controlCopia: false,
