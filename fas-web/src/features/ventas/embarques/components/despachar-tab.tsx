@@ -254,19 +254,25 @@ export function DespacharTab({ embarque }: { embarque: EmbarqueDetalle }) {
                 <Icons.upload className='mr-1 h-4 w-4' /> Subir Excel
               </Button>
               {/* Formato base para ingresar el Packing List: baja el Excel del
-                  template seleccionado para llenarlo y subirlo (2026-10-27). */}
+                  template seleccionado para llenarlo y subirlo (2026-10-27).
+                  Desde 2026-11-30 viene PRELLENADO con los pallets reservados
+                  (una fila por línea), como el formato guiado por OC de la
+                  Recepción: el usuario completa guía, emisor, termógrafo y
+                  temperatura. */}
               <Button
                 type='button'
                 variant='outline'
                 size='sm'
                 disabled={!templateCargaId}
+                title='Descarga el Excel del template con los pallets del embarque ya cargados'
                 onClick={() => {
                   const t = templates.find((x) => x.id === Number(templateCargaId))
                   if (!t) { toast.error('Selecciona un Template de Carga'); return }
-                  // Formato específico del embarque: la columna Emisor trae el
-                  // dropdown de productores/plantas del embarque + "Agrosan".
+                  // Formato específico del embarque: prellenado con los pallets
+                  // reservados; la columna Emisor trae el dropdown de
+                  // productores/plantas del embarque + la empresa.
                   embarquesService
-                    .descargarFormatoPackingList(embarque.id, t.id, `formato-packing-list-${t.codigo}.xlsx`)
+                    .descargarFormatoPackingList(embarque.id, t.id, `formato-packing-list-${embarque.numeroInstructivo || t.codigo}.xlsx`)
                     .catch((e: Error) => toast.error(e.message || 'No se pudo descargar el formato base'))
                 }}
               >

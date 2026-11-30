@@ -36,7 +36,19 @@ export interface FormatoBaseOpciones {
   filas?: number
   // Guía por `campo` (ESPECIE, VARIEDAD, CALIBRE, ...).
   guia?: Record<string, GuiaOcCampo>
+  // Valores precargados POR FILA (2026-11-30, Packing List prellenado con los
+  // pallets del Embarque): la fila i se escribe en filaPrimerRegistro + i, por
+  // `campo`. Un Date se escribe como fecha (dd-mm-yyyy); null/'' deja la celda
+  // vacía (dato que el usuario debe completar). Manda sobre la precarga por
+  // columna de `guia`, pero conserva su dropdown. Si hay más filas que `filas`,
+  // se generan las necesarias.
+  valoresPorFila?: Array<Record<string, ValorCeldaFormato>>
+  // Hoja informativa adicional (no la lee el cargador, que solo mira la
+  // primera hoja): pares etiqueta/valor, ej. la cabecera del Embarque.
+  hojaInfo?: { nombre: string; filas: Array<[string, string]> }
 }
+
+export type ValorCeldaFormato = string | number | Date | null | undefined
 
 function columnaLetraAIndice(letra: string): number {
   let idx = 0
@@ -102,7 +114,8 @@ export async function generarFormatoBase(t: TemplateParaFormato, opts?: FormatoB
 
   // Descarga guiada por OC: pre-generar N filas con los valores de la OC
   // (precarga de valores únicos + dropdowns para los multivalor).
-  const filas = opts?.filas ?? 0
+  const valoresPorFila = opts?.valoresPorFila ?? []
+  const filas = Math.max(opts?.filas ?? 0, valoresPorFila.length)
   const guia = opts?.guia
   if (filas > 0 && guia) {
     const filaInicio = t.filaPrimerRegistro
@@ -156,6 +169,30 @@ export async function generarFormatoBase(t: TemplateParaFormato, opts?: FormatoB
         }
       }
     }
+  }
+
+  // Valores por fila (después de la guía: pisan la precarga por columna).
+  valoresPorFila.forEach((valores, i) => {
+    const r = t.filaPrimerRegistro + i
+    for (const [campo, valor] of Object.entries(valores)) {
+      const col = colPorCampo.get(campo)
+      if (!col || valor == null || valor === '') continue
+      const cell = ws.getCell(r, col)
+      cell.value = valor
+      if (valor instanceof Date) cell.numFmt = 'dd-mm-yyyy'
+    }
+  })
+
+  if (opts?.hojaInfo && opts.hojaInfo.filas.length > 0) {
+    // Se agrega DESPUÉS de "Datos" (y de la hoja oculta de listas): el cargador
+    // lee siempre la primera hoja.
+    const info = wb.addWorksheet(opts.hojaInfo.nombre)
+    for (const [etiqueta, valor] of opts.hojaInfo.filas) {
+      const row = info.addRow([etiqueta, valor])
+      row.getCell(1).font = { bold: true }
+    }
+    info.getColumn(1).width = 24
+    info.getColumn(2).width = 40
   }
 
   return wb.xlsx.writeBuffer()

@@ -109,8 +109,9 @@ export const embarquesService = {
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
   },
 
-  // Formato base del Packing List específico del embarque (columna Emisor con
-  // dropdown de productores/plantas + "Agrosan").
+  // Formato base del Packing List específico del embarque, prellenado con los
+  // pallets reservados (columna Emisor con dropdown de productores/plantas +
+  // la empresa).
   async descargarFormatoPackingList(id: number, templateCargaId: number, nombreArchivo: string): Promise<void> {
     const blob = await api
       .get(`ventas/embarques/${id}/packing-list/formato`, { searchParams: { templateCargaId: String(templateCargaId) } })

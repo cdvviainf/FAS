@@ -7,6 +7,7 @@ import * as aglAdapter from './agl360.adapter.js'
 import * as integracionesRepo from '../../config/integraciones/integraciones.repository.js'
 import * as templatesCargaRepo from '../../config/templates-carga/templates-carga.repository.js'
 import { generarFormatoBase } from '../../config/templates-carga/templates-carga.excel.js'
+import { construirFilasFormatoPackingList } from './embarques.packing-list-formato.js'
 import {
   reconciliarPackingList,
   type EsAgrosanEmisor,
@@ -690,27 +691,62 @@ export async function subirPackingList(
   })
 }
 
-// Descarga el formato base del Packing List ESPECÍFICO del embarque: la columna
-// Emisor de la Guía baja con un dropdown de los productores/plantas del embarque
-// + la opción "Agrosan" (pre-grabada) para los pallets cuya guía emite la empresa.
+// Descarga el formato base del Packing List ESPECÍFICO del embarque, PRELLENADO
+// (2026-11-30, mismo patrón que el formato guiado por OC de la Recepción): una
+// fila por línea de pallet reservado con N° Pallet, especie, variedad,
+// categoría, calibre, artículo, cajas, productor (CSG), etiqueta y fecha de
+// embalaje — lo que el sistema ya conoce y el cargador vuelve a validar. Quedan
+// vacíos (salvo que el pallet ya los tenga) N° de guía, emisor, termógrafo y
+// temperatura. La columna Emisor de la Guía lleva dropdown de los productores/
+// plantas del embarque + la empresa activa. Hoja "Embarque" informativa con la
+// cabecera (el cargador solo lee la primera hoja).
 export async function descargarFormatoPackingList(embarqueId: number, templateCargaId: number) {
   await obtenerEmbarque(embarqueId)
   const template = await validarTemplateCargaPackingList(templateCargaId)
-  const entidadesEmbarque = await repo.getEntidadesEmisorEmbarque(embarqueId)
+  const [entidadesEmbarque, datos] = await Promise.all([
+    repo.getEntidadesEmisorEmbarque(embarqueId),
+    repo.getDatosFormatoPackingList(embarqueId),
+  ])
+  if (!datos) throw new NotFoundError('Embarque', String(embarqueId))
   const { etiquetaEmpresa } = await construirEmisorEmpresa(entidadesEmbarque)
   // Opciones del dropdown: productores/plantas del embarque como "código - razón
   // social" (lo que reconoce matchEmisor) + el nombre de la empresa activa. Si la
   // empresa es tercero, ese nombre resuelve a su Entidad por alias en la carga.
   const opciones = [...entidadesEmbarque.map((e) => `${e.codigo} - ${e.razonSocial}`), etiquetaEmpresa]
-  // Filas a pre-generar con el dropdown: una por línea de pallet reservada (lo que
-  // el usuario debe llenar), con un mínimo para que el formato nunca baje "pelado".
-  const lineas = await repo.contarLineasPalletReservadas(embarqueId)
-  const filas = Math.max(lineas, 50)
+  const valoresPorFila = construirFilasFormatoPackingList(datos.pallets, etiquetaEmpresa)
+  // Sin pallets reservados se mantiene el formato en blanco con 50 filas de
+  // dropdown (nunca baja "pelado"); con pallets, exactamente sus líneas.
+  const filas = valoresPorFila.length > 0 ? valoresPorFila.length : 50
+
+  const sr = datos.solicitudReserva
+  const booking = datos.reservaManual ? datos.numeroBookingManual : sr?.numeroBooking ?? null
+  const nave = datos.reservaManual ? datos.naveManual : sr?.nave ?? null
+  const contenedor = datos.numeroContenedorManual ?? sr?.numeroContenedor ?? null
+  const sello = datos.numeroSelloManual ?? sr?.numeroSello ?? null
+  const hojaInfo = {
+    nombre: 'Embarque',
+    filas: [
+      ['N° Instructivo', datos.numeroInstructivo],
+      ['Cierre Comercial', datos.notaVenta?.folio != null ? String(datos.notaVenta.folio) : ''],
+      ['Cliente', datos.notaVenta?.cliente?.razonSocial ?? ''],
+      ['Booking', booking ?? ''],
+      ['Nave', nave ?? ''],
+      ['Contenedor', contenedor ?? ''],
+      ['Sello', sello ?? ''],
+      ['Puerto de embarque', datos.puertoZarpe?.descripcion ?? ''],
+      ['Puerto de destino', datos.notaVenta?.puertoDestino?.descripcion ?? ''],
+      ['Pallets', String(new Set(datos.pallets.map((p) => p.numeroPallet)).size)],
+    ] as Array<[string, string]>,
+  }
+
   const buffer = await generarFormatoBase(template as Parameters<typeof generarFormatoBase>[0], {
     filas,
-    guia: { EMISOR_GUIA: { opciones } },
+    guia: { EMISOR_GUIA: { opciones }, FECHA_EMBALAJE: { formatoFecha: true } },
+    valoresPorFila,
+    hojaInfo,
   })
-  return { buffer, nombreArchivo: `packing-list-formato-embarque-${embarqueId}.xlsx` }
+  const sufijo = (datos.numeroInstructivo || String(embarqueId)).replace(/[^\w.-]+/g, '_')
+  return { buffer, nombreArchivo: `packing-list-formato-${sufijo}.xlsx` }
 }
 
 export async function descargarPackingList(embarqueId: number, packingListId?: number) {

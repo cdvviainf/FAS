@@ -584,11 +584,67 @@ export async function getPalletsReservadosParaReconciliar(embarqueId: number) {
   })
 }
 
-// N° de líneas de pallet reservadas (una por fila del Packing List): dimensiona
-// las filas del formato base descargable para que el dropdown de Emisor cubra
-// todas las filas que el usuario debe llenar.
-export async function contarLineasPalletReservadas(embarqueId: number): Promise<number> {
-  return prisma.palletLinea.count({ where: { pallet: { embarqueId } } })
+// Datos para PRELLENAR el formato base del Packing List (2026-11-30, análogo al
+// formato guiado por OC de Recepción): cabecera del Embarque (hoja informativa)
+// + pallets reservados con sus líneas, con los textos que el cargador
+// (embarques.packing-list.motor.ts) vuelve a resolver contra los maestros.
+// Mismo universo de pallets que getPalletsReservadosParaReconciliar.
+export async function getDatosFormatoPackingList(embarqueId: number) {
+  return prisma.embarque.findFirst({
+    where: { id: embarqueId, eliminadoEn: null },
+    select: {
+      numeroInstructivo: true,
+      reservaManual: true,
+      numeroBookingManual: true,
+      naveManual: true,
+      numeroContenedorManual: true,
+      numeroSelloManual: true,
+      puertoZarpe: { select: { descripcion: true } },
+      solicitudReserva: { select: { numeroBooking: true, nave: true, numeroContenedor: true, numeroSello: true } },
+      notaVenta: {
+        select: {
+          folio: true,
+          cliente: { select: { razonSocial: true } },
+          puertoDestino: { select: { descripcion: true } },
+        },
+      },
+      pallets: {
+        orderBy: [{ numeroPallet: 'asc' }, { id: 'asc' }],
+        select: {
+          numeroPallet: true,
+          numeroGuiaDespacho: true,
+          guiaEmitidaPorAgrosan: true,
+          termografo: true,
+          temperatura: true,
+          emisorGuia: { select: { codigo: true, razonSocial: true } },
+          productor: {
+            select: {
+              codigo: true,
+              predios: {
+                where: { eliminadoEn: null, codigoCsg: { not: null } },
+                orderBy: { id: 'asc' },
+                select: { codigoCsg: true, nombreCsg: true },
+              },
+            },
+          },
+          lineas: {
+            orderBy: { id: 'asc' },
+            select: {
+              cajas: true,
+              fechaEmbalaje: true,
+              especie: { select: { descripcion: true } },
+              variedad: { select: { descripcion: true } },
+              categoria: { select: { descripcion: true } },
+              calibre: { select: { descripcion: true } },
+              articulo: { select: { codigo: true } },
+              etiqueta: { select: { descripcion: true } },
+              predio: { select: { codigoCsg: true, nombreCsg: true } },
+            },
+          },
+        },
+      },
+    },
+  })
 }
 
 // Entidades que pueden figurar como "Emisor de la Guía" del Packing List
