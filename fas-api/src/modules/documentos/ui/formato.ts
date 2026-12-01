@@ -18,6 +18,13 @@ export const fmt = {
   // Monto con código de moneda dinámico (a diferencia de usd/clp, fijos) —
   // para documentos cuya moneda depende de la fila (ej. OrdenCompraMaterial).
   moneda: (v: number | string, codigo: string) => `${codigo} ${numero(v, 2)}`,
+  // Precio unitario (2026-12-01): mínimo 2 y hasta 6 decimales, para no
+  // mostrar 0,00 en insumos de precio muy bajo (0,00234).
+  precio: (v: number | string, codigo: string) => {
+    const n = typeof v === 'string' ? Number(v) : v
+    if (!Number.isFinite(n)) return '—'
+    return `${codigo} ${new Intl.NumberFormat('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(n)}`
+  },
   kilos: (v: number | string) => `${numero(v, 2)} kg`,
   fecha: (iso: string) => {
     // Mismo criterio que formatFechaCorta en fas-web (fas-web/src/lib/format.ts):

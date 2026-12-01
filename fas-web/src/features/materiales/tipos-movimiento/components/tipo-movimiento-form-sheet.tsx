@@ -49,6 +49,7 @@ export function TipoMovimientoFormSheet({ item, open, onOpenChange }: TipoMovimi
   const [emiteDTE, setEmiteDTE] = useState(false)
   const [indTrasladoSii, setIndTrasladoSii] = useState<string>('')
   const [generaProforma, setGeneraProforma] = useState(false)
+  const [requiereOC, setRequiereOC] = useState(false)
   const [activo, setActivo] = useState(true)
   const [errors, setErrors] = useState<Record<string, string>>({})
 
@@ -65,6 +66,7 @@ export function TipoMovimientoFormSheet({ item, open, onOpenChange }: TipoMovimi
       setEmiteDTE(item.emiteDTE)
       setIndTrasladoSii(item.indTrasladoSii != null ? String(item.indTrasladoSii) : '')
       setGeneraProforma(item.generaProforma)
+      setRequiereOC(item.requiereOC)
       setActivo(item.activo)
     } else {
       setCodigo('')
@@ -76,6 +78,7 @@ export function TipoMovimientoFormSheet({ item, open, onOpenChange }: TipoMovimi
       setEmiteDTE(false)
       setIndTrasladoSii('')
       setGeneraProforma(false)
+      setRequiereOC(false)
       setActivo(true)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -105,6 +108,8 @@ export function TipoMovimientoFormSheet({ item, open, onOpenChange }: TipoMovimi
         emiteDTE,
         indTrasladoSii: emiteDTE && indTrasladoSii ? Number(indTrasladoSii) : null,
         generaProforma,
+        // Solo clase Entrada (R22): al cambiar de clase se descarta sin error.
+        requiereOC: clase === 'ENTRADA' && requiereOC,
         activo,
       }
       if (isEdit) return tiposMovimientoService.update(item!.id, payload)
@@ -233,6 +238,15 @@ export function TipoMovimientoFormSheet({ item, open, onOpenChange }: TipoMovimi
               disabled={clase !== 'SALIDA'}
             />
             <Label htmlFor='generaProforma'>Genera Proforma de Venta {clase !== 'SALIDA' && <span className='text-xs text-muted-foreground'>(solo Clase Salida)</span>}</Label>
+          </div>
+          <div className='flex items-center gap-2'>
+            <Switch
+              id='requiereOC'
+              checked={clase === 'ENTRADA' && requiereOC}
+              onCheckedChange={setRequiereOC}
+              disabled={clase !== 'ENTRADA'}
+            />
+            <Label htmlFor='requiereOC'>Requiere Orden de Compra {clase !== 'ENTRADA' && <span className='text-xs text-muted-foreground'>(solo Clase Entrada)</span>}</Label>
           </div>
           <div className='flex items-center gap-2'>
             <Switch id='activo-tm' checked={activo} onCheckedChange={setActivo} />

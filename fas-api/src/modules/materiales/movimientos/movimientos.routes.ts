@@ -13,11 +13,16 @@ export async function movimientosRoutes(app: FastifyInstance) {
   app.get('/movimientos', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.list)
   // Ruta estática ANTES de /movimientos/:id (find-my-way prioriza la estática).
   app.get('/movimientos/plantilla-detalle', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.descargarPlantillaDetalle)
+  // OCs de Materiales EMITIDAS para recepcionar + avance por artículo
+  // (2026-12-01, R22) — bajo OPER_MATERIALES, no MATERIALES_OC.
+  app.get('/movimientos/ordenes-compra-recepcion', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.listOrdenesCompraRecepcion)
+  app.get('/movimientos/ordenes-compra-recepcion/:id', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.getOrdenCompraRecepcion)
   app.get('/movimientos/:id', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.getById)
   app.post('/movimientos', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.create)
   app.patch('/movimientos/:id', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.update)
   app.delete('/movimientos/:id', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.remove)
   app.post('/movimientos/:id/detalle', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.addLinea)
+  app.post('/movimientos/:id/detalle/lote', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.addLineasLote)
   app.post('/movimientos/:id/detalle/importar', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.importarDetalle)
   app.patch('/movimientos/:id/detalle/:detalleId', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.updateLinea)
   app.delete('/movimientos/:id/detalle/:detalleId', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.removeLinea)

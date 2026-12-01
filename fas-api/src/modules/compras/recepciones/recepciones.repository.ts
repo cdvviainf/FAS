@@ -4,6 +4,7 @@ import { filtroTemporadaActiva } from '../../../shared/temporada-documento.js'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import { ValidationError } from '../../../shared/errors.js'
 import { LOCK_NAMESPACE_ORDEN_COMPRA_PROCESO } from '../../../shared/advisory-locks.js'
+import { lockInstructivosVinculo, revalidarInstructivosParaRecepcionProceso } from '../../../shared/instructivo-vinculo.js'
 import {
   compararLineasOcConExcel,
   compararInstructivoConExcel,
@@ -95,6 +96,13 @@ export async function createRecepcion(data: RecepcionCreateInput & { temporadaId
 
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_RECEPCION}::int, ${anio}::int)`
+
+    // FAS-OCIE-R1-001 (2026-12-01): un Instructivo que respalda una OC no se
+    // recepciona como Proceso — revalidado bajo el lock por Instructivo.
+    if (instructivosUnicos.length > 0) {
+      await lockInstructivosVinculo(tx, instructivosUnicos)
+      await revalidarInstructivosParaRecepcionProceso(tx, instructivosUnicos)
+    }
 
     const total = await tx.recepcion.count({ where: { numero: { startsWith: prefijo } } })
     const numero = `${prefijo}${String(total + 1).padStart(4, '0')}`
@@ -197,7 +205,8 @@ export async function getOrdenCompra(id: number) {
 export async function getInstructivosParaSeleccion(ids: number[]) {
   return prisma.instructivoEmbalaje.findMany({
     where: { id: { in: ids }, eliminadoEn: null },
-    select: { id: true },
+    // Vinculado a una OC (2026-11-30): es respaldo de una compra, no de Proceso.
+    select: { id: true, _count: { select: { ordenesCompra: true } } },
   })
 }
 

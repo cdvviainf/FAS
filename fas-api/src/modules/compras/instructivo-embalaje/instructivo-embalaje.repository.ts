@@ -1,6 +1,8 @@
 import { prisma } from '../../../lib/prisma.js'
 import { filtroTemporadaActiva } from '../../../shared/temporada-documento.js'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
+import { ValidationError } from '../../../shared/errors.js'
+import { lockInstructivosVinculo, revalidarProductorInstructivoConOc } from '../../../shared/instructivo-vinculo.js'
 import type { InstructivoEmbalajeCreateInput, InstructivoEmbalajeDetalleInput, InstructivoEmbalajeUpdateInput } from './instructivo-embalaje.types.js'
 
 const mantenedorSelect = { id: true, codigo: true, descripcion: true }
@@ -39,9 +41,10 @@ const includeDetalle = {
   },
 }
 
-export async function listInstructivos(page: number, limit: number, entidadProductorId?: number, temporadaId?: number) {
+export async function listInstructivos(page: number, limit: number, entidadProductorId?: number, temporadaId?: number, sinOrdenCompra = false) {
   const where = {
     eliminadoEn: null,
+    ...(sinOrdenCompra ? { ordenesCompra: { none: {} } } : {}),
     // La cabecera X-Temporada-Id manda (2026-11-16, TEC-R1-001).
     ...filtroTemporadaActiva(temporadaId),
     ...(entidadProductorId ? { entidadProductorId } : {}),
@@ -53,6 +56,7 @@ export async function listInstructivos(page: number, limit: number, entidadProdu
       include: {
         entidadProductor: { select: entidadSelect },
         exportador: { select: entidadSelect },
+        ordenesCompra: { select: { ordenCompra: { select: { id: true, numero: true } } } },
       },
       orderBy: { numero: 'desc' },
       skip: (page - 1) * limit,
@@ -68,14 +72,37 @@ export async function getInstructivoById(id: number) {
   return prisma.instructivoEmbalaje.findFirst({ where: { id, eliminadoEn: null }, include: includeDetalle })
 }
 
+// OC (activa) que usa el Instructivo como documento de respaldo (2026-11-30).
+export async function getOrdenCompraVinculada(instructivoId: number) {
+  const v = await prisma.ordenCompraInstructivoEmbalaje.findFirst({
+    where: { instructivoId, ordenCompra: { eliminadoEn: null } },
+    select: { ordenCompra: { select: { numero: true } } },
+  })
+  return v?.ordenCompra ?? null
+}
+
 // Soft delete — sin condición de estado (2026-09-02: el Instructivo ya no
 // tiene veredicto de Calidad que lo congele, ver compras.md §4.1).
+// FAS-OCIE-R1-002 (2026-12-01): bajo el lock por Instructivo se revalida que
+// no respalde una OC activa — serializa contra crear/editar la OC.
 export async function softDeleteInstructivo(id: number, eliminadoPor: string) {
-  const result = await prisma.instructivoEmbalaje.updateMany({
-    where: { id, eliminadoEn: null },
-    data: { eliminadoEn: new Date(), eliminadoPor },
+  return prisma.$transaction(async (tx) => {
+    await lockInstructivosVinculo(tx, [id])
+    const vinculo = await tx.ordenCompraInstructivoEmbalaje.findFirst({
+      where: { instructivoId: id, ordenCompra: { eliminadoEn: null } },
+      select: { ordenCompra: { select: { numero: true } } },
+    })
+    if (vinculo) {
+      throw new ValidationError(
+        `El Instructivo está asociado a la Orden de Compra ${vinculo.ordenCompra.numero}: desvincúlelo de la OC antes de eliminarlo`,
+      )
+    }
+    const result = await tx.instructivoEmbalaje.updateMany({
+      where: { id, eliminadoEn: null },
+      data: { eliminadoEn: new Date(), eliminadoPor },
+    })
+    return result.count
   })
-  return result.count
 }
 
 const LOCK_NAMESPACE_INSTRUCTIVO_EMBALAJE = 490235
@@ -124,6 +151,13 @@ export async function updateInstructivo(id: number, data: InstructivoEmbalajeUpd
   return prisma.$transaction(async (tx) => {
     const claim = await tx.instructivoEmbalaje.updateMany({ where: { id, eliminadoEn: null }, data: {} })
     if (claim.count === 0) return null
+    // FAS-OCIE-R2-003 (2026-12-01): cambiar el productor de un Instructivo que
+    // respalda una OC activa de otro productor rompe Docs/compras.md §4.2.
+    // Bajo el lock por Instructivo (el mismo de vincular/eliminar).
+    if (resto.entidadProductorId != null) {
+      await lockInstructivosVinculo(tx, [id])
+      await revalidarProductorInstructivoConOc(tx, id, resto.entidadProductorId)
+    }
 
     return tx.instructivoEmbalaje.update({
       where: { id },

@@ -126,6 +126,23 @@ export interface OrdenCompraListItem {
   entidadProductor: EntidadRef
   moneda: MantenedorRef
   notaVenta: { id: number; folio: number } | null
+  // Instructivos de Embalaje de respaldo (2026-11-30): rotulan la OC en la Recepción.
+  instructivos?: { instructivo: { id: number; numero: number } }[]
+}
+
+// Opción del selector "Instructivo de Embalaje" de la OC (2026-11-30): del
+// productor de la OC, libres (sin otra OC ni Recepción de Proceso).
+export interface InstructivoOpcionOc {
+  id: number
+  numero: number
+  fechaInicioPrograma: string
+  entidadProductorId: number
+  creadoEn: string
+}
+
+export interface OrdenCompraInstructivoVinculo {
+  id: number
+  instructivo: { id: number; numero: number; fechaInicioPrograma: string }
 }
 
 // Opción del selector "Inspección de Compra" de la OC (2026-11-16): solo
@@ -149,6 +166,8 @@ export interface OrdenCompraDetalle extends OrdenCompraListItem {
   notaVentaId: number | null
   // N:M (2026-08-22, Etapa 2) — reemplaza solicitudInspeccionId/solicitudInspeccion singular.
   solicitudes: OrdenCompraSolicitudVinculo[]
+  // Documento de respaldo alternativo (2026-11-30): excluyente con `solicitudes`.
+  instructivos: OrdenCompraInstructivoVinculo[]
   formaPagoId: number | null
   formaPago: MantenedorRef | null
   condicionPagoId: number | null
@@ -214,6 +233,8 @@ export interface OrdenCompraCreateInput {
   // lo exige); opcional en el update — si no viene, se conservan los
   // vínculos existentes.
   solicitudInspeccionIds?: number[]
+  // Instructivos de Embalaje (2026-11-30): excluyente con solicitudInspeccionIds.
+  instructivoIds?: number[]
   fecha?: string
   formaPagoId?: number | null
   condicionPagoId?: number | null

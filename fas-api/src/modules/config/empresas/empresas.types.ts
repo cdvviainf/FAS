@@ -18,6 +18,7 @@ export interface EmpresaDetalle {
   email: string | null
   telefono: string | null
   emiteGuiaDespachoSistema: boolean
+  toleranciaRecepcionMaterialesPct: string
   activo: boolean
   creadoEn: Date
   creadoPor: string

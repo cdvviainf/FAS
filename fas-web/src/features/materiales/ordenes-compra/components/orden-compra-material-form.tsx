@@ -69,6 +69,18 @@ const LINEA_EMPTY: OrdenCompraMaterialLineaInput = {
   precioUnitario: 0,
 }
 
+// Cantidad y precio se editan como TEXTO (2026-12-01): con `value={n || ''}`
+// el 0 inicial se borraba y no se podía digitar 0,00234. Se acepta coma o
+// punto decimal; el número se deriva al guardar.
+const LINEA_TEXTO_EMPTY = { cantidad: '', precio: '' }
+const PRECIO_MAX_DECIMALES = 6
+
+function parseDecimal(texto: string): number {
+  const t = texto.trim().replace(',', '.')
+  if (t === '') return 0
+  return /^\d*\.?\d*$/.test(t) && t !== '.' ? Number(t) : NaN
+}
+
 interface OrdenCompraMaterialFormProps {
   ordenCompraMaterialId?: number
 }
@@ -99,11 +111,13 @@ export function OrdenCompraMaterialForm({ ordenCompraMaterialId }: OrdenCompraMa
   const [fields, setFields] = useState<HeaderFields>(HEADER_EMPTY)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [linea, setLinea] = useState<OrdenCompraMaterialLineaInput>(LINEA_EMPTY)
+  const [lineaTexto, setLineaTexto] = useState(LINEA_TEXTO_EMPTY)
   const [lineaErrors, setLineaErrors] = useState<Record<string, string>>({})
   const [editingLineaId, setEditingLineaId] = useState<number | null>(null)
   const [deleteLineaId, setDeleteLineaId] = useState<number | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [emitirOpen, setEmitirOpen] = useState(false)
+  const [cerrarRecepcionOpen, setCerrarRecepcionOpen] = useState(false)
 
   const { data: ordenCompra, isLoading } = useQuery({
     ...ordenCompraMaterialDetailOptions(ordenCompraMaterialId ?? 0),
@@ -216,11 +230,27 @@ export function OrdenCompraMaterialForm({ ordenCompraMaterialId }: OrdenCompraMa
     },
   })
 
+  // Cierre manual con recepción parcial (2026-12-01, R22).
+  const cerrarRecepcionMutation = useMutation({
+    mutationFn: () => ordenesCompraMaterialService.cerrarRecepcion(ordenCompraMaterialId!),
+    onSuccess: () => {
+      toast.success('Recepción cerrada — la Orden de Compra quedó Recepcionada')
+      setCerrarRecepcionOpen(false)
+      queryClient.invalidateQueries({ queryKey: ordenesCompraMaterialKeys.all })
+      queryClient.invalidateQueries({ queryKey: ordenesCompraMaterialKeys.detail(ordenCompraMaterialId!) })
+    },
+    onError: (e: Error) => {
+      toast.error(e.message || 'Error al cerrar la recepción')
+      setCerrarRecepcionOpen(false)
+    },
+  })
+
   const addLineaMutation = useMutation({
     mutationFn: (data: OrdenCompraMaterialLineaInput) => ordenesCompraMaterialService.addLinea(ordenCompraMaterialId!, data),
     onSuccess: () => {
       toast.success('Línea agregada')
       setLinea(LINEA_EMPTY)
+      setLineaTexto(LINEA_TEXTO_EMPTY)
       setLineaErrors({})
       queryClient.invalidateQueries({ queryKey: ordenesCompraMaterialKeys.detail(ordenCompraMaterialId!) })
     },
@@ -232,6 +262,7 @@ export function OrdenCompraMaterialForm({ ordenCompraMaterialId }: OrdenCompraMa
     onSuccess: () => {
       toast.success('Línea actualizada')
       setLinea(LINEA_EMPTY)
+      setLineaTexto(LINEA_TEXTO_EMPTY)
       setLineaErrors({})
       setEditingLineaId(null)
       queryClient.invalidateQueries({ queryKey: ordenesCompraMaterialKeys.detail(ordenCompraMaterialId!) })
@@ -262,8 +293,12 @@ export function OrdenCompraMaterialForm({ ordenCompraMaterialId }: OrdenCompraMa
   function validarLinea(): boolean {
     const e: Record<string, string> = {}
     if (!linea.articuloId) e.articuloId = 'El artículo es requerido'
-    if (!linea.cantidad || linea.cantidad <= 0) e.cantidad = 'Debe ser mayor a 0'
-    if (linea.precioUnitario < 0) e.precioUnitario = 'No puede ser negativo'
+    if (Number.isNaN(linea.cantidad)) e.cantidad = 'Número inválido'
+    else if (!linea.cantidad || linea.cantidad <= 0) e.cantidad = 'Debe ser mayor a 0'
+    else if ((lineaTexto.cantidad.split(/[.,]/)[1] ?? '').length > 3) e.cantidad = 'Máximo 3 decimales'
+    if (Number.isNaN(linea.precioUnitario)) e.precioUnitario = 'Número inválido'
+    else if (linea.precioUnitario < 0) e.precioUnitario = 'No puede ser negativo'
+    else if ((lineaTexto.precio.split(/[.,]/)[1] ?? '').length > PRECIO_MAX_DECIMALES) e.precioUnitario = `Máximo ${PRECIO_MAX_DECIMALES} decimales`
     setLineaErrors(e)
     return Object.keys(e).length === 0
   }
@@ -281,12 +316,14 @@ export function OrdenCompraMaterialForm({ ordenCompraMaterialId }: OrdenCompraMa
       cantidad: Number(l.cantidad),
       precioUnitario: Number(l.precioUnitario),
     })
+    setLineaTexto({ cantidad: String(Number(l.cantidad)), precio: String(Number(l.precioUnitario)) })
     setLineaErrors({})
   }
 
   function handleCancelarEdicionLinea() {
     setEditingLineaId(null)
     setLinea(LINEA_EMPTY)
+    setLineaTexto(LINEA_TEXTO_EMPTY)
     setLineaErrors({})
   }
 
@@ -301,10 +338,18 @@ export function OrdenCompraMaterialForm({ ordenCompraMaterialId }: OrdenCompraMa
   const soloLectura = !puedeEscribir || (isEdit && estado !== 'BORRADOR')
   const lineaMutationPending = addLineaMutation.isPending || updateLineaMutation.isPending
   const movimientos = ordenCompra?.data.movimientos ?? []
-  const tieneMovimientoActivo = movimientos.length > 0
+  // Una recepción anulada (R24) ya no cuenta como activa.
+  const tieneMovimientoActivo = movimientos.some((m) => !m.movimientoReverso)
+  const tieneBorrador = movimientos.some((m) => m.estado === 'BORRADOR')
+  const tieneRecepcionConfirmada = movimientos.some((m) => m.estado === 'CONFIRMADO' && !m.movimientoReverso)
   const puedeEliminar = puedeEscribir && estado !== 'RECEPCIONADA' && !tieneMovimientoActivo
   const puedeEmitir = puedeEscribir && estado === 'BORRADOR' && (ordenCompra?.data.lineas.length ?? 0) > 0
-  const puedeRegistrarIngreso = puedeEscribir && puedeEscribirMovimientos && estado === 'EMITIDA' && !tieneMovimientoActivo
+  // Recepciones parciales (2026-12-01, R22): se puede registrar otra mientras
+  // la OC siga EMITIDA y no haya un borrador abierto.
+  const puedeRegistrarIngreso = puedeEscribir && puedeEscribirMovimientos && estado === 'EMITIDA' && !tieneBorrador
+  const puedeCerrarRecepcion = puedeEscribir && estado === 'EMITIDA' && tieneRecepcionConfirmada && !tieneBorrador
+  const recepcionPorArticulo = new Map((ordenCompra?.data.recepcion?.articulos ?? []).map((r) => [r.articuloId, r]))
+  const mostrarRecepcion = isEdit && estado !== 'BORRADOR' && recepcionPorArticulo.size > 0
 
   return (
     <div className='space-y-6'>
@@ -468,24 +513,33 @@ export function OrdenCompraMaterialForm({ ordenCompraMaterialId }: OrdenCompraMa
                   <div className='space-y-1.5'>
                     <Label>Cantidad <span className='text-destructive'>*</span></Label>
                     <Input
-                      type='number' step='0.001'
-                      value={linea.cantidad || ''}
-                      onChange={(e) => setLinea((l) => ({ ...l, cantidad: Number(e.target.value) }))}
+                      inputMode='decimal'
+                      value={lineaTexto.cantidad}
+                      onChange={(e) => {
+                        const texto = e.target.value
+                        setLineaTexto((t) => ({ ...t, cantidad: texto }))
+                        setLinea((l) => ({ ...l, cantidad: parseDecimal(texto) }))
+                      }}
                     />
                     {lineaErrors.cantidad && <p className='text-xs text-destructive'>{lineaErrors.cantidad}</p>}
                   </div>
                   <div className='space-y-1.5'>
                     <Label>Precio Unitario</Label>
                     <Input
-                      type='number' step='0.01'
-                      value={linea.precioUnitario || ''}
-                      onChange={(e) => setLinea((l) => ({ ...l, precioUnitario: Number(e.target.value) }))}
+                      inputMode='decimal'
+                      placeholder='0,00'
+                      value={lineaTexto.precio}
+                      onChange={(e) => {
+                        const texto = e.target.value
+                        setLineaTexto((t) => ({ ...t, precio: texto }))
+                        setLinea((l) => ({ ...l, precioUnitario: parseDecimal(texto) }))
+                      }}
                     />
                     {lineaErrors.precioUnitario && <p className='text-xs text-destructive'>{lineaErrors.precioUnitario}</p>}
                   </div>
                 </div>
 
-                {linea.cantidad > 0 && (
+                {linea.cantidad > 0 && !Number.isNaN(linea.precioUnitario) && (
                   <p className='text-right text-sm text-muted-foreground'>
                     Monto: {linea.cantidad} × ${linea.precioUnitario || 0} = ${(linea.cantidad * linea.precioUnitario).toFixed(2)}
                   </p>
@@ -514,6 +568,8 @@ export function OrdenCompraMaterialForm({ ordenCompraMaterialId }: OrdenCompraMa
                           <TableHead>Cantidad</TableHead>
                           <TableHead>Precio Unitario</TableHead>
                           <TableHead>Monto</TableHead>
+                          {mostrarRecepcion && <TableHead>Recibido</TableHead>}
+                          {mostrarRecepcion && <TableHead>Pendiente</TableHead>}
                           {!soloLectura && <TableHead className='w-20 text-right'>Acciones</TableHead>}
                         </TableRow>
                       </TableHeader>
@@ -524,6 +580,12 @@ export function OrdenCompraMaterialForm({ ordenCompraMaterialId }: OrdenCompraMa
                             <TableCell className='whitespace-nowrap text-muted-foreground'>{l.cantidad} {l.articulo.unidad.codigo}</TableCell>
                             <TableCell className='whitespace-nowrap text-muted-foreground'>${l.precioUnitario}</TableCell>
                             <TableCell className='whitespace-nowrap text-muted-foreground'>${l.monto}</TableCell>
+                            {mostrarRecepcion && (
+                              <TableCell className='whitespace-nowrap'>{Number(recepcionPorArticulo.get(l.articuloId)?.recibido ?? 0).toLocaleString('es-CL', { maximumFractionDigits: 3 })}</TableCell>
+                            )}
+                            {mostrarRecepcion && (
+                              <TableCell className='whitespace-nowrap'>{Number(recepcionPorArticulo.get(l.articuloId)?.pendiente ?? 0).toLocaleString('es-CL', { maximumFractionDigits: 3 })}</TableCell>
+                            )}
                             {!soloLectura && (
                               <TableCell className='text-right'>
                                 <div className='flex justify-end gap-1'>
@@ -581,7 +643,11 @@ export function OrdenCompraMaterialForm({ ordenCompraMaterialId }: OrdenCompraMa
                           <TableCell className='font-medium'>#{m.id}</TableCell>
                           <TableCell className='text-muted-foreground'>{new Date(m.fechaMovimiento).toLocaleDateString('es-CL')}</TableCell>
                           <TableCell>
-                            <Badge variant={m.estado === 'CONFIRMADO' ? 'default' : 'secondary'}>{ESTADO_MOVIMIENTO_LABELS[m.estado]}</Badge>
+                            {m.movimientoReverso ? (
+                              <Badge variant='outline'>Anulado</Badge>
+                            ) : (
+                              <Badge variant={m.estado === 'CONFIRMADO' ? 'default' : 'secondary'}>{ESTADO_MOVIMIENTO_LABELS[m.estado]}</Badge>
+                            )}
                           </TableCell>
                           <TableCell className='text-right'>
                             <Button asChild type='button' variant='ghost' size='sm'>
@@ -616,6 +682,11 @@ export function OrdenCompraMaterialForm({ ordenCompraMaterialId }: OrdenCompraMa
                     <Icons.check className='mr-1 h-4 w-4' /> Emitir OC
                   </Button>
                 )}
+                {puedeCerrarRecepcion && (
+                  <Button type='button' variant='outline' onClick={() => setCerrarRecepcionOpen(true)}>
+                    <Icons.check className='mr-1 h-4 w-4' /> Cerrar recepción
+                  </Button>
+                )}
                 {estado === 'EMITIDA' && puedeRegistrarIngreso && (
                   <Button asChild type='button'>
                     <Link href={`/dashboard/operaciones/movimientos/nuevo?ordenCompraMaterialId=${ordenCompraMaterialId}`}>
@@ -632,6 +703,14 @@ export function OrdenCompraMaterialForm({ ordenCompraMaterialId }: OrdenCompraMa
             onClose={() => setDeleteOpen(false)}
             onConfirm={() => deleteMutation.mutate()}
             loading={deleteMutation.isPending}
+          />
+          <AlertModal
+            isOpen={cerrarRecepcionOpen}
+            onClose={() => setCerrarRecepcionOpen(false)}
+            onConfirm={() => cerrarRecepcionMutation.mutate()}
+            loading={cerrarRecepcionMutation.isPending}
+            title='Cerrar recepción'
+            description='La Orden de Compra quedará Recepcionada aunque tenga cantidades pendientes y no admitirá más ingresos. Si luego se anula alguna de sus recepciones, volverá a Emitida.'
           />
           <AlertModal
             isOpen={emitirOpen}

@@ -33,6 +33,14 @@ function validarGeneraProforma(clase: string, generaProforma: boolean | undefine
   }
 }
 
+// requiereOC (2026-12-01, materiales.md R22): solo un ingreso a stock se
+// recepciona contra una Orden de Compra de Materiales.
+function validarRequiereOC(clase: string, requiereOC: boolean | undefined) {
+  if (requiereOC && clase !== 'ENTRADA') {
+    throw new ValidationError('Solo un Tipo de Movimiento clase Entrada puede exigir Orden de Compra (R22)')
+  }
+}
+
 // La Guía de Despacho DTE exige IndTraslado (catálogo SII) en cada emisión —
 // si el tipo emite DTE, el dato tiene que estar configurado de antemano, no
 // pedirse recién al confirmar un Movimiento de ese tipo.
@@ -45,6 +53,7 @@ function validarIndTrasladoSii(emiteDTE: boolean | undefined, indTrasladoSii: nu
 export async function crearTipoMovimiento(body: TipoMovimientoCreateInput) {
   assertNoEsCodigoReservado(body.codigo)
   validarGeneraProforma(body.clase, body.generaProforma)
+  validarRequiereOC(body.clase, body.requiereOC)
   validarIndTrasladoSii(body.emiteDTE, body.indTrasladoSii)
   const existente = await repo.findTipoMovimientoByCodigo(body.codigo)
   if (existente) throw new ValidationError(`Ya existe un tipo de movimiento con código "${body.codigo}"`)
@@ -57,6 +66,7 @@ export async function actualizarTipoMovimiento(id: number, body: TipoMovimientoU
   const claseFinal = body.clase ?? actual.clase
   const generaProformaFinal = body.generaProforma ?? actual.generaProforma
   validarGeneraProforma(claseFinal, generaProformaFinal)
+  validarRequiereOC(claseFinal, body.requiereOC ?? actual.requiereOC)
   const emiteDTEFinal = body.emiteDTE ?? actual.emiteDTE
   const indTrasladoSiiFinal = body.indTrasladoSii !== undefined ? body.indTrasladoSii : actual.indTrasladoSii
   validarIndTrasladoSii(emiteDTEFinal, indTrasladoSiiFinal)

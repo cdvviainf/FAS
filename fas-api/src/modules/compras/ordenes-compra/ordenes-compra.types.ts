@@ -23,6 +23,9 @@ export interface OrdenCompraCreateInput {
   entidadProductorId: number
   notaVentaId?: number | null
   solicitudInspeccionIds: number[]
+  // Instructivos de Embalaje (2026-11-30): alternativa a la Inspección de
+  // Compra como documento de respaldo — uno u otro tipo, nunca ambos.
+  instructivoIds?: number[]
   // Modalidad de compra (2026-10-23): CAJAS (default) o GRANEL.
   modalidad?: 'CAJAS' | 'GRANEL'
   fecha?: Date

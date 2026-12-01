@@ -67,6 +67,9 @@ export const instructivoEmbalajeListQuerySchema = z.object({
   limit: z.coerce.number().int().positive().max(100).default(20),
   entidadProductorId: z.coerce.number().int().positive().optional(),
   temporadaId: z.coerce.number().int().positive().optional(),
+  // 2026-11-30: true = excluir los vinculados a una Orden de Compra (selector
+  // de la Recepción de Proceso). Enum explícito: z.coerce.boolean('false') = true.
+  sinOrdenCompra: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
 })
 
 export type InstructivoEmbalajeCreateBody = z.infer<typeof instructivoEmbalajeCreateSchema>

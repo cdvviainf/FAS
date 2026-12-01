@@ -13,6 +13,12 @@ export async function ordenesCompraRoutes(app: FastifyInstance) {
     { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] },
     ctrl.opcionesSolicitudes,
   )
+  // Opciones del documento de respaldo "Instructivo de Embalaje" (2026-11-30).
+  app.get(
+    '/ordenes-compra/opciones-instructivos',
+    { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] },
+    ctrl.opcionesInstructivos,
+  )
   app.get('/ordenes-compra/:id', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.getById)
   app.post('/ordenes-compra', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.create)
   app.patch('/ordenes-compra/:id', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.update)

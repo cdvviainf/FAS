@@ -74,6 +74,7 @@ import { SolicitudInspeccionV4 } from './templates/solicitud-inspeccion/v4/index
 import { CierreComercialV6 } from './templates/cierre-comercial/v6/index.js'
 import { MovimientoV3 } from './templates/movimiento/v3/index.js'
 import { MovimientoGuiaDespachoV3 } from './templates/movimiento-guia-despacho/v3/index.js'
+import { MovimientoGuiaDespachoV4 } from './templates/movimiento-guia-despacho/v4/index.js'
 import { OrdenCompraMaterialV3 } from './templates/orden-compra-material/v3/index.js'
 import { InstructivoEmbarqueV5 } from './templates/instructivo-embarque/v5/index.js'
 import { ProformaV4 } from './templates/proforma/v4/index.js'
@@ -249,10 +250,11 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     titulo: 'Guía de Despacho (interna)',
     resolver: resolverMovimientoGuiaDespacho,
     schema: movimientoPdfPayloadSchema,
-    plantillaActual: 'v3',
+    plantillaActual: 'v4',
+    // v4 (2026-12-01): salida / llegada solo fecha (el Movimiento ya no captura hora).
     // v3 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
     // v2 = cabecera corporativa (2026-11-08, plantilla propia); v1 congelada para reimpresiones.
-    plantillas: { v1: MovimientoGuiaDespachoV1, v2: MovimientoGuiaDespachoV2, v3: MovimientoGuiaDespachoV3 },
+    plantillas: { v1: MovimientoGuiaDespachoV1, v2: MovimientoGuiaDespachoV2, v3: MovimientoGuiaDespachoV3, v4: MovimientoGuiaDespachoV4 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '14mm 12mm 16mm' },
     itemMenu: 'OPER_MATERIALES',
     controlCopia: true,

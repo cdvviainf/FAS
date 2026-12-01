@@ -9,6 +9,8 @@ import type {
   MovimientoListFilters,
   GuiaDespachoDte,
   ImportacionDetalleResultado,
+  OcRecepcionOpcion,
+  OcRecepcionDetalle,
 } from './types'
 
 export const movimientosService = {
@@ -38,6 +40,17 @@ export const movimientosService = {
   },
   async addLinea(id: number, data: MovimientoDetalleInput): Promise<{ data: MovimientoDetalleItem }> {
     return api.post(`materiales/movimientos/${id}/detalle`, { json: data }).json()
+  },
+  async addLineasLote(id: number, lineas: MovimientoDetalleInput[]): Promise<{ data: { creadas: number } }> {
+    return api.post(`materiales/movimientos/${id}/detalle/lote`, { json: { lineas } }).json()
+  },
+  async ordenesCompraRecepcion(entidadId?: number | null): Promise<{ data: OcRecepcionOpcion[] }> {
+    const sp: Record<string, string> = {}
+    if (entidadId) sp.entidadId = String(entidadId)
+    return api.get('materiales/movimientos/ordenes-compra-recepcion', { searchParams: sp }).json()
+  },
+  async ordenCompraRecepcion(ocId: number): Promise<{ data: OcRecepcionDetalle }> {
+    return api.get(`materiales/movimientos/ordenes-compra-recepcion/${ocId}`).json()
   },
   async updateLinea(id: number, detalleId: number, data: MovimientoDetalleInput): Promise<{ data: MovimientoDetalleItem }> {
     return api.patch(`materiales/movimientos/${id}/detalle/${detalleId}`, { json: data }).json()

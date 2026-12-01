@@ -20,7 +20,7 @@ function columnas(moneda: string): ColumnaTabla<Linea>[] {
     { titulo: 'Artículo', render: (l) => l.articulo },
     { titulo: 'Unidad', render: (l) => l.unidad },
     { titulo: 'Cantidad', render: (l) => fmt.entero(l.cantidad), numerica: true },
-    { titulo: 'Precio Unitario', render: (l) => fmt.moneda(l.precioUnitario, moneda), numerica: true },
+    { titulo: 'Precio Unitario', render: (l) => fmt.precio(l.precioUnitario, moneda), numerica: true },
     { titulo: 'Monto', render: (l) => fmt.moneda(l.monto, moneda), numerica: true },
   ]
 }

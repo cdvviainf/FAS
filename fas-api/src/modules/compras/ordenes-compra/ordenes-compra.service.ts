@@ -197,13 +197,14 @@ async function validarReferenciasHeader(data: {
   entidadProductorId?: number
   notaVentaId?: number | null
   solicitudInspeccionIds?: number[]
+  instructivoIds?: number[]
   monedaId?: number
   formaPagoId?: number | null
   destinoMercadoId?: number | null
   condicionPagoId?: number | null
   responsableId?: string | null
   incotermId?: number | null
-}, vigente?: { entidadProductorId?: number; solicitudInspeccionIds?: number[]; ordenCompraId?: number }) {
+}, vigente?: { entidadProductorId?: number; solicitudInspeccionIds?: number[]; instructivoIds?: number[]; ordenCompraId?: number }) {
   if (data.entidadProductorId != null) {
     const productor = await repo.getEntidadProductor(data.entidadProductorId)
     if (!productor) throw new ValidationError('El productor seleccionado no existe o está inactivo')
@@ -246,6 +247,35 @@ async function validarReferenciasHeader(data: {
       }
     }
   }
+  // Documento de respaldo (2026-11-30): Inspección de Compra O Instructivo de
+  // Embalaje, nunca ambos (valores efectivos: un PATCH puede traer solo uno).
+  const instructivoIdsEfectivos = data.instructivoIds ?? vigente?.instructivoIds
+  if ((solicitudInspeccionIdsEfectivos?.length ?? 0) > 0 && (instructivoIdsEfectivos?.length ?? 0) > 0) {
+    throw new ValidationError('La Orden de Compra lleva Inspección de Compra o Instructivo de Embalaje, no ambos')
+  }
+  if (instructivoIdsEfectivos != null && instructivoIdsEfectivos.length > 0) {
+    const instructivos = await repo.getInstructivosEmbalaje(instructivoIdsEfectivos)
+    const encontrados = new Set(instructivos.map((i) => i.id))
+    if (instructivoIdsEfectivos.some((id) => !encontrados.has(id))) {
+      throw new ValidationError('Uno o más Instructivos de Embalaje seleccionados no existen')
+    }
+    if (productorIdEfectivo != null && instructivos.some((i) => i.entidadProductorId !== productorIdEfectivo)) {
+      throw new ValidationError('Uno o más Instructivos de Embalaje seleccionados no corresponden al productor de esta Orden de Compra')
+    }
+    // Solo cuando el caller reenvía el arreglo (mismo criterio que las inspecciones).
+    if (data.instructivoIds != null) {
+      const yaVinculados = await repo.getInstructivosYaVinculados(data.instructivoIds, vigente?.ordenCompraId)
+      if (yaVinculados.length > 0) {
+        throw new ValidationError('Uno o más Instructivos de Embalaje seleccionados ya están vinculados a otra Orden de Compra')
+      }
+      // Un Instructivo ya usado en una Recepción de Proceso no puede pasar a ser
+      // el respaldo de una compra (su fruta ya entró como Proceso).
+      const enProceso = await repo.getInstructivosEnRecepcionProceso(data.instructivoIds)
+      if (enProceso.length > 0) {
+        throw new ValidationError('Uno o más Instructivos de Embalaje seleccionados ya fueron usados en una Recepción de Proceso')
+      }
+    }
+  }
   if (data.formaPagoId != null) {
     const formaPago = await repo.getFormaPago(data.formaPagoId)
     if (!formaPago) throw new ValidationError('La forma de pago seleccionada no existe o está bloqueada')
@@ -278,6 +308,13 @@ export async function listarOrdenesCompra(page: number, limit: number, entidadPr
 // vinculadas a OTRA OC (en edición se incluyen las de esta misma OC).
 export async function listarOpcionesSolicitudInspeccion(entidadProductorId: number, ordenCompraId?: number) {
   return repo.listOpcionesSolicitudInspeccion(entidadProductorId, ordenCompraId)
+}
+
+// Opciones del documento de respaldo "Instructivo de Embalaje" (2026-11-30):
+// del productor de la OC, libres (sin otra OC ni Recepción de Proceso) o ya
+// vinculados a esta misma OC.
+export async function listarOpcionesInstructivo(entidadProductorId: number, ordenCompraId?: number) {
+  return repo.listOpcionesInstructivo(entidadProductorId, ordenCompraId)
 }
 
 export async function obtenerOrdenCompra(id: number) {
@@ -323,6 +360,10 @@ export async function crearOrdenCompra(body: OrdenCompraCreateInput, creadoPor: 
 // Etapa 1A).
 function traducirColisionSolicitud(e: unknown): unknown {
   if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+    const target = String((e.meta as { target?: unknown } | undefined)?.target ?? '')
+    if (target.includes('instructivoId') || target.includes('oc_instructivos_embalaje')) {
+      return new ValidationError('Uno o más Instructivos de Embalaje seleccionados ya están vinculados a otra Orden de Compra (carga simultánea)')
+    }
     return new ValidationError('Una o más inspecciones de compra seleccionadas ya están vinculadas a otra Orden de Compra (carga simultánea)')
   }
   return e
@@ -365,6 +406,7 @@ export async function actualizarOrdenCompra(id: number, body: OrdenCompraUpdateI
   await validarReferenciasHeader(body, {
     entidadProductorId: existente.entidadProductorId,
     solicitudInspeccionIds: existente.solicitudes.map((s) => s.solicitudInspeccion.id),
+    instructivoIds: existente.instructivos.map((i) => i.instructivo.id),
     ordenCompraId: id,
   })
   try {

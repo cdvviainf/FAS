@@ -20,6 +20,8 @@ export const tipoMovimientoCreateSchema = z.object({
   // opcional de forma legible con .default() encadenado).
   indTrasladoSii: z.number().int().min(1).max(9).optional().nullable(),
   generaProforma: z.boolean().default(false),
+  // Solo clase ENTRADA (validado en el service) — exige OC de Materiales (R22).
+  requiereOC: z.boolean().default(false),
   activo: z.boolean().default(true),
 })
 

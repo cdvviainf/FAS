@@ -9,6 +9,7 @@ import type {
   EstadoOrdenCompra,
   NotaVentaDetalleDisponibilidad,
   SolicitudInspeccionOpcionOc,
+  InstructivoOpcionOc,
 } from './types'
 
 export const ordenesCompraService = {
@@ -60,5 +61,13 @@ export const ordenesCompraService = {
     const sp = new URLSearchParams({ entidadProductorId: String(params.entidadProductorId) })
     if (params.ordenCompraId) sp.set('ordenCompraId', String(params.ordenCompraId))
     return api.get('compras/ordenes-compra/opciones-solicitudes', { searchParams: sp }).json()
+  },
+
+  // Instructivos de Embalaje del productor de la OC (documento de respaldo
+  // alternativo, 2026-11-30). En edición incluye los ya vinculados.
+  async opcionesInstructivos(params: { entidadProductorId: number; ordenCompraId?: number }): Promise<{ data: InstructivoOpcionOc[] }> {
+    const sp = new URLSearchParams({ entidadProductorId: String(params.entidadProductorId) })
+    if (params.ordenCompraId) sp.set('ordenCompraId', String(params.ordenCompraId))
+    return api.get('compras/ordenes-compra/opciones-instructivos', { searchParams: sp }).json()
   },
 }

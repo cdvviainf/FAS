@@ -26,7 +26,9 @@ const includeDetalle = {
   cuotasPago: { orderBy: { id: 'asc' as const } },
   movimientos: {
     where: { eliminadoEn: null },
-    select: { id: true, estado: true, fechaMovimiento: true },
+    // movimientoReverso: recepción anulada (R24) — no cuenta como recibida.
+    select: { id: true, estado: true, fechaMovimiento: true, movimientoReverso: { select: { id: true } } },
+    orderBy: { id: 'asc' as const },
   },
 } satisfies Prisma.OrdenCompraMaterialInclude
 
@@ -260,6 +262,146 @@ export async function removeLinea(id: number, ordenCompraMaterialId: number) {
 }
 
 // ─── Validación de referencias ───────────────────────────────────────────────
+
+// ─── Recepción contra OC (2026-12-01, materiales.md R22 — parciales) ─────────
+
+// Cantidad recibida por artículo: suma de los Movimientos CONFIRMADOS
+// vinculados a la OC que NO fueron anulados (sin movimientoReverso, R24). Los
+// BORRADOR no cuentan — todavía no aplicaron efecto en stock. Acepta `tx` para
+// leer dentro de la transacción de confirmar/cerrar (bajo el lock de la OC).
+export async function getRecibidoPorArticulo(client: Tx, ordenCompraMaterialId: number): Promise<Map<number, Prisma.Decimal>> {
+  const filas = await client.movimientoDetalle.groupBy({
+    by: ['articuloId'],
+    where: {
+      movimiento: {
+        ordenCompraMaterialId,
+        eliminadoEn: null,
+        estado: 'CONFIRMADO',
+        movimientoReverso: { is: null },
+      },
+    },
+    _sum: { cantidad: true },
+  })
+  return new Map(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    filas.map((f: any) => [f.articuloId as number, new Prisma.Decimal(f._sum.cantidad ?? 0)]),
+  )
+}
+
+export interface ResumenRecepcionArticulo {
+  articuloId: number
+  cantidadOc: Prisma.Decimal
+  // Precio ponderado de las líneas de la OC de ese artículo (normalmente una).
+  precioUnitario: Prisma.Decimal
+}
+
+// Agrupa las líneas de la OC por artículo (una OC puede repetir un artículo en
+// varias líneas; la recepción y el tope se controlan por artículo).
+export function agruparLineasOcPorArticulo(
+  lineas: { articuloId: number; cantidad: Prisma.Decimal; precioUnitario: Prisma.Decimal }[],
+): Map<number, ResumenRecepcionArticulo> {
+  const acc = new Map<number, { cantidad: Prisma.Decimal; valor: Prisma.Decimal }>()
+  for (const l of lineas) {
+    const previo = acc.get(l.articuloId) ?? { cantidad: new Prisma.Decimal(0), valor: new Prisma.Decimal(0) }
+    acc.set(l.articuloId, {
+      cantidad: previo.cantidad.plus(l.cantidad),
+      valor: previo.valor.plus(new Prisma.Decimal(l.cantidad).mul(l.precioUnitario)),
+    })
+  }
+  const out = new Map<number, ResumenRecepcionArticulo>()
+  for (const [articuloId, { cantidad, valor }] of acc) {
+    out.set(articuloId, {
+      articuloId,
+      cantidadOc: cantidad,
+      precioUnitario: cantidad.gt(0) ? valor.div(cantidad).toDecimalPlaces(6) : new Prisma.Decimal(0),
+    })
+  }
+  return out
+}
+
+export async function getToleranciaRecepcionPct(client: Tx, empresaId: number): Promise<Prisma.Decimal> {
+  const empresa = await client.empresa.findUnique({ where: { id: empresaId }, select: { toleranciaRecepcionMaterialesPct: true } })
+  return new Prisma.Decimal(empresa?.toleranciaRecepcionMaterialesPct ?? 0)
+}
+
+// Tope recibible por artículo = cantidad OC × (1 + tolerancia/100).
+export function topeRecepcion(cantidadOc: Prisma.Decimal, toleranciaPct: Prisma.Decimal): Prisma.Decimal {
+  return cantidadOc.mul(new Prisma.Decimal(1).plus(toleranciaPct.div(100))).toDecimalPlaces(3)
+}
+
+// Cerrar recepción a mano (R22): la OC EMITIDA con al menos una recepción
+// confirmada pasa a RECEPCIONADA aunque quede saldo pendiente. Bajo el mismo
+// lock de la OC que confirmar/anular, para no cerrar a medio confirmar.
+export async function cerrarRecepcionOrdenCompraMaterial(id: number, actualizadoPor: string) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_ORDEN_COMPRA_MATERIAL_PROCESO}::int, ${id}::int)`
+    const oc = await tx.ordenCompraMaterial.findFirst({ where: { id, eliminadoEn: null }, select: { estado: true } })
+    if (!oc) throw new ValidationError('La Orden de Compra de Materiales ya no existe')
+    if (oc.estado !== 'EMITIDA') {
+      throw new ValidationError('Solo se puede cerrar la recepción de una Orden de Compra de Materiales EMITIDA (R22)')
+    }
+    const borrador = await tx.movimiento.findFirst({
+      where: { ordenCompraMaterialId: id, eliminadoEn: null, estado: 'BORRADOR' },
+      select: { id: true },
+    })
+    if (borrador) {
+      throw new ValidationError(`La Orden de Compra tiene el Movimiento #${borrador.id} en borrador — confírmalo o elimínalo antes de cerrar la recepción (R22)`)
+    }
+    const recibido = await getRecibidoPorArticulo(tx, id)
+    if (recibido.size === 0) {
+      throw new ValidationError('La Orden de Compra no tiene recepciones confirmadas — si no se recibirá, elimínala en vez de cerrarla (R22)')
+    }
+    return tx.ordenCompraMaterial.update({
+      where: { id },
+      data: { estado: 'RECEPCIONADA', actualizadoPor },
+      include: includeDetalle,
+    })
+  })
+}
+
+// OCs elegibles para recepcionar (combo del Movimiento): EMITIDAS, de
+// cualquier temporada (una OC de la temporada anterior puede llegar después).
+export async function listOrdenesCompraParaRecepcion(entidadProveedorId?: number) {
+  return prisma.ordenCompraMaterial.findMany({
+    where: {
+      eliminadoEn: null,
+      estado: 'EMITIDA',
+      ...(entidadProveedorId ? { entidadProveedorId } : {}),
+    },
+    select: {
+      id: true,
+      numero: true,
+      fecha: true,
+      entidadProveedorId: true,
+      entidadProveedor: { select: entidadSelect },
+    },
+    orderBy: { id: 'desc' },
+    take: 500,
+  })
+}
+
+export async function getOrdenCompraParaRecepcion(id: number) {
+  return prisma.ordenCompraMaterial.findFirst({
+    where: { id, eliminadoEn: null },
+    select: {
+      id: true,
+      numero: true,
+      estado: true,
+      empresaId: true,
+      entidadProveedorId: true,
+      entidadProveedor: { select: entidadSelect },
+      lineas: {
+        select: {
+          articuloId: true,
+          cantidad: true,
+          precioUnitario: true,
+          articulo: { select: { id: true, codigo: true, descripcion: true, unidad: { select: mantenedorSelect } } },
+        },
+        orderBy: { id: 'asc' as const },
+      },
+    },
+  })
+}
 
 export async function getEntidadProveedor(id: number) {
   return prisma.entidad.findFirst({ where: { id, eliminadoEn: null, activo: true }, select: { id: true, tipos: true } })

@@ -70,6 +70,13 @@ export async function opcionesSolicitudes(req: FastifyRequest, reply: FastifyRep
   return reply.send({ data: await service.listarOpcionesSolicitudInspeccion(entidadProductorId, ordenCompraId) })
 }
 
+// GET /ordenes-compra/opciones-instructivos → Instructivos de Embalaje del
+// productor de la OC para el documento de respaldo (2026-11-30).
+export async function opcionesInstructivos(req: FastifyRequest, reply: FastifyReply) {
+  const { entidadProductorId, ordenCompraId } = opcionesSolicitudOcQuerySchema.parse(req.query)
+  return reply.send({ data: await service.listarOpcionesInstructivo(entidadProductorId, ordenCompraId) })
+}
+
 export async function disponibilidadCierre(req: FastifyRequest, reply: FastifyReply) {
   const { notaVentaId } = disponibilidadCierreParamsSchema.parse(req.params)
   const data = await service.obtenerDisponibilidadCierre(notaVentaId)

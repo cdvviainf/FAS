@@ -5,6 +5,8 @@ import type { ErrorFila } from '../../../lib/carga-maestros/tipos.js'
 import { REGISTRO_MOVIMIENTO_DETALLE } from '../../config/carga-maestros/registro.js'
 import * as articulosRepo from '../articulos/articulos.repository.js'
 import * as repo from './movimientos.repository.js'
+import * as ocRepo from '../ordenes-compra/ordenes-compra.repository.js'
+import { construirResumenRecepcion } from '../ordenes-compra/ordenes-compra.service.js'
 import { StockInsuficienteError } from './movimientos.repository.js'
 import * as dteRepo from '../../finanzas/facturacion/dte-emitidos.repository.js'
 import * as dteService from '../../finanzas/facturacion/dte-emitidos.service.js'
@@ -71,6 +73,10 @@ export async function actualizarMovimiento(id: number, body: MovimientoUpdateInp
     if (oc.estado !== 'EMITIDA') {
       throw new ValidationError('Solo se puede vincular una Orden de Compra de Materiales EMITIDA (R22)')
     }
+    const entidadEfectiva = body.entidadId !== undefined ? body.entidadId : movimiento.entidadId
+    if (entidadEfectiva != null && entidadEfectiva !== oc.entidadProveedorId) {
+      throw new ValidationError('El proveedor del movimiento no coincide con el de la Orden de Compra de Materiales (R22)')
+    }
   }
 
   // MOV-002 (QA ronda 1): pre-check amigable — la autoridad real vuelve a
@@ -92,14 +98,13 @@ export async function actualizarMovimiento(id: number, body: MovimientoUpdateInp
   }
 }
 
-// Carrera concurrente (materiales.md R22, mismo patrón que
-// traducirColisionSolicitud en compras/ordenes-compra.service.ts): el índice
-// parcial `movimientos_ordenCompraMaterialId_activa_key` es la última
-// defensa si dos vinculaciones a la misma OC pasan ambas el pre-check antes
-// de que cualquiera confirme.
+// Recepciones parciales (2026-12-01, R22): una OC admite varios Movimientos
+// CONFIRMADOS, pero solo UN borrador activo a la vez — índice parcial
+// `movimientos_ordenCompraMaterialId_borrador_key` (WHERE eliminadoEn IS NULL
+// AND estado = 'BORRADOR'), última defensa ante dos vinculaciones simultáneas.
 function traducirColisionOrdenCompraMaterial(e: unknown): unknown {
   if (e && typeof e === 'object' && 'code' in e && (e as { code?: string }).code === 'P2002') {
-    return new ValidationError('Ya existe un Movimiento activo vinculado a esa Orden de Compra de Materiales (carga simultánea)')
+    return new ValidationError('La Orden de Compra de Materiales ya tiene otro Movimiento en borrador — confírmalo o elimínalo antes de registrar otra recepción (R22)')
   }
   return e
 }
@@ -204,11 +209,11 @@ export async function importarLineasDetalle(movimientoId: number, buffer: Buffer
     }
 
     // Precio: opcional salvo que el tipo lo exija; finito, dentro de
-    // Decimal(14,4) y nunca negativo.
+    // Decimal(16,6) (2026-12-01) y nunca negativo.
     let precioUnitario: number | null = null
     if (f.valores['precioUnitario'] != null) {
-      const p = decimalEnRango(f.valores['precioUnitario'], 10, 4)
-      if (p == null) err(COL_PRECIO, 'VALOR_INVALIDO', 'El precio unitario no es un número válido o excede el máximo permitido (14,4).')
+      const p = decimalEnRango(f.valores['precioUnitario'], 10, 6)
+      if (p == null) err(COL_PRECIO, 'VALOR_INVALIDO', 'El precio unitario no es un número válido o excede el máximo permitido (10 enteros, 6 decimales).')
       else if (!(p >= 0)) err(COL_PRECIO, 'VALOR_INVALIDO', 'El precio unitario no puede ser negativo.')
       else precioUnitario = p
     }
@@ -241,6 +246,46 @@ export async function agregarLinea(movimientoId: number, body: MovimientoDetalle
   }
   await validarArticuloDeLinea(body.articuloId)
   return repo.addLineaDetalle(movimientoId, body)
+}
+
+// Varias líneas en una sola operación (2026-12-01): la selección de artículos
+// de la OC en la Recepción. Mismas reglas que agregarLinea, todo o nada.
+export async function agregarLineasLote(movimientoId: number, lineas: MovimientoDetalleInput[]) {
+  const movimiento = await obtenerMovimiento(movimientoId)
+  assertBorrador(movimiento)
+  if (movimiento.tipoMovimiento.requierePrecio && lineas.some((l) => l.precioUnitario == null)) {
+    throw new ValidationError('Este tipo de movimiento exige precio unitario en todas las líneas (R9)')
+  }
+  const ids = [...new Set(lineas.map((l) => l.articuloId))]
+  const articulos = await repo.getArticulosPorIds(ids)
+  if (articulos.length !== ids.length) throw new ValidationError('Uno o más artículos seleccionados no existen')
+  if (articulos.some((a) => !a.activo)) throw new ValidationError('Uno o más artículos seleccionados están inactivos')
+  return repo.addLineasDetalleBulk(
+    movimientoId,
+    lineas.map((l) => ({ articuloId: l.articuloId, cantidad: l.cantidad, precioUnitario: l.precioUnitario ?? null })),
+  )
+}
+
+// ─── OC de Materiales para recepcionar (2026-12-01, R22) ────────────────────
+// Expuesto bajo OPER_MATERIALES: quien registra el ingreso no necesariamente
+// tiene acceso al módulo de OC de Materiales.
+
+export async function listarOrdenesCompraParaRecepcion(entidadProveedorId?: number) {
+  return ocRepo.listOrdenesCompraParaRecepcion(entidadProveedorId)
+}
+
+export async function obtenerOrdenCompraParaRecepcion(id: number) {
+  const oc = await ocRepo.getOrdenCompraParaRecepcion(id)
+  if (!oc) throw new NotFoundError('Orden de Compra de Materiales', String(id))
+  const resumen = await construirResumenRecepcion(oc.id, oc.empresaId, oc.lineas)
+  return {
+    id: oc.id,
+    numero: oc.numero,
+    estado: oc.estado,
+    entidadProveedorId: oc.entidadProveedorId,
+    entidadProveedor: oc.entidadProveedor,
+    ...resumen,
+  }
 }
 
 // MovimientoDetalle no es un modelo tenant (tabla hija) — se valida el padre
@@ -309,6 +354,9 @@ export async function confirmarMovimiento(id: number, userId: string) {
     throw new ValidationError('Un movimiento de Traslado no puede tener la misma bodega de origen y destino (R11)')
   }
 
+  if (tipoMovimiento.requiereOC && movimiento.ordenCompraMaterialId == null) {
+    throw new ValidationError('Este tipo de movimiento exige una Orden de Compra de Materiales (R22)')
+  }
   if (movimiento.detalle.length === 0) {
     throw new ValidationError('El movimiento debe tener al menos una línea antes de confirmar')
   }
@@ -325,7 +373,7 @@ export async function confirmarMovimiento(id: number, userId: string) {
     if (!movimiento.choferRut) faltantes.push('RUT del chofer')
     if (!movimiento.choferNombre) faltantes.push('nombre del chofer')
     if (!movimiento.placaCamion) faltantes.push('placa del camión')
-    if (!movimiento.horaSalida) faltantes.push('hora de salida')
+    if (!movimiento.horaSalida) faltantes.push('fecha de salida')
     if (faltantes.length > 0) {
       throw new ValidationError(`Este tipo de movimiento emite DTE y requiere: ${faltantes.join(', ')} (R10)`)
     }

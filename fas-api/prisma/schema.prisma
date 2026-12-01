@@ -220,6 +220,10 @@ model Empresa {
   // pendiente de emitir. false (AGDry): la empresa actúa como un TERCERO — exige
   // N° de Guía y se registra como emisor la Entidad con el RUT de la empresa.
   emiteGuiaDespachoSistema Boolean   @default(true)
+  // % de tolerancia sobre la cantidad de la OC de Materiales al recepcionar
+  // (2026-12-01, materiales.md R22): lo recibido por artículo no puede superar
+  // cantidad OC × (1 + tolerancia/100). 0 = sin sobre-recepción.
+  toleranciaRecepcionMaterialesPct Decimal @default(0) @db.Decimal(5, 2)
   // Nota final de la hoja de Términos y Condiciones del PDF de Orden de Compra
   // (2026-11-06, plantilla v3), por idioma. Ver EmpresaClausulaOc.
   notaTerminosOcEs         String?
@@ -2674,6 +2678,9 @@ model TipoMovimiento {
   // como origen elegible para generar una ProformaMaterial a partir de un
   // Movimiento ya CONFIRMADO de este tipo.
   generaProforma     Boolean         @default(false)
+  // Solo aplicable si clase = ENTRADA (2026-12-01, materiales.md R22): el
+  // Movimiento de este tipo no se puede confirmar sin una OC de Materiales.
+  requiereOC         Boolean         @default(false)
   activo             Boolean         @default(true)
 
   movimientos Movimiento[]
@@ -2698,7 +2705,8 @@ model SaldoArticulo {
   // FK compuesta (empresaId, bodegaId) -> Bodega(empresaId, id).
   bodega        Bodega   @relation(fields: [empresaId, bodegaId], references: [empresaId, id])
   cantidad      Decimal  @default(0) @db.Decimal(14, 3)
-  costoPromedio Decimal  @default(0) @db.Decimal(14, 4)
+  // 6 decimales (2026-12-01): insumos de costo unitario muy bajo (0,00234).
+  costoPromedio Decimal  @default(0) @db.Decimal(16, 6)
   actualizadoEn DateTime @updatedAt
 
   @@unique([articuloId, bodegaId])
@@ -2786,7 +2794,8 @@ model MovimientoDetalle {
   articuloId     Int
   articulo       Articulo   @relation(fields: [articuloId], references: [id])
   cantidad       Decimal    @db.Decimal(14, 3)
-  precioUnitario Decimal?   @db.Decimal(14, 4)
+  // 6 decimales (2026-12-01), mismo criterio que la OC de Materiales.
+  precioUnitario Decimal?   @db.Decimal(16, 6)
 
   @@index([movimientoId])
   @@index([articuloId])
@@ -2861,7 +2870,8 @@ model OrdenCompraMaterialLinea {
   articuloId     Int
   articulo       Articulo @relation(fields: [articuloId], references: [id])
   cantidad       Decimal  @db.Decimal(14, 3)
-  precioUnitario Decimal  @db.Decimal(14, 4)
+  // 6 decimales (2026-12-01): insumos de precio unitario muy bajo (0,00234).
+  precioUnitario Decimal  @db.Decimal(16, 6)
   monto          Decimal  @db.Decimal(14, 2)
 
   @@index([ordenCompraMaterialId])
@@ -5078,6 +5088,9 @@ model InstructivoEmbalaje {
   // la validación de características contra el detalle es una advertencia
   // aceptable/rechazable, no un bloqueo (2026-09-02, ver Recepcion abajo).
   recepciones         RecepcionInstructivoEmbalaje[]
+  // OC que lo usa como documento de respaldo (2026-11-30, máx. 1 OC): un
+  // Instructivo vinculado a una OC no se ofrece en la Recepción de Proceso.
+  ordenesCompra       OrdenCompraInstructivoEmbalaje[]
 
   creadoEn     DateTime  @default(now())
   creadoPor    String
@@ -5212,6 +5225,9 @@ model OrdenCompra {
   // una Solicitud solo puede estar en una OC, pero una OC puede tener
   // varias Solicitudes).
   solicitudes        OrdenCompraSolicitudInspeccion[]
+  // Instructivos de Embalaje vinculados (2026-11-30): alternativa a la
+  // Inspección de Compra como documento de respaldo de la OC (uno u otro tipo).
+  instructivos       OrdenCompraInstructivoEmbalaje[]
 
   fecha DateTime @default(now())
 
@@ -5298,6 +5314,30 @@ model OrdenCompraSolicitudInspeccion {
   // inspeccion" generaba nombres de constraint FK/índice de más de 63 bytes
   // (límite de identificador de Postgres) — ver migración.
   @@map("oc_solicitudes_inspeccion")
+}
+
+// Vínculo OC↔Instructivo de Embalaje (2026-11-30): la OC elige como documento
+// de respaldo Inspección de Compra (oc_solicitudes_inspeccion) o Instructivo de
+// Embalaje (esta tabla), nunca ambos. Mismo patrón que el puente de
+// Solicitudes: el @@unique de instructivoId limita cada Instructivo a una OC;
+// el soft delete de la OC borra sus filas (libera el Instructivo).
+model OrdenCompraInstructivoEmbalaje {
+  id        Int @id @default(autoincrement())
+  empresaId Int
+
+  ordenCompraId Int
+  ordenCompra   OrdenCompra @relation(fields: [empresaId, ordenCompraId], references: [empresaId, id], onDelete: Cascade)
+
+  instructivoId Int
+  instructivo   InstructivoEmbalaje @relation(fields: [empresaId, instructivoId], references: [empresaId, id])
+
+  creadoEn  DateTime @default(now())
+  creadoPor String
+
+  @@unique([empresaId, instructivoId])
+  @@index([empresaId])
+  @@index([ordenCompraId])
+  @@map("oc_instructivos_embalaje")
 }
 
 // COMPRA: usada en Órdenes de Compra (pago a productor). VENTA: usada en

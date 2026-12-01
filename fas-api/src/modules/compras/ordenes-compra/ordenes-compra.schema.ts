@@ -13,6 +13,14 @@ const solicitudInspeccionIdsSchema = z
     message: 'No se puede repetir la misma inspección de compra',
   })
 
+// Documento de respaldo alternativo (2026-11-30): Instructivos de Embalaje.
+// Mismo criterio de conjunto que las inspecciones.
+const instructivoIdsSchema = z
+  .array(z.number().int().positive())
+  .refine((ids) => new Set(ids).size === ids.length, {
+    message: 'No se puede repetir el mismo Instructivo de Embalaje',
+  })
+
 // Línea de OC: la validación FUERTE por modalidad vive en el service
 // (ordenes-compra.service.ts), que conoce la modalidad de la OC (cabecera) — por
 // eso acá los campos condicionales son opcionales. En CAJAS se exigen categoría/
@@ -47,6 +55,9 @@ export const ordenCompraCreateSchema = z.object({
   // Solicitudes de Inspección. Ya NO es requerida (2026-09-15) — opcional,
   // default vacío.
   solicitudInspeccionIds: solicitudInspeccionIdsSchema.optional().default([]),
+  // Tipo de documento "Instructivo de Embalaje" (2026-11-30): excluyente con
+  // solicitudInspeccionIds (se valida en el service con los valores efectivos).
+  instructivoIds: instructivoIdsSchema.optional().default([]),
   // Modalidad de compra (2026-10-23): CAJAS (fruta embalada) o GRANEL (por kilos).
   modalidad: z.enum(['CAJAS', 'GRANEL']).optional().default('CAJAS'),
   fecha: z.coerce.date().optional(),
@@ -73,6 +84,7 @@ export const ordenCompraUpdateSchema = z.object({
   // Si viene, reemplaza el conjunto completo (mismo patrón que calibreIds en
   // OrdenCompraLinea) — no se puede enviar vacío, mismo criterio que crear.
   solicitudInspeccionIds: solicitudInspeccionIdsSchema.optional(),
+  instructivoIds: instructivoIdsSchema.optional(),
   // Modalidad editable solo en BORRADOR y solo si la OC no tiene líneas (se
   // valida en el service): cambiarla cambia qué campos exige cada línea.
   modalidad: z.enum(['CAJAS', 'GRANEL']).optional(),

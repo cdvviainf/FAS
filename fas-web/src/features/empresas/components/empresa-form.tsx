@@ -407,6 +407,13 @@ function ContactoDialog({ open, initial, onClose, onSave, isSaving }: ContactoDi
 
 // ─── Base fields ──────────────────────────────────────────────────────────────
 
+// '' → 0; acepta coma decimal. NaN si no es un número.
+function toleranciaNumero(texto: string): number {
+  const t = texto.trim().replace(',', '.')
+  if (t === '') return 0
+  return /^\d+(\.\d{1,2})?$/.test(t) ? Number(t) : NaN
+}
+
 interface BaseFields {
   codigo: string
   razonSocial: string
@@ -416,6 +423,8 @@ interface BaseFields {
   email: string
   telefono: string
   emiteGuiaDespachoSistema: boolean
+  // Texto mientras se edita (acepta coma decimal); se convierte al guardar.
+  toleranciaRecepcionMaterialesPct: string
   activo: boolean
 }
 
@@ -441,6 +450,7 @@ export function EmpresaForm({ empresaId }: EmpresaFormProps) {
     email: '',
     telefono: '',
     emiteGuiaDespachoSistema: true,
+    toleranciaRecepcionMaterialesPct: '0',
     activo: true,
   })
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -486,6 +496,7 @@ export function EmpresaForm({ empresaId }: EmpresaFormProps) {
         email: empresa.email ?? '',
         telefono: empresa.telefono ?? '',
         emiteGuiaDespachoSistema: empresa.emiteGuiaDespachoSistema,
+        toleranciaRecepcionMaterialesPct: String(Number(empresa.toleranciaRecepcionMaterialesPct ?? 0)).replace('.', ','),
         activo: empresa.activo,
       })
     }
@@ -497,6 +508,8 @@ export function EmpresaForm({ empresaId }: EmpresaFormProps) {
     if (!fields.codigo.trim()) e.codigo = 'El código es requerido'
     if (!fields.razonSocial.trim()) e.razonSocial = 'La razón social es requerida'
     if (fields.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email)) e.email = 'Email inválido'
+    const tol = toleranciaNumero(fields.toleranciaRecepcionMaterialesPct)
+    if (Number.isNaN(tol) || tol < 0 || tol > 100) e.toleranciaRecepcionMaterialesPct = 'Debe ser un número entre 0 y 100'
     if (!isEdit && !localDirecciones.some((d) => d.esPorDefecto) && localDirecciones.length > 0) {
       e.direccionesPorDefecto = 'Una dirección debe ser la principal'
     }
@@ -550,6 +563,7 @@ export function EmpresaForm({ empresaId }: EmpresaFormProps) {
       email: fields.email.trim() || undefined,
       telefono: fields.telefono.trim() || undefined,
       emiteGuiaDespachoSistema: fields.emiteGuiaDespachoSistema,
+      toleranciaRecepcionMaterialesPct: toleranciaNumero(fields.toleranciaRecepcionMaterialesPct),
       activo: fields.activo,
     }
 
@@ -853,6 +867,21 @@ export function EmpresaForm({ empresaId }: EmpresaFormProps) {
                   <p className='text-xs text-muted-foreground'>
                     Si está desactivado, en el Packing List la empresa se trata como un emisor externo: el N° de Guía
                     es obligatorio y se registra como emisor la Entidad que tiene el RUT de la empresa.
+                  </p>
+                </div>
+                <div className='space-y-1.5'>
+                  <Label htmlFor='tolerancia-recepcion'>% tolerancia recepción de materiales</Label>
+                  <Input
+                    id='tolerancia-recepcion'
+                    inputMode='decimal'
+                    value={fields.toleranciaRecepcionMaterialesPct}
+                    onChange={(e) => setFields((f) => ({ ...f, toleranciaRecepcionMaterialesPct: e.target.value }))}
+                  />
+                  {fieldErrors.toleranciaRecepcionMaterialesPct && (
+                    <p className='text-xs text-destructive'>{fieldErrors.toleranciaRecepcionMaterialesPct}</p>
+                  )}
+                  <p className='text-xs text-muted-foreground'>
+                    Cuánto se puede recibir por sobre la cantidad de la Orden de Compra de Materiales (0 = no se admite sobre-recepción).
                   </p>
                 </div>
               </div>

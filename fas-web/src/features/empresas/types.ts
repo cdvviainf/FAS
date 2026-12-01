@@ -64,6 +64,8 @@ export interface EmpresaDetalle {
   telefono: string | null
   // Emite la Guía de Despacho desde el sistema (false = tercero en el Packing List).
   emiteGuiaDespachoSistema: boolean
+  // % tolerancia de sobre-recepción contra la OC de Materiales (2026-12-01, R22).
+  toleranciaRecepcionMaterialesPct: string
   activo: boolean
   direcciones: DireccionItem[]
   contactos: ContactoItem[]
@@ -126,6 +128,7 @@ export interface EmpresaCreateInput {
   email?: string
   telefono?: string
   emiteGuiaDespachoSistema?: boolean
+  toleranciaRecepcionMaterialesPct?: number
   activo: boolean
   // Sub-recursos opcionales: solo usados al crear (POST), para que el backend
   // los persista junto con la empresa en una única transacción atómica.

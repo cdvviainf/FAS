@@ -50,6 +50,11 @@ async function validarInstructivos(instructivoIds?: number[]) {
   if (encontrados.length !== unicos.length) {
     throw new ValidationError('Uno o más Instructivos de Embalaje seleccionados no existen')
   }
+  // 2026-11-30: un Instructivo vinculado a una Orden de Compra se recepciona
+  // con esa OC, no como Proceso.
+  if (encontrados.some((i) => i._count.ordenesCompra > 0)) {
+    throw new ValidationError('Uno o más Instructivos de Embalaje seleccionados están asociados a una Orden de Compra: recepciónelos con la OC')
+  }
 }
 
 async function validarOrdenCompra(ordenCompraId?: number | null) {

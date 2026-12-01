@@ -31,6 +31,9 @@ export const ordenesCompraMaterialService = {
     return api.patch(`materiales/ordenes-compra/${id}`, { json: data }).json()
   },
 
+  async cerrarRecepcion(id: number): Promise<{ data: OrdenCompraMaterialDetalle }> {
+    return api.post(`materiales/ordenes-compra/${id}/cerrar-recepcion`).json()
+  },
   async emitir(id: number): Promise<{ data: OrdenCompraMaterialDetalle }> {
     return api.post(`materiales/ordenes-compra/${id}/emitir`).json()
   },

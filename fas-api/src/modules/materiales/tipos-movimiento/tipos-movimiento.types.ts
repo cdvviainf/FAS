@@ -15,6 +15,7 @@ export interface TipoMovimientoCreateInput {
   emiteDTE?: boolean
   indTrasladoSii?: number | null
   generaProforma?: boolean
+  requiereOC?: boolean
   activo?: boolean
 }
 

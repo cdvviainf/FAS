@@ -94,8 +94,8 @@ async function validarReferenciasHeader(data: { entidadProductorId?: number; exp
   }
 }
 
-export async function listarInstructivos(page: number, limit: number, entidadProductorId?: number, temporadaId?: number) {
-  const { data, total } = await repo.listInstructivos(page, limit, entidadProductorId, temporadaId)
+export async function listarInstructivos(page: number, limit: number, entidadProductorId?: number, temporadaId?: number, sinOrdenCompra = false) {
+  const { data, total } = await repo.listInstructivos(page, limit, entidadProductorId, temporadaId, sinOrdenCompra)
   return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } }
 }
 
@@ -124,6 +124,16 @@ export async function crearInstructivo(body: InstructivoEmbalajeCreateInput, cre
 export async function actualizarInstructivo(id: number, body: InstructivoEmbalajeUpdateInput) {
   const existente = await obtenerInstructivo(id)
   rechazarCambioTemporada(body.temporadaId, existente.temporadaId)
+  // FAS-OCIE-R2-003: pre-check amigable; la autoridad se revalida bajo lock
+  // en repo.updateInstructivo.
+  if (body.entidadProductorId != null && body.entidadProductorId !== existente.entidadProductorId) {
+    const oc = await repo.getOrdenCompraVinculada(id)
+    if (oc) {
+      throw new ValidationError(
+        `El Instructivo respalda la Orden de Compra ${oc.numero}: desvincúlelo de la OC antes de cambiar el productor`,
+      )
+    }
+  }
 
   await validarReferenciasHeader(body)
   if (body.calidadesPermitidas !== undefined) {
@@ -145,6 +155,11 @@ export async function actualizarInstructivo(id: number, body: InstructivoEmbalaj
 
 export async function eliminarInstructivo(id: number, eliminadoPor: string) {
   await obtenerInstructivo(id)
+  // 2026-11-30: vinculado a una OC como documento de respaldo → desvincular primero.
+  const oc = await repo.getOrdenCompraVinculada(id)
+  if (oc) {
+    throw new ValidationError(`El Instructivo está asociado a la Orden de Compra ${oc.numero}: quítelo de la OC antes de eliminarlo`)
+  }
   const count = await repo.softDeleteInstructivo(id, eliminadoPor)
   if (count === 0) {
     throw new NotFoundError('Instructivo de Embalaje', String(id)) // eliminado justo ahora

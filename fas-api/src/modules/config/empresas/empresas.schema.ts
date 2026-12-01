@@ -61,6 +61,8 @@ export const empresaCreateSchema = z.object({
   // Emite la Guía de Despacho desde el sistema (false = la empresa es un tercero
   // emisor en el Packing List, ver embarques.service construirEmisorEmpresa).
   emiteGuiaDespachoSistema: z.boolean().default(true),
+  // % tolerancia de sobre-recepción contra la OC de Materiales (2026-12-01, R22).
+  toleranciaRecepcionMaterialesPct: z.number().min(0, 'No puede ser negativa').max(100, 'Máximo 100%').default(0),
   activo: z.boolean().default(true),
   // Sub-recursos opcionales: permiten crear la empresa junto con sus
   // direcciones/contactos iniciales en una única transacción de backend
@@ -78,6 +80,7 @@ export const empresaUpdateSchema = z.object({
   email: z.string().email('Email inválido').max(200).trim().nullable().optional(),
   telefono: z.string().max(50).trim().nullable().optional(),
   emiteGuiaDespachoSistema: z.boolean().optional(),
+  toleranciaRecepcionMaterialesPct: z.number().min(0, 'No puede ser negativa').max(100, 'Máximo 100%').optional(),
   activo: z.boolean().optional(),
 })
 

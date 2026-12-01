@@ -95,6 +95,8 @@ export interface InstructivoEmbalajeListFilters {
   limit?: number
   entidadProductorId?: number
   temporadaId?: number
+  // 2026-11-30: excluir los asociados a una Orden de Compra (Recepción de Proceso).
+  sinOrdenCompra?: boolean
 }
 
 export interface InstructivoEmbalajeUpdateInput {

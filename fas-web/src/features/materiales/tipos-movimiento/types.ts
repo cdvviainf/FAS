@@ -47,6 +47,8 @@ export interface TipoMovimiento {
   // Solo aplicable si clase = SALIDA (materiales.md R25) — marca este tipo
   // como origen elegible para generar una Proforma de Venta de Materiales.
   generaProforma: boolean
+  // Solo clase ENTRADA (2026-12-01, materiales.md R22): exige OC de Materiales.
+  requiereOC: boolean
   activo: boolean
 }
 
@@ -60,6 +62,7 @@ export interface TipoMovimientoCreateInput {
   emiteDTE?: boolean
   indTrasladoSii?: number | null
   generaProforma?: boolean
+  requiereOC?: boolean
   activo?: boolean
 }
 

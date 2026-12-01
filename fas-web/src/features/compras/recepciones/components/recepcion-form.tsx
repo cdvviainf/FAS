@@ -175,17 +175,18 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
     staleTime: 60_000,
   })
   const { data: instructivosData } = useQuery({
-    queryKey: ['instructivos-embalaje-options', temporadaFiltro ?? null],
+    queryKey: ['instructivos-embalaje-options', 'sin-oc', temporadaFiltro ?? null],
     // El backend pagina de a 100 (límite del contrato) — se recorren todas
     // las páginas acá porque el picker necesita el catálogo completo de una
     // vez (IMP-QA-R1-008, ronda 2: no hay búsqueda remota en SelectMultiple).
     // Sin filtro de estado (2026-09-02): el Instructivo ya no tiene veredicto,
     // así que todos los no eliminados son seleccionables.
     queryFn: async () => {
-      const primera = await instructivoEmbalajeService.list({ limit: 100, page: 1, temporadaId: temporadaFiltro })
+      // Sin los asociados a una OC (2026-11-30): esos se recepcionan con su OC.
+      const primera = await instructivoEmbalajeService.list({ limit: 100, page: 1, temporadaId: temporadaFiltro, sinOrdenCompra: true })
       const restantes = await Promise.all(
         Array.from({ length: primera.meta.totalPages - 1 }, (_, i) =>
-          instructivoEmbalajeService.list({ limit: 100, page: i + 2, temporadaId: temporadaFiltro }),
+          instructivoEmbalajeService.list({ limit: 100, page: i + 2, temporadaId: temporadaFiltro, sinOrdenCompra: true }),
         ),
       )
       return { ...primera, data: [...primera.data, ...restantes.flatMap((r) => r.data)] }
@@ -517,7 +518,11 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
                 onChange={(v) => setFields((f) => ({ ...f, ordenCompraId: Number(v) }))}
                 placeholder='Seleccionar Orden de Compra...'
                 searchPlaceholder='Buscar OC...'
-                options={ordenesCompra.map((oc) => ({ value: String(oc.id), label: `${oc.numero} — ${oc.entidadProductor.descripcion}` }))}
+                // OC con Instructivo de Embalaje de respaldo (2026-11-30): se rotula.
+                options={ordenesCompra.map((oc) => {
+                  const ins = (oc.instructivos ?? []).map((v) => `N° ${v.instructivo.numero}`).join(', ')
+                  return { value: String(oc.id), label: `${oc.numero} — ${oc.entidadProductor.descripcion}${ins ? ` — Instructivo de Embalaje ${ins}` : ''}` }
+                })}
                 disabled={soloLectura || isEdit || sinTemporadaActiva}
               />
               {sinTemporadaActiva && (

@@ -22,7 +22,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { AlertModal } from '@/components/modal/alert-modal'
 import { Icons } from '@/components/icons'
 import { usePuedeEscribir } from '@/hooks/use-item-acceso'
-import { isoAInputLocal } from '@/lib/fecha-hora-local'
 import { entidadesService } from '@/features/entidades/service'
 import { createMantenedorService } from '@/features/mantenedor-simple/service'
 import { articulosService } from '../../articulos/service'
@@ -32,11 +31,26 @@ import { ordenesCompraMaterialKeys } from '../../ordenes-compra/queries'
 import { movimientosService } from '../service'
 import { movimientosKeys, movimientoDetailOptions } from '../queries'
 import { ESTADO_MOVIMIENTO_LABELS } from '../types'
+import { RecepcionOcDialog } from './recepcion-oc-dialog'
 import type { MovimientoDetalleInput, MovimientoDetalleItem, MovimientoUpdateInput, ErrorImportacionFila } from '../types'
 
 const bodegasService = createMantenedorService('bodegas')
 
 const ITEM = 'OPER_MATERIALES'
+
+// Fecha local de hoy 'AAAA-MM-DD' (no UTC: de noche en Chile ya sería mañana).
+function hoy(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+// Cantidad/precio se escriben como texto (2026-12-01): con `value={n || ''}`
+// el 0 inicial se borraba y no se podía digitar 0,00234. Coma o punto decimal.
+function parseDecimal(texto: string): number {
+  const t = texto.trim().replace(',', '.')
+  if (t === '' || t === '.') return NaN
+  return /^\d*\.?\d*$/.test(t) ? Number(t) : NaN
+}
 
 function toIsoLocal(dateOnly: boolean, value: string): string {
   if (dateOnly) return new Date(`${value}T00:00:00`).toISOString()
@@ -45,6 +59,8 @@ function toIsoLocal(dateOnly: boolean, value: string): string {
 
 interface HeaderFields {
   entidadId: number | null
+  // Solo clase ENTRADA (R22); obligatoria si el tipo tiene requiereOC.
+  ordenCompraMaterialId: number | null
   fechaMovimiento: string
   bodegaOrigenId: number | null
   bodegaDestinoId: number | null
@@ -54,12 +70,14 @@ interface HeaderFields {
   choferNombre: string
   placaCamion: string
   placaRemolque: string
+  // Solo fecha 'AAAA-MM-DD' (2026-12-01); se sugiere el día de hoy.
   horaSalida: string
   horaEstimadaLlegada: string
 }
 
 const HEADER_EMPTY: HeaderFields = {
   entidadId: null,
+  ordenCompraMaterialId: null,
   fechaMovimiento: new Date().toISOString().slice(0, 10),
   bodegaOrigenId: null,
   bodegaDestinoId: null,
@@ -69,8 +87,8 @@ const HEADER_EMPTY: HeaderFields = {
   choferNombre: '',
   placaCamion: '',
   placaRemolque: '',
-  horaSalida: '',
-  horaEstimadaLlegada: '',
+  horaSalida: hoy(),
+  horaEstimadaLlegada: hoy(),
 }
 
 const LINEA_EMPTY: MovimientoDetalleInput = { articuloId: 0, cantidad: 0, precioUnitario: null }
@@ -90,6 +108,8 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
   const [fechaCrear, setFechaCrear] = useState(() => new Date().toISOString().slice(0, 10))
   const [fields, setFields] = useState<HeaderFields>(HEADER_EMPTY)
   const [linea, setLinea] = useState<MovimientoDetalleInput>(LINEA_EMPTY)
+  const [lineaTexto, setLineaTexto] = useState({ cantidad: '', precio: '' })
+  const [recepcionOcOpen, setRecepcionOcOpen] = useState(false)
   const [editingLineaId, setEditingLineaId] = useState<number | null>(null)
   const [deleteLineaId, setDeleteLineaId] = useState<number | null>(null)
   const [confirmarOpen, setConfirmarOpen] = useState(false)
@@ -154,6 +174,22 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
     enabled: !!tipoMovimiento?.emiteDTE,
   })
 
+  // OCs de Materiales EMITIDAS para recepcionar (R22) — del proveedor elegido.
+  const esEntrada = tipoMovimiento?.clase === 'ENTRADA'
+  const { data: ocsRecepcion } = useQuery({
+    queryKey: ['oc-recepcion-opciones', fields.entidadId],
+    queryFn: () => movimientosService.ordenesCompraRecepcion(fields.entidadId),
+    enabled: isEdit && esEntrada,
+    staleTime: 30_000,
+  })
+  const opcionesOc = (() => {
+    const lista = (ocsRecepcion?.data ?? []).map((o) => ({ id: o.id, label: `${o.numero} — ${o.entidadProveedor.descripcion}` }))
+    // La OC ya vinculada puede no estar EMITIDA (p. ej. quedó RECEPCIONADA).
+    const vinculada = movimiento?.ordenCompraMaterial
+    if (vinculada && !lista.some((o) => o.id === vinculada.id)) lista.unshift({ id: vinculada.id, label: vinculada.numero })
+    return lista
+  })()
+
   const { data: bodegas } = useQuery({
     queryKey: ['bodegas-options-movimiento'],
     queryFn: () => bodegasService.list({ soloActivos: true, limit: 500 }),
@@ -171,6 +207,7 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- sincroniza el estado local del form con la respuesta del server al cargar/refrescar (mismo patrón que orden-compra-form.tsx)
     setFields({
       entidadId: movimiento.entidadId,
+      ordenCompraMaterialId: movimiento.ordenCompraMaterialId,
       fechaMovimiento: movimiento.fechaMovimiento.slice(0, 10),
       bodegaOrigenId: movimiento.bodegaOrigenId,
       bodegaDestinoId: movimiento.bodegaDestinoId,
@@ -180,10 +217,19 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
       choferNombre: movimiento.choferNombre ?? '',
       placaCamion: movimiento.placaCamion ?? '',
       placaRemolque: movimiento.placaRemolque ?? '',
-      horaSalida: isoAInputLocal(movimiento.horaSalida),
-      horaEstimadaLlegada: isoAInputLocal(movimiento.horaEstimadaLlegada),
+      horaSalida: movimiento.horaSalida ? movimiento.horaSalida.slice(0, 10) : hoy(),
+      horaEstimadaLlegada: movimiento.horaEstimadaLlegada ? movimiento.horaEstimadaLlegada.slice(0, 10) : hoy(),
     })
   }, [movimiento])
+
+  // Viene de "Registrar ingreso" de la OC: abre la selección de artículos.
+  const seleccionarOcParam = isEdit && searchParams.get('seleccionarOc') === '1'
+  useEffect(() => {
+    if (!seleccionarOcParam || !movimiento?.ordenCompraMaterialId || movimiento.estado !== 'BORRADOR') return
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- abre la selección de artículos al llegar desde "Registrar ingreso"
+    setRecepcionOcOpen(true)
+    router.replace(`/dashboard/operaciones/movimientos/${movimiento.id}`)
+  }, [seleccionarOcParam, movimiento, router])
 
   const createMutation = useMutation({
     mutationFn: () => movimientosService.create({ tipoMovimientoId: tipoMovimientoId!, fechaMovimiento: toIsoLocal(true, fechaCrear) }),
@@ -200,17 +246,9 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
             ordenCompraMaterialId: ordenCompraMaterialIdParam,
             entidadId: ocMaterialPrefill?.data.entidadProveedorId ?? null,
           })
-          // Precarga una línea de Movimiento por cada línea de la OC (mismo
-          // artículo/cantidad/precio) — el usuario las ajusta si el ingreso
-          // real difiere (materiales.md R22 exige que todas estén presentes
-          // al confirmar, con cantidad igual o menor).
-          for (const linea of ocMaterialPrefill?.data.lineas ?? []) {
-            await movimientosService.addLinea(res.data.id, {
-              articuloId: linea.articuloId,
-              cantidad: Number(linea.cantidad),
-              precioUnitario: Number(linea.precioUnitario),
-            })
-          }
+          // Recepciones parciales (2026-12-01, R22): ya no se precargan todas
+          // las líneas — el usuario elige artículos y cantidades en el
+          // diálogo de la OC, que se abre al llegar al borrador.
         } catch (e) {
           // Sin vínculo/líneas completos no queda un Movimiento útil para
           // este flujo — se compensa eliminando el borrador recién creado
@@ -223,7 +261,7 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
         }
       }
       queryClient.invalidateQueries({ queryKey: movimientosKeys.all })
-      router.push(`/dashboard/operaciones/movimientos/${res.data.id}`)
+      router.push(`/dashboard/operaciones/movimientos/${res.data.id}${ordenCompraMaterialIdParam ? '?seleccionarOc=1' : ''}`)
     },
     onError: (e: Error) => toast.error(e.message || 'Error al crear el movimiento'),
   })
@@ -231,6 +269,7 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
   function buildHeaderPayload(): MovimientoUpdateInput {
     return {
       entidadId: fields.entidadId,
+      ...(tipoMovimiento?.clase === 'ENTRADA' ? { ordenCompraMaterialId: fields.ordenCompraMaterialId } : {}),
       fechaMovimiento: toIsoLocal(true, fields.fechaMovimiento),
       bodegaOrigenId: fields.bodegaOrigenId,
       bodegaDestinoId: fields.bodegaDestinoId,
@@ -240,9 +279,41 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
       choferNombre: fields.choferNombre.trim() || null,
       placaCamion: fields.placaCamion.trim() || null,
       placaRemolque: fields.placaRemolque.trim() || null,
-      horaSalida: fields.horaSalida ? toIsoLocal(false, fields.horaSalida) : null,
-      horaEstimadaLlegada: fields.horaEstimadaLlegada ? toIsoLocal(false, fields.horaEstimadaLlegada) : null,
+      // Solo fecha (2026-12-01); únicamente en tipos que emiten DTE.
+      ...(tipoMovimiento?.emiteDTE
+        ? { horaSalida: fields.horaSalida || null, horaEstimadaLlegada: fields.horaEstimadaLlegada || null }
+        : {}),
     }
+  }
+
+  // Elegir la OC la vincula de inmediato (sin salir del formulario) y abre la
+  // selección de artículos; el proveedor se toma de la OC.
+  const vincularOcMutation = useMutation({
+    mutationFn: (oc: { id: number | null; entidadProveedorId: number | null }) =>
+      movimientosService.update(movimientoId!, {
+        ordenCompraMaterialId: oc.id,
+        ...(oc.entidadProveedorId ? { entidadId: oc.entidadProveedorId } : {}),
+      }),
+    onSuccess: (_res, oc) => {
+      queryClient.invalidateQueries({ queryKey: movimientosKeys.detail(movimientoId!) })
+      if (oc.id) {
+        toast.success('Orden de Compra vinculada')
+        setRecepcionOcOpen(true)
+      } else {
+        toast.success('Orden de Compra desvinculada')
+      }
+    },
+    onError: (e: Error) => {
+      toast.error(e.message || 'No se pudo vincular la Orden de Compra')
+      setFields((f) => ({ ...f, ordenCompraMaterialId: movimiento?.ordenCompraMaterialId ?? null }))
+    },
+  })
+
+  function handleSeleccionarOc(valor: string) {
+    const id = valor === 'none' ? null : Number(valor)
+    const opcion = (ocsRecepcion?.data ?? []).find((o) => o.id === id)
+    setFields((f) => ({ ...f, ordenCompraMaterialId: id, ...(opcion ? { entidadId: opcion.entidadProveedorId } : {}) }))
+    vincularOcMutation.mutate({ id, entidadProveedorId: opcion?.entidadProveedorId ?? null })
   }
 
   const updateMutation = useMutation({
@@ -272,6 +343,7 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
     onSuccess: () => {
       toast.success('Línea agregada')
       setLinea(LINEA_EMPTY)
+      setLineaTexto({ cantidad: '', precio: '' })
       queryClient.invalidateQueries({ queryKey: movimientosKeys.detail(movimientoId!) })
     },
     onError: (e: Error) => toast.error(e.message || 'Error al agregar la línea'),
@@ -282,6 +354,7 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
     onSuccess: () => {
       toast.success('Línea actualizada')
       setLinea(LINEA_EMPTY)
+      setLineaTexto({ cantidad: '', precio: '' })
       setEditingLineaId(null)
       queryClient.invalidateQueries({ queryKey: movimientosKeys.detail(movimientoId!) })
     },
@@ -352,18 +425,30 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
   })
 
   function handleGuardarLinea() {
-    if (editingLineaId) updateLineaMutation.mutate(linea)
-    else addLineaMutation.mutate(linea)
+    const cantidad = parseDecimal(lineaTexto.cantidad)
+    const precio = lineaTexto.precio.trim() === '' ? null : parseDecimal(lineaTexto.precio)
+    if (Number.isNaN(cantidad) || cantidad <= 0) return toast.error('La cantidad debe ser un número mayor a 0')
+    if ((lineaTexto.cantidad.split(/[.,]/)[1]?.length ?? 0) > 3) return toast.error('La cantidad admite máximo 3 decimales')
+    if (precio != null && (Number.isNaN(precio) || precio < 0)) return toast.error('El precio unitario no es válido')
+    if (precio != null && (lineaTexto.precio.split(/[.,]/)[1]?.length ?? 0) > 6) return toast.error('El precio admite máximo 6 decimales')
+    const data = { articuloId: linea.articuloId, cantidad, precioUnitario: precio }
+    if (editingLineaId) updateLineaMutation.mutate(data)
+    else addLineaMutation.mutate(data)
   }
 
   function handleEditarLinea(d: MovimientoDetalleItem) {
     setEditingLineaId(d.id)
     setLinea({ articuloId: d.articuloId, cantidad: Number(d.cantidad), precioUnitario: d.precioUnitario != null ? Number(d.precioUnitario) : null })
+    setLineaTexto({
+      cantidad: String(Number(d.cantidad)).replace('.', ','),
+      precio: d.precioUnitario != null ? String(Number(d.precioUnitario)).replace('.', ',') : '',
+    })
   }
 
   function handleCancelarEdicionLinea() {
     setEditingLineaId(null)
     setLinea(LINEA_EMPTY)
+    setLineaTexto({ cantidad: '', precio: '' })
   }
 
   if (!isEdit) {
@@ -458,6 +543,37 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
             <CardTitle>Movimiento — {movimiento.tipoMovimiento.descripcion} ({movimiento.tipoMovimiento.clase})</CardTitle>
           </CardHeader>
           <CardContent className='space-y-4'>
+            {esEntrada && (
+              <div className='space-y-1.5'>
+                <Label>
+                  Orden de Compra de Materiales {tipoMovimiento?.requiereOC && <span className='text-destructive'>*</span>}
+                </Label>
+                <div className='flex flex-wrap items-center gap-2'>
+                  <Select
+                    value={fields.ordenCompraMaterialId ? String(fields.ordenCompraMaterialId) : ''}
+                    onValueChange={handleSeleccionarOc}
+                    disabled={vincularOcMutation.isPending}
+                  >
+                    <SelectTrigger className='w-80'><SelectValue placeholder='Seleccionar OC emitida...' /></SelectTrigger>
+                    <SelectContent>
+                      {!tipoMovimiento?.requiereOC && <SelectItem value='none'>Sin Orden de Compra</SelectItem>}
+                      {opcionesOc.map((o) => (
+                        <SelectItem key={o.id} value={String(o.id)}>{o.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {movimiento.ordenCompraMaterialId && movimiento.estado === 'BORRADOR' && (
+                    <Button type='button' variant='secondary' size='sm' onClick={() => setRecepcionOcOpen(true)}>
+                      <Icons.add className='mr-1 h-4 w-4' /> Agregar artículos de la OC
+                    </Button>
+                  )}
+                </div>
+                <p className='text-muted-foreground text-xs'>
+                  {fields.entidadId ? 'Se listan las OC emitidas del proveedor seleccionado.' : 'Se listan todas las OC emitidas; al elegir una se toma su proveedor.'}
+                  {tipoMovimiento?.requiereOC ? ' Este tipo de movimiento exige Orden de Compra.' : ''}
+                </p>
+              </div>
+            )}
             {tipoMovimiento?.entidadRelacionada && (
               <div className='space-y-1.5'>
                 <Label>Entidad ({tipoMovimiento.entidadRelacionada}) <span className='text-destructive'>*</span></Label>
@@ -544,12 +660,12 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
                     <Input value={fields.placaRemolque} onChange={(e) => setFields((f) => ({ ...f, placaRemolque: e.target.value }))} />
                   </div>
                   <div className='space-y-1.5'>
-                    <Label>Hora salida <span className='text-destructive'>*</span></Label>
-                    <Input type='datetime-local' value={fields.horaSalida} onChange={(e) => setFields((f) => ({ ...f, horaSalida: e.target.value }))} />
+                    <Label>Fecha salida <span className='text-destructive'>*</span></Label>
+                    <Input type='date' value={fields.horaSalida} onChange={(e) => setFields((f) => ({ ...f, horaSalida: e.target.value }))} />
                   </div>
                   <div className='space-y-1.5'>
-                    <Label>Hora estimada llegada</Label>
-                    <Input type='datetime-local' value={fields.horaEstimadaLlegada} onChange={(e) => setFields((f) => ({ ...f, horaEstimadaLlegada: e.target.value }))} />
+                    <Label>Fecha estimada llegada</Label>
+                    <Input type='date' value={fields.horaEstimadaLlegada} onChange={(e) => setFields((f) => ({ ...f, horaEstimadaLlegada: e.target.value }))} />
                   </div>
                 </div>
               </div>
@@ -652,20 +768,20 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
               <div className='space-y-1.5'>
                 <Label>Cantidad</Label>
                 <Input
-                  type='number' step='0.001' className='w-28'
-                  value={linea.cantidad || ''} onChange={(e) => setLinea((l) => ({ ...l, cantidad: Number(e.target.value) }))}
+                  inputMode='decimal' className='w-28'
+                  value={lineaTexto.cantidad} onChange={(e) => setLineaTexto((t) => ({ ...t, cantidad: e.target.value }))}
                 />
               </div>
               {tipoMovimiento?.requierePrecio && (
                 <div className='space-y-1.5'>
                   <Label>Precio Unitario</Label>
                   <Input
-                    type='number' step='0.01' className='w-28'
-                    value={linea.precioUnitario ?? ''} onChange={(e) => setLinea((l) => ({ ...l, precioUnitario: Number(e.target.value) }))}
+                    inputMode='decimal' className='w-32' placeholder='0,00'
+                    value={lineaTexto.precio} onChange={(e) => setLineaTexto((t) => ({ ...t, precio: e.target.value }))}
                   />
                 </div>
               )}
-              <Button type='button' onClick={handleGuardarLinea} isLoading={lineaMutationPending} disabled={!linea.articuloId || !linea.cantidad}>
+              <Button type='button' onClick={handleGuardarLinea} isLoading={lineaMutationPending} disabled={!linea.articuloId || !lineaTexto.cantidad.trim()}>
                 <Icons.add className='mr-1 h-4 w-4' /> {editingLineaId ? 'Guardar línea' : 'Agregar línea'}
               </Button>
               {editingLineaId && (
@@ -707,13 +823,24 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
         onConfirm={() => removeLineaMutation.mutate(deleteLineaId!)}
         loading={removeLineaMutation.isPending}
       />
+      {movimiento.ordenCompraMaterialId && (
+        <RecepcionOcDialog
+          open={recepcionOcOpen}
+          onOpenChange={setRecepcionOcOpen}
+          movimientoId={movimiento.id}
+          ordenCompraMaterialId={movimiento.ordenCompraMaterialId}
+          detalleActual={movimiento.detalle}
+          requierePrecio={tipoMovimiento?.requierePrecio ?? false}
+          onAgregadas={() => queryClient.invalidateQueries({ queryKey: movimientosKeys.detail(movimiento.id) })}
+        />
+      )}
       <AlertModal
         isOpen={anularOpen}
         onClose={() => setAnularOpen(false)}
         onConfirm={() => anularRecepcionMutation.mutate()}
         loading={anularRecepcionMutation.isPending}
         title='Anular recepción'
-        description='Se generará un movimiento de Salida que revierte exactamente lo ingresado y la Orden de Compra de Materiales vinculada volverá a EMITIDA (bloqueada para editar, pero eliminable). Este movimiento original no se modifica. Falla si el material ya no tiene saldo suficiente (se consumió o trasladó después de recibido).'
+        description='Se generará un movimiento de Salida que revierte exactamente lo ingresado y la Orden de Compra de Materiales vinculada quedará EMITIDA, con esta cantidad nuevamente pendiente. Este movimiento original no se modifica. Falla si el material ya no tiene saldo suficiente (se consumió o trasladó después de recibido).'
       />
     </div>
   )

@@ -192,6 +192,7 @@ model TipoMovimiento {
   entidadRelacionada TipoEntidad?                            // función exigida; null = no exige entidad (entidades.md)
   emiteDTE           Boolean             @default(false)
   generaProforma     Boolean             @default(false)      // solo clase SALIDA (R25) — habilita generar Proforma de Venta desde un Movimiento de este tipo
+  requiereOC         Boolean             @default(false)      // solo clase ENTRADA (R22, 2026-12-01) — no se confirma sin OC de Materiales
   activo             Boolean             @default(true)
 
   movimientos        Movimiento[]
@@ -243,8 +244,8 @@ model Movimiento {
   choferNombre        String?
   placaCamion         String?
   placaRemolque       String?
-  horaSalida          DateTime?
-  horaEstimadaLlegada DateTime?
+  horaSalida          DateTime?   // solo FECHA desde 2026-12-01 (se sugiere hoy); columna sin cambio
+  horaEstimadaLlegada DateTime?   // ídem
 
   // BORRADOR: cabecera + líneas editables, sin efecto en SaldoArticulo.
   // CONFIRMADO: el motor de PMP/saldo ya se aplicó — inmutable (R1, reescrita 2026-08-29).
@@ -274,7 +275,7 @@ model MovimientoDetalle {
   articuloId     Int
   articulo       Articulo   @relation(fields: [articuloId], references: [id])
   cantidad       Decimal    @db.Decimal(14, 3)
-  precioUnitario Decimal?   @db.Decimal(14, 4)               // requerido si tipoMovimiento.requierePrecio (R9)
+  precioUnitario Decimal?   @db.Decimal(16, 6)               // requerido si tipoMovimiento.requierePrecio (R9); 6 decimales desde 2026-12-01
 
   @@index([movimientoId])
   @@index([articuloId])
@@ -548,6 +549,14 @@ Un `Movimiento` clase `ENTRADA` puede referenciar una `OrdenCompraMaterial` vía
 - Al confirmarse el Movimiento, la `OrdenCompraMaterial` pasa a `RECEPCIONADA` **en la misma transacción** — recepción parcial real (dejar la OC en un estado intermedio con saldo pendiente) queda para una iteración futura si el negocio lo requiere.
 - Eliminar (soft delete) un Movimiento `BORRADOR` vinculado libera la OC para un nuevo intento (mismo patrón que `OrdenCompraSolicitudInspeccion`, `compras.md` §4.2).
 
+> **Supersesión (2026-12-01) — recepciones parciales, tolerancia y OC obligatoria.** Reemplaza las viñetas anteriores donde contradigan:
+> - **`TipoMovimiento.requiereOC`** (solo clase `ENTRADA` → 422 si no): un Movimiento de ese tipo no se confirma sin `ordenCompraMaterialId` → 422. Los tipos existentes quedan en `false`; se marcan a mano en el mantenedor.
+> - **Recepción parcial permitida.** Una OC admite **varios** Movimientos `CONFIRMADOS`; el Movimiento puede traer solo algunos artículos de la OC (se elimina la regla "debe cubrir todos los artículos"). Sigue habiendo **un solo `BORRADOR` activo por OC** (índice parcial `movimientos_ordenCompraMaterialId_borrador_key` `WHERE eliminadoEn IS NULL AND estado = 'BORRADOR'`, reemplaza a `..._activa_key`).
+> - **Tope por artículo con tolerancia.** Al confirmar, bajo el lock de la OC: `recibido (Movimientos CONFIRMADOS no anulados) + cantidad del Movimiento ≤ cantidad OC × (1 + Empresa.toleranciaRecepcionMaterialesPct / 100)` → 422 con el máximo disponible. La tolerancia es **por empresa** (Empresas › % tolerancia recepción de materiales, `Decimal(5,2)`, 0–100, default 0). Un artículo repetido en varias líneas de la OC se controla sumado.
+> - **Estado de la OC.** Queda `EMITIDA` mientras algún artículo tenga recibido < cantidad OC; pasa a `RECEPCIONADA` al confirmar el Movimiento que deja **todos** los artículos completos, o con **"Cerrar recepción"** (`POST /ordenes-compra/:id/cerrar-recepcion`, `MATERIALES_OC` `TOTAL`): solo `EMITIDA`, con ≥1 recepción confirmada no anulada y sin Movimiento `BORRADOR` vinculado.
+> - **Selección en el Movimiento.** En un Movimiento `ENTRADA` se elige la OC (combo de OCs `EMITIDAS` del proveedor) y se marcan sus artículos con cantidad sugerida = pendiente y precio de la OC, ambos editables (`POST /movimientos/:id/detalle/lote`). "Registrar ingreso" desde la OC ya no precarga todas las líneas: crea el borrador vinculado y abre esa selección.
+> - **Precisión.** `MovimientoDetalle.precioUnitario`, `SaldoArticulo.costoPromedio` y `OrdenCompraMaterialLinea.precioUnitario` pasan a `Decimal(16,6)`.
+
 ### R23 — Numeración
 
 `numero` se genera automáticamente al crear: `OCM-{AAAA}-{NNNN}`, correlativo por año (mismo mecanismo de `pg_advisory_xact_lock` que `OrdenCompra` de fruta — `compras.md` §4.2 — con un namespace de lock propio para no serializarse contra la numeración de OC de fruta).
@@ -559,6 +568,7 @@ Un `Movimiento` clase `ENTRADA` puede referenciar una `OrdenCompraMaterial` vía
 - Genera un `Movimiento` nuevo, clase `SALIDA`, con el `TipoMovimiento` reservado `REVERSO_RECEPCION_OC` (uno por empresa, se crea automáticamente la primera vez que se usa — no requiere que el administrador lo cree a mano en el mantenedor de Tipos de Movimiento). Mismas líneas (`articuloId`/`cantidad`) que el Movimiento original, misma bodega (la `bodegaDestino` original pasa a ser la `bodegaOrigen` del reverso).
 - El reverso nace **directamente `CONFIRMADO`** (no pasa por `BORRADOR` — es un reverso automático de sistema, no una edición manual) y aplica el efecto de saldo de inmediato, dentro de la misma transacción que revierte la OC (abajo). Respeta R2: si el material ya no tiene saldo suficiente (se consumió en una Receta o se trasladó después de recibido) → 422, no se anula nada.
 - El Movimiento original **nunca se modifica ni se borra** (R1) — queda intacto para el kardex. Queda vinculado al reverso vía `Movimiento.movimientoInversoDeId` (único — un Movimiento no puede anularse dos veces).
+- **(2026-12-01, recepciones parciales)** la OC puede estar `EMITIDA` (recepción parcial) o `RECEPCIONADA` al anular; en ambos casos queda `EMITIDA` y la cantidad anulada vuelve a quedar pendiente.
 - En la misma transacción, la `OrdenCompraMaterial` vinculada vuelve de `RECEPCIONADA` a `EMITIDA` — **no** a `BORRADOR`: sigue bloqueada para editar (R20), pero ya es eliminable de nuevo (si no queda otro Movimiento activo vinculado).
 - Permiso: mismo nivel que "Registrar ingreso" — `OPER_MATERIALES` `TOTAL`.
 
@@ -671,6 +681,9 @@ Cargador dedicado para poblar recetas desde un Excel de **una sola hoja** `Recet
 | PATCH | `/movimientos/:id/detalle/:detalleId` | edita línea — solo mientras `BORRADOR` |
 | DELETE | `/movimientos/:id/detalle/:detalleId` | elimina línea — solo mientras `BORRADOR` |
 | GET | `/movimientos/plantilla-detalle` | descarga el Excel base para importar líneas: hoja `Lineas` (Artículo código · Cantidad · Precio Unitario) + hoja de referencia `Articulos` (dropdown en la columna Artículo) — nivel `LECTURA`. Nombres de pestaña sin tilde (convención del motor, igual que `Paises`); los encabezados y títulos sí llevan tilde |
+| POST | `/movimientos/:id/detalle/lote` | agrega varias líneas en una operación (`{ lineas: [{ articuloId, cantidad, precioUnitario? }] }`) — selección de artículos de la OC (R22, 2026-12-01). Solo `BORRADOR`, todo o nada — nivel `TOTAL` |
+| GET | `/movimientos/ordenes-compra-recepcion` | OCs de Materiales `EMITIDAS` (cualquier temporada), `?entidadId` opcional — para el combo del Movimiento. `OPER_MATERIALES` `LECTURA` |
+| GET | `/movimientos/ordenes-compra-recepcion/:id` | avance por artículo: `cantidadOc`, `recibido`, `pendiente`, `maximoRecibible` (con tolerancia), `precioUnitario` de la OC, `toleranciaPct` — `OPER_MATERIALES` `LECTURA` |
 | POST | `/movimientos/:id/detalle/importar` | importa líneas desde Excel al detalle de un movimiento en `BORRADOR` (carga inicial de stock). Multipart. **Éxito parcial**: inserta las filas válidas y devuelve `{ importadas, total, errores[] }`. Resuelve el artículo **por código** (existe + activo), exige `cantidad > 0` y precio solo si `tipoMovimiento.requierePrecio` (R9). El usuario revisa en la grilla y confirma con el flujo normal — nivel `TOTAL` |
 
 > **Importación de líneas / carga inicial de stock (2026-10-27).** El botón "Importar desde Excel" en el detalle del Movimiento (solo `BORRADOR` + permiso) llena las líneas desde un Excel para revisar y confirmar; al confirmar, el motor PMP inicializa `SaldoArticulo` desde cero (caso `cantidadActual = 0` de la fórmula ENTRADA). El template usa el motor de carga masiva (`carga-maestros`) con el mismo criterio anti-ruptura que Recetas: el **parseo** usa un registro de una sola hoja (`Lineas`), así la hoja de referencia `Articulos` **no es obligatoria** al subir (reutilizar un template viejo o borrarla no rompe la importación). El dropdown apunta a un rango con nombre (`definedName`). La función es genérica para cualquier Movimiento en `BORRADOR`.
@@ -708,7 +721,8 @@ Cargador dedicado para poblar recetas desde un Excel de **una sola hoja** `Recet
 | Método | Ruta | Notas |
 |---|---|---|
 | GET | `/ordenes-compra` | filtros `entidadProveedorId?`, `estado?`, paginado |
-| GET | `/ordenes-compra/:id` | cabecera + líneas + cuotas |
+| GET | `/ordenes-compra/:id` | cabecera + líneas + cuotas + `recepcion` (avance por artículo, R22 2026-12-01) |
+| POST | `/ordenes-compra/:id/cerrar-recepcion` | `EMITIDA → RECEPCIONADA` con saldo pendiente (R22, 2026-12-01) — exige ≥1 recepción confirmada no anulada y ningún Movimiento `BORRADOR` vinculado |
 | POST | `/ordenes-compra` | solo cabecera — nace `BORRADOR`, sin líneas (R19) |
 | PATCH | `/ordenes-compra/:id` | edita cabecera — solo mientras `BORRADOR` (R20). Al fijar/cambiar `condicionPagoId` recalcula el snapshot de cuotas (R21) |
 | DELETE | `/ordenes-compra/:id` | soft delete — solo mientras `BORRADOR` o `EMITIDA` sin Movimiento activo |
@@ -763,11 +777,13 @@ UI con shadcn/ui. Los campos condicionales (valor estándar, bloque DTE) se mues
 - **CA22 (R21):** `CondicionPago` con una cuota `MONTO_UNITARIO`; se intenta asignar a una OC de Materiales → 422.
 - **CA23 (R21):** `CondicionPago` con cuotas 100% `PORCENTAJE` (30/70); se asigna a la OC → se crean 2 `OrdenCompraMaterialCuotaPago` snapshot.
 - **CA24 (R22-articulo):** Movimiento con `ordenCompraMaterialId` y una línea de artículo que no está en la OC → 422 al confirmar.
-- **CA25 (R22-cantidad):** Línea de OC con `cantidad=10`; Movimiento confirma línea del mismo artículo con `cantidad=15` → 422.
-- **CA26 (R22-cierre):** Movimiento válido confirmado contra una OC `EMITIDA` → Movimiento `CONFIRMADO` + OC pasa a `RECEPCIONADA`, ambos en la misma transacción.
-- **CA27 (R22-único):** Ya existe un Movimiento `CONFIRMADO` vinculado a la OC; se intenta vincular un segundo Movimiento a la misma OC → 422.
-- **CA28 (R22-borrador):** OC `EMITIDA` sin Movimiento; se crea un Movimiento `BORRADOR` con `ordenCompraMaterialId`; se elimina (soft delete) ese Movimiento antes de confirmar → la OC vuelve a estar disponible para un nuevo Movimiento.
-- **CA29 (R22-completo, OCM-QA-003):** OC con líneas de artículos A y B; Movimiento confirma solo el artículo A → 422 ("no hay recepción parcial"), la OC permanece `EMITIDA`.
+- ~~**CA25–CA29**~~ **SUPERSEDED (2026-12-01)** por la supersesión de R22 (recepciones parciales + tolerancia) — reemplazados por CA25b–CA29b. Texto original: CA25 (10 en OC, 15 recibido → 422 sin tolerancia), CA26 (todo recepción cierra la OC), CA27 (un solo Movimiento por OC), CA28 (eliminar borrador libera la OC), CA29 (falta un artículo → 422 "no hay recepción parcial").
+- **CA25b (R22-tope):** Empresa con tolerancia 10 %; línea de OC con `cantidad=10`; ya recibido 6 → Movimiento con 5 del mismo artículo se confirma (11 ≤ 11); con 6 → 422 indicando máximo 5. Con tolerancia 0, el tope es exactamente 10. Un artículo repetido en dos líneas de la OC (4 + 6) se controla sumado (10).
+- **CA26b (R22-cierre):** OC con artículos A=10 y B=5. Movimiento confirma A=10 → OC sigue `EMITIDA`. Segundo Movimiento confirma B=5 → OC pasa a `RECEPCIONADA` en la misma transacción.
+- **CA27b (R22-borrador-único):** OC con un Movimiento `BORRADOR` activo vinculado; vincular otro Movimiento a la misma OC → 422. Con Movimientos `CONFIRMADOS` previos (y ningún borrador) sí se puede vincular uno nuevo.
+- **CA28b (R22-borrador):** eliminar (soft delete) el Movimiento `BORRADOR` vinculado libera la OC para un nuevo borrador.
+- **CA29b (R22-parcial / requiereOC):** OC con A y B; Movimiento confirma solo A → se confirma, la OC sigue `EMITIDA` con B pendiente. Un tipo con `requiereOC=true` sin `ordenCompraMaterialId` → 422 al confirmar; marcar `requiereOC` en un tipo que no es `ENTRADA` → 422.
+- **CA29c (R22-cerrar-recepción):** OC `EMITIDA` con una recepción confirmada y saldo pendiente → `POST /ordenes-compra/:id/cerrar-recepcion` la deja `RECEPCIONADA`. Sin recepción confirmada, con un `BORRADOR` vinculado, o en otro estado → 422. Una recepción anulada no cuenta como recibida.
 - **CA30 (R20-eliminación, OCM-QA-002):** OC `EMITIDA` sin Movimiento → `DELETE` la elimina (soft delete). OC `EMITIDA` con un Movimiento `BORRADOR` o `CONFIRMADO` activo vinculado → `DELETE` → 422.
 - **CA31 (R24-anular):** OC `RECEPCIONADA` con su Movimiento `CONFIRMADO` vinculado; `POST /movimientos/:id/anular-recepcion` → se crea el Movimiento `SALIDA` inverso `CONFIRMADO`, el saldo vuelve al valor previo a la recepción, la OC pasa a `EMITIDA`, y la OC ahora sí acepta `DELETE` (ya no tiene Movimiento activo).
 - **CA32 (R24-doble-anulación):** Sobre el mismo Movimiento del CA31, se intenta `POST /movimientos/:id/anular-recepcion` una segunda vez → 422 ("ya fue anulado").

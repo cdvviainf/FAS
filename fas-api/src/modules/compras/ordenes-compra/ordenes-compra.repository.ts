@@ -4,6 +4,11 @@ import { filtroTemporadaActiva } from '../../../shared/temporada-documento.js'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import { ValidationError } from '../../../shared/errors.js'
 import { LOCK_NAMESPACE_ORDEN_COMPRA_PROCESO, LOCK_NAMESPACE_NOTA_VENTA_DETALLE } from '../../../shared/advisory-locks.js'
+import {
+  lockInstructivosVinculo,
+  revalidarInstructivosParaOc,
+  revalidarInstructivosVinculadosAOc,
+} from '../../../shared/instructivo-vinculo.js'
 import type {
   OrdenCompraCreateInput,
   OrdenCompraUpdateInput,
@@ -23,6 +28,11 @@ const includeDetalle = {
   // N:M (2026-08-22, Etapa 2) — reemplaza el solicitudInspeccion singular.
   solicitudes: {
     select: { id: true, solicitudInspeccion: { select: { id: true, codigo: true, estado: true } } },
+    orderBy: { id: 'asc' as const },
+  },
+  // Documento de respaldo alternativo (2026-11-30).
+  instructivos: {
+    select: { id: true, instructivo: { select: { id: true, numero: true, fechaInicioPrograma: true } } },
     orderBy: { id: 'asc' as const },
   },
   moneda: { select: mantenedorSelect },
@@ -70,6 +80,8 @@ export async function listOrdenesCompra(page: number, limit: number, entidadProd
         entidadProductor: { select: entidadSelect },
         moneda: { select: mantenedorSelect },
         notaVenta: { select: { id: true, folio: true } },
+        // Para rotular la OC en el selector de la Recepción (2026-11-30).
+        instructivos: { select: { instructivo: { select: { id: true, numero: true } } }, orderBy: { id: 'asc' } },
       },
       orderBy: { id: 'desc' },
       skip: (page - 1) * limit,
@@ -235,10 +247,17 @@ async function recalcularCuotasMontoUnitario(tx: Tx, ordenCompraId: number) {
 export async function createOrdenCompra(data: OrdenCompraCreateInput & { temporadaId: number }, creadoPor: string) {
   const anio = (data.fecha ?? new Date()).getFullYear()
   const prefijo = `OC-${anio}-`
-  const { solicitudInspeccionIds, ...resto } = data
+  const { solicitudInspeccionIds, instructivoIds, ...resto } = data
 
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_ORDEN_COMPRA}::int, ${anio}::int)`
+
+    // FAS-OCIE-R1-001 (2026-12-01): exclusividad OC ↔ Recepción de Proceso
+    // revalidada bajo el lock por Instructivo, dentro de esta transacción.
+    if (instructivoIds && instructivoIds.length > 0) {
+      await lockInstructivosVinculo(tx, instructivoIds)
+      await revalidarInstructivosParaOc(tx, instructivoIds, data.entidadProductorId)
+    }
 
     const total = await tx.ordenCompra.count({ where: { numero: { startsWith: prefijo } } })
     const numero = `${prefijo}${String(total + 1).padStart(4, '0')}`
@@ -262,6 +281,9 @@ export async function createOrdenCompra(data: OrdenCompraCreateInput & { tempora
         solicitudes: {
           create: (solicitudInspeccionIds ?? []).map((solicitudInspeccionId) => ({ solicitudInspeccionId, creadoPor })),
         },
+        instructivos: {
+          create: (instructivoIds ?? []).map((instructivoId) => ({ instructivoId, creadoPor })),
+        },
       },
       include: includeDetalle,
     })
@@ -270,7 +292,7 @@ export async function createOrdenCompra(data: OrdenCompraCreateInput & { tempora
 
 export async function updateOrdenCompra(id: number, data: OrdenCompraUpdateInput, actualizadoPor: string) {
   // temporadaId null no se persiste (columna NOT NULL; el service lo rechaza).
-  const { solicitudInspeccionIds, temporadaId, ...resto } = data
+  const { solicitudInspeccionIds, instructivoIds, temporadaId, ...resto } = data
   return prisma.$transaction(async (tx) => {
     await lockYVerificarEditable(tx, id)
     // Autoridad bajo lock (lee estado/modalidad/condición/notaVenta una sola vez):
@@ -279,8 +301,23 @@ export async function updateOrdenCompra(id: number, data: OrdenCompraUpdateInput
     // LOCK_NAMESPACE_ORDEN_COMPRA_PROCESO.
     const actual = await tx.ordenCompra.findUniqueOrThrow({
       where: { id },
-      select: { notaVentaId: true, condicionPagoId: true, modalidad: true, estado: true },
+      select: { notaVentaId: true, condicionPagoId: true, modalidad: true, estado: true, entidadProductorId: true },
     })
+    // FAS-OCIE-R1-001/002 (2026-12-01): si se reemplaza el conjunto de
+    // Instructivos, revalidar bajo el lock por Instructivo (orden de locks:
+    // OC → Instructivos, igual que en createOrdenCompra).
+    if (instructivoIds && instructivoIds.length > 0) {
+      await lockInstructivosVinculo(tx, instructivoIds)
+      await revalidarInstructivosParaOc(tx, instructivoIds, data.entidadProductorId ?? actual.entidadProductorId, id)
+    } else if (
+      instructivoIds === undefined &&
+      data.entidadProductorId != null &&
+      data.entidadProductorId !== actual.entidadProductorId
+    ) {
+      // FAS-OCIE-R2-003: cambia el productor sin reenviar Instructivos → los
+      // ya vinculados deben ser del nuevo productor (revalidado bajo lock).
+      await revalidarInstructivosVinculadosAOc(tx, id, data.entidadProductorId)
+    }
     const cambiaModalidad = data.modalidad !== undefined && data.modalidad !== actual.modalidad
     const cambiaCondicion = data.condicionPagoId !== undefined && data.condicionPagoId !== actual.condicionPagoId
 
@@ -344,6 +381,14 @@ export async function updateOrdenCompra(id: number, data: OrdenCompraUpdateInput
               solicitudes: {
                 deleteMany: {},
                 create: solicitudInspeccionIds.map((solicitudInspeccionId) => ({ solicitudInspeccionId, creadoPor: actualizadoPor })),
+              },
+            }
+          : {}),
+        ...(instructivoIds
+          ? {
+              instructivos: {
+                deleteMany: {},
+                create: instructivoIds.map((instructivoId) => ({ instructivoId, creadoPor: actualizadoPor })),
               },
             }
           : {}),
@@ -574,6 +619,8 @@ export async function softDeleteOrdenCompra(id: number, eliminadoPor: string) {
     // para siempre — se borran las filas de la tabla puente (no la propia
     // Solicitud ni la OC, que sigue existiendo vía soft delete).
     await tx.ordenCompraSolicitudInspeccion.deleteMany({ where: { ordenCompraId: id } })
+    // Mismo criterio para los Instructivos de Embalaje (2026-11-30).
+    await tx.ordenCompraInstructivoEmbalaje.deleteMany({ where: { ordenCompraId: id } })
     return tx.ordenCompra.update({
       where: { id },
       data: { eliminadoEn: new Date(), eliminadoPor },
@@ -709,6 +756,51 @@ export async function getSolicitudesYaVinculadas(ids: number[], excluirOrdenComp
       ...(excluirOrdenCompraId != null ? { ordenCompraId: { not: excluirOrdenCompraId } } : {}),
     },
     select: { solicitudInspeccionId: true, ordenCompraId: true },
+  })
+}
+
+// Documento de respaldo "Instructivo de Embalaje" (2026-11-30).
+export async function getInstructivosEmbalaje(ids: number[]) {
+  return prisma.instructivoEmbalaje.findMany({
+    where: { id: { in: ids }, eliminadoEn: null },
+    select: { id: true, entidadProductorId: true },
+  })
+}
+
+export async function getInstructivosYaVinculados(ids: number[], excluirOrdenCompraId?: number) {
+  return prisma.ordenCompraInstructivoEmbalaje.findMany({
+    where: {
+      instructivoId: { in: ids },
+      ...(excluirOrdenCompraId != null ? { ordenCompraId: { not: excluirOrdenCompraId } } : {}),
+    },
+    select: { instructivoId: true, ordenCompraId: true },
+  })
+}
+
+// Instructivos ya usados en una Recepción de Proceso activa.
+export async function getInstructivosEnRecepcionProceso(ids: number[]) {
+  return prisma.recepcionInstructivoEmbalaje.findMany({
+    where: { instructivoId: { in: ids }, recepcion: { eliminadoEn: null } },
+    select: { instructivoId: true },
+  })
+}
+
+// Opciones del selector: del productor, no eliminados, sin Recepción de
+// Proceso activa y libres (sin OC) o ya vinculados a esta misma OC.
+export async function listOpcionesInstructivo(entidadProductorId: number, ordenCompraId?: number) {
+  return prisma.instructivoEmbalaje.findMany({
+    where: {
+      eliminadoEn: null,
+      entidadProductorId,
+      recepciones: { none: { recepcion: { eliminadoEn: null } } },
+      OR: [
+        { ordenesCompra: { none: {} } },
+        ...(ordenCompraId != null ? [{ ordenesCompra: { some: { ordenCompraId } } }] : []),
+      ],
+    },
+    select: { id: true, numero: true, fechaInicioPrograma: true, entidadProductorId: true, creadoEn: true },
+    orderBy: [{ numero: 'desc' }],
+    take: 500,
   })
 }
 

@@ -50,6 +50,18 @@ export interface OrdenCompraMaterialMovimientoVinculo {
   id: number
   estado: EstadoMovimientoVinculado
   fechaMovimiento: string
+  // Recepción anulada (R24): no cuenta como recibida.
+  movimientoReverso: { id: number } | null
+}
+
+// Avance de recepción por artículo (2026-12-01, R22 — parciales + tolerancia).
+export interface OrdenCompraMaterialRecepcionArticulo {
+  articuloId: number
+  cantidadOc: string
+  recibido: string
+  pendiente: string
+  maximoRecibible: string
+  precioUnitario: string
 }
 
 export interface OrdenCompraMaterialListItem {
@@ -72,6 +84,8 @@ export interface OrdenCompraMaterialDetalle extends OrdenCompraMaterialListItem 
   lineas: OrdenCompraMaterialLineaItem[]
   cuotasPago: OrdenCompraMaterialCuotaPagoItem[]
   movimientos: OrdenCompraMaterialMovimientoVinculo[]
+  // Solo en el GET de detalle (no en las respuestas de editar/emitir).
+  recepcion?: { toleranciaPct: string; articulos: OrdenCompraMaterialRecepcionArticulo[] }
   creadoEn: string
   creadoPor: string
 }

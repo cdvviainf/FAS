@@ -174,3 +174,10 @@ export const LOCK_NAMESPACE_SOLICITUD_PAGO_NUMERO = 490260
 // solicitudes de un mismo productor se serializan para que dos solicitudes
 // concurrentes no pidan más que el saldo de una cuota. Clave: entidadProductorId.
 export const LOCK_NAMESPACE_SOLICITUD_PAGO_PRODUCTOR = 490261
+
+// Vínculo Instructivo de Embalaje ↔ OC / Recepción de Proceso / eliminación
+// (2026-12-01, FAS-OCIE-R1-001/002): un Instructivo puede respaldar UNA OC o
+// UNA Recepción de Proceso, nunca ambas, y no se elimina mientras tenga una OC
+// activa. Las tres operaciones toman este lock por instructivoId (en orden
+// ascendente) y revalidan bajo lock. Clave: instructivoId.
+export const LOCK_NAMESPACE_INSTRUCTIVO_EMBALAJE_VINCULO = 490262

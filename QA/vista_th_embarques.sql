@@ -34,6 +34,11 @@
 -- El tipo cambia bigint → numeric, por eso DROP + CREATE (no OR REPLACE); los
 -- GRANT se reaplican al final.
 
+-- 2026-11-30: fecha_embalaje (pallet_lineas.fechaEmbalaje, como date), AL FINAL.
+-- Se agrega a la agrupación de `lineas`: una misma especie/variedad/calibre/
+-- productor se abre en una fila por cada fecha de embalaje distinta (total_cajas
+-- y total_pallets siguen sumando bien). Líneas antiguas sin fecha → NULL.
+
 DROP VIEW IF EXISTS public.th_embarques;
 
 CREATE VIEW public.th_embarques
@@ -63,7 +68,8 @@ CREATE VIEW public.th_embarques
             COALESCE(pck."razonSocial", pck.descripcion) AS desc_packing,
             prod.codigo AS productor_codigo,
             prod.identificador AS productor_rut,
-            COALESCE(prod."razonSocial", prod.descripcion) AS productor_razon_social
+            COALESCE(prod."razonSocial", prod.descripcion) AS productor_razon_social,
+            pl."fechaEmbalaje"::date AS fecha_embalaje
            FROM pallets p
              JOIN pallet_lineas pl ON pl."palletId" = p.id
              JOIN pallet_tot pt ON pt."palletId" = p.id
@@ -80,7 +86,8 @@ CREATE VIEW public.th_embarques
           GROUP BY p."empresaId", p."embarqueId", esp.descripcion, var.descripcion, cat.descripcion, cal.descripcion,
                    pre.id, pre.descripcion, pre."codigoCsg", plt.id, plt."razonSocial", plt.descripcion,
                    pck.id, pck."razonSocial", pck.descripcion,
-                   prod.id, prod.codigo, prod.identificador, prod."razonSocial", prod.descripcion
+                   prod.id, prod.codigo, prod.identificador, prod."razonSocial", prod.descripcion,
+                   pl."fechaEmbalaje"::date
         ), guias_pallet AS (
          SELECT p."empresaId",
             p."embarqueId",
@@ -232,7 +239,9 @@ CREATE VIEW public.th_embarques
     lin.desc_packing,
     lin.productor_codigo,
     lin.productor_rut,
-    lin.productor_razon_social
+    lin.productor_razon_social,
+    -- 2026-11-30
+    lin.fecha_embalaje
    FROM lineas lin
      JOIN embarques e ON e.id = lin."embarqueId" AND e."empresaId" = lin."empresaId"
      JOIN notas_venta nv ON nv."empresaId" = e."empresaId" AND nv.id = e."notaVentaId"
@@ -267,7 +276,7 @@ CREATE VIEW public.th_embarques
      LEFT JOIN monedas mon ON mon.id = nv."monedaId"
   WHERE e."despachadoEn" IS NOT NULL AND e."despachoAnuladoEn" IS NULL
   ORDER BY e."numeroInstructivo", lin.desc_especie, lin.desc_variedad, lin.desc_calibre,
-           lin.desc_predio, lin.desc_planta, lin.desc_packing, lin.productor_codigo;
+           lin.desc_predio, lin.desc_planta, lin.desc_packing, lin.productor_codigo, lin.fecha_embalaje;
 
 ALTER TABLE public.th_embarques
     OWNER TO fas_user;

@@ -1,4 +1,6 @@
+import { Prisma } from '@prisma/client'
 import { NotFoundError, ValidationError } from '../../../shared/errors.js'
+import { prisma } from '../../../lib/prisma.js'
 import * as repo from './ordenes-compra.repository.js'
 import type {
   OrdenCompraMaterialCreateInput,
@@ -49,6 +51,64 @@ export async function obtenerOrdenCompraMaterial(id: number) {
   const orden = await repo.getOrdenCompraMaterialById(id)
   if (!orden) throw new NotFoundError('Orden de Compra de Materiales', String(id))
   return orden
+}
+
+// Detalle con el avance de recepción por artículo (2026-12-01, R22 parciales).
+export async function obtenerOrdenCompraMaterialConRecepcion(id: number) {
+  const orden = await obtenerOrdenCompraMaterial(id)
+  const recepcion = await construirResumenRecepcion(id, orden.empresaId, orden.lineas)
+  return { ...orden, recepcion }
+}
+
+export interface ResumenRecepcionItem {
+  articuloId: number
+  articulo: { id: number; codigo: string; descripcion: string; unidad: { id: number; codigo: string; descripcion: string } | null } | null
+  cantidadOc: string
+  recibido: string
+  pendiente: string
+  // Máximo que todavía admite la tolerancia de la empresa (puede ser > pendiente).
+  maximoRecibible: string
+  precioUnitario: string
+}
+
+export async function construirResumenRecepcion(
+  ordenCompraMaterialId: number,
+  empresaId: number,
+  lineas: Array<{
+    articuloId: number
+    cantidad: Prisma.Decimal
+    precioUnitario: Prisma.Decimal
+    articulo?: { id: number; codigo: string; descripcion: string; unidad?: { id: number; codigo: string; descripcion: string } | null }
+  }>,
+): Promise<{ toleranciaPct: string; articulos: ResumenRecepcionItem[] }> {
+  const [recibido, toleranciaPct] = await Promise.all([
+    repo.getRecibidoPorArticulo(prisma, ordenCompraMaterialId),
+    repo.getToleranciaRecepcionPct(prisma, empresaId),
+  ])
+  const porArticulo = repo.agruparLineasOcPorArticulo(lineas)
+  const cero = new Prisma.Decimal(0)
+  const articulos: ResumenRecepcionItem[] = []
+  for (const r of porArticulo.values()) {
+    const rec = recibido.get(r.articuloId) ?? cero
+    const pendiente = Prisma.Decimal.max(cero, r.cantidadOc.minus(rec))
+    const maximo = Prisma.Decimal.max(cero, repo.topeRecepcion(r.cantidadOc, toleranciaPct).minus(rec))
+    const art = lineas.find((l) => l.articuloId === r.articuloId)?.articulo
+    articulos.push({
+      articuloId: r.articuloId,
+      articulo: art ? { id: art.id, codigo: art.codigo, descripcion: art.descripcion, unidad: art.unidad ?? null } : null,
+      cantidadOc: r.cantidadOc.toString(),
+      recibido: rec.toString(),
+      pendiente: pendiente.toString(),
+      maximoRecibible: maximo.toString(),
+      precioUnitario: r.precioUnitario.toString(),
+    })
+  }
+  return { toleranciaPct: toleranciaPct.toString(), articulos }
+}
+
+export async function cerrarRecepcion(id: number, actualizadoPor: string) {
+  await obtenerOrdenCompraMaterial(id)
+  return repo.cerrarRecepcionOrdenCompraMaterial(id, actualizadoPor)
 }
 
 export async function crearOrdenCompraMaterial(body: OrdenCompraMaterialCreateInput, creadoPor: string) {

@@ -23,8 +23,19 @@ export const movimientoUpdateSchema = z.object({
   choferNombre: z.string().max(150).trim().optional().nullable(),
   placaCamion: z.string().max(20).trim().optional().nullable(),
   placaRemolque: z.string().max(20).trim().optional().nullable(),
-  horaSalida: z.string().datetime({ offset: true }).optional().nullable(),
-  horaEstimadaLlegada: z.string().datetime({ offset: true }).optional().nullable(),
+  // Solo fecha 'AAAA-MM-DD' (2026-12-01, FAS-MAT-R22-001): se persiste a las
+  // 00:00 UTC y se muestra con el corte AAAA-MM-DD (mismo criterio que las
+  // fechas puras del resto del sistema). No se acepta hora.
+  horaSalida: z.string().date('Fecha de salida inválida (AAAA-MM-DD)').optional().nullable(),
+  horaEstimadaLlegada: z.string().date('Fecha estimada de llegada inválida (AAAA-MM-DD)').optional().nullable(),
+})
+
+export const movimientoDetalleLoteSchema = z.object({
+  lineas: z.array(movimientoDetalleSchema).min(1, 'Selecciona al menos un artículo').max(500),
+})
+
+export const ocRecepcionListQuerySchema = z.object({
+  entidadId: z.coerce.number().int().positive().optional(),
 })
 
 export const movimientoDetalleCreateSchema = movimientoDetalleSchema

@@ -5,6 +5,7 @@ import type { PrismaClient } from '@prisma/client'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import { ValidationError } from '../../../shared/errors.js'
 import { LOCK_NAMESPACE_MOVIMIENTO_PROCESO, LOCK_NAMESPACE_ORDEN_COMPRA_MATERIAL_PROCESO } from '../../../shared/advisory-locks.js'
+import * as ocRepo from '../ordenes-compra/ordenes-compra.repository.js'
 import type { MovimientoCreateInput, MovimientoDetalleInput, MovimientoListFilters, MovimientoUpdateInput } from './movimientos.types.js'
 
 const includeDetalle = {
@@ -12,8 +13,10 @@ const includeDetalle = {
     select: {
       id: true, codigo: true, descripcion: true, clase: true, emiteDTE: true,
       requierePrecio: true, entidadRelacionada: true, activo: true, modulos: true,
+      requiereOC: true,
     },
   },
+  ordenCompraMaterial: { select: { id: true, numero: true, estado: true, entidadProveedorId: true } },
   entidad: { select: { id: true, codigo: true, descripcion: true, razonSocial: true } },
   transporteEntidad: { select: { id: true, codigo: true, descripcion: true, razonSocial: true } },
   bodegaOrigen: { select: { id: true, codigo: true, descripcion: true } },
@@ -294,6 +297,7 @@ async function validarParaConfirmar(tx: Tx, movimiento: {
   choferNombre: string | null
   placaCamion: string | null
   horaSalida: Date | null
+  ordenCompraMaterialId: number | null
   detalle: { articuloId: number; precioUnitario: Prisma.Decimal | null }[]
 }, tipoMovimiento: {
   activo: boolean
@@ -301,6 +305,7 @@ async function validarParaConfirmar(tx: Tx, movimiento: {
   clase: string
   requierePrecio: boolean
   emiteDTE: boolean
+  requiereOC: boolean
   entidadRelacionada: Prisma.TipoMovimientoGetPayload<{ select: { entidadRelacionada: true } }>['entidadRelacionada']
 }): Promise<Map<number, { controlaStock: boolean }>> {
   if (!tipoMovimiento.activo) {
@@ -324,6 +329,11 @@ async function validarParaConfirmar(tx: Tx, movimiento: {
     throw new ValidationError('Un movimiento de Traslado no puede tener la misma bodega de origen y destino (R11)')
   }
 
+  // requiereOC (2026-12-01, R22): la recepción desde proveedor exige OC.
+  if (tipoMovimiento.requiereOC && movimiento.ordenCompraMaterialId == null) {
+    throw new ValidationError('Este tipo de movimiento exige una Orden de Compra de Materiales (R22)')
+  }
+
   if (movimiento.detalle.length === 0) {
     throw new ValidationError('El movimiento debe tener al menos una línea antes de confirmar')
   }
@@ -337,7 +347,7 @@ async function validarParaConfirmar(tx: Tx, movimiento: {
     if (!movimiento.choferRut) faltantes.push('RUT del chofer')
     if (!movimiento.choferNombre) faltantes.push('nombre del chofer')
     if (!movimiento.placaCamion) faltantes.push('placa del camión')
-    if (!movimiento.horaSalida) faltantes.push('hora de salida')
+    if (!movimiento.horaSalida) faltantes.push('fecha de salida')
     if (faltantes.length > 0) {
       throw new ValidationError(`Este tipo de movimiento emite DTE y requiere: ${faltantes.join(', ')} (R10)`)
     }
@@ -376,21 +386,26 @@ async function validarParaConfirmar(tx: Tx, movimiento: {
 
 // materiales.md R22 — se ejecuta DENTRO de la transacción de confirmar, bajo
 // un lock propio por ordenCompraMaterialId (serializa contra el CRUD de la
-// OC en materiales/ordenes-compra.repository.ts, que toma el mismo
-// namespace). Revalida todo contra el estado recién leído — nada de esto se
-// confía desde el pre-check del service. Devuelve el entidadId a persistir
-// en el movimiento (copiado de la OC si no venía informado) y una función
-// para cerrar la OC una vez que el resto de la confirmación tuvo éxito.
+// OC, "Cerrar recepción" y "Anular recepción", que toman el mismo namespace).
+// Revalida todo contra el estado recién leído — nada de esto se confía desde
+// el pre-check del service.
+//
+// Recepciones PARCIALES (2026-12-01, supersede "sin recepción parcial"): el
+// Movimiento puede traer solo algunos artículos de la OC. Por artículo,
+// lo ya recibido (Movimientos CONFIRMADOS no anulados) + lo de este Movimiento
+// no puede superar cantidad OC × (1 + tolerancia de la empresa / 100). Al
+// confirmar, la OC pasa a RECEPCIONADA solo si TODOS sus artículos quedaron
+// con lo recibido ≥ cantidad OC; si no, sigue EMITIDA (admite otra recepción).
 async function validarYCerrarOrdenCompraMaterial(
   tx: Tx,
-  movimiento: { entidadId: number | null; detalle: { articuloId: number; cantidad: Prisma.Decimal }[] },
+  movimiento: { empresaId: number; entidadId: number | null; detalle: { articuloId: number; cantidad: Prisma.Decimal }[] },
   ordenCompraMaterialId: number,
 ): Promise<{ entidadIdEfectivo: number | null; cerrar: () => Promise<void> }> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_ORDEN_COMPRA_MATERIAL_PROCESO}::int, ${ordenCompraMaterialId}::int)`
 
   const oc = await tx.ordenCompraMaterial.findFirst({
     where: { id: ordenCompraMaterialId, eliminadoEn: null },
-    include: { lineas: { select: { articuloId: true, cantidad: true } } },
+    include: { lineas: { select: { articuloId: true, cantidad: true, precioUnitario: true, articulo: { select: { codigo: true } } } } },
   })
   if (!oc) throw new ValidationError('La Orden de Compra de Materiales vinculada ya no existe (R22)')
   if (oc.estado !== 'EMITIDA') {
@@ -405,39 +420,40 @@ async function validarYCerrarOrdenCompraMaterial(
     const previo = cantidadPorArticuloMovimiento.get(linea.articuloId) ?? new Prisma.Decimal(0)
     cantidadPorArticuloMovimiento.set(linea.articuloId, previo.plus(linea.cantidad))
   }
-  const cantidadPorArticuloOc = new Map<number, Prisma.Decimal>()
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  for (const linea of oc.lineas as any[]) {
-    const previo = cantidadPorArticuloOc.get(linea.articuloId) ?? new Prisma.Decimal(0)
-    cantidadPorArticuloOc.set(linea.articuloId, previo.plus(linea.cantidad))
-  }
+  const porArticuloOc = ocRepo.agruparLineasOcPorArticulo(oc.lineas)
+  const codigoPorArticulo = new Map(oc.lineas.map((l) => [l.articuloId, l.articulo.codigo]))
+  const [recibido, toleranciaPct] = await Promise.all([
+    ocRepo.getRecibidoPorArticulo(tx, ordenCompraMaterialId),
+    ocRepo.getToleranciaRecepcionPct(tx, movimiento.empresaId),
+  ])
+
   for (const [articuloId, cantidad] of cantidadPorArticuloMovimiento) {
-    const cantidadOc = cantidadPorArticuloOc.get(articuloId)
-    if (!cantidadOc) {
-      throw new ValidationError(`El artículo ${articuloId} del movimiento no está en la Orden de Compra de Materiales (R22)`)
+    const resumen = porArticuloOc.get(articuloId)
+    if (!resumen) {
+      throw new ValidationError(`El artículo ${articuloId} del movimiento no está en la Orden de Compra de Materiales ${oc.numero} (R22)`)
     }
-    if (cantidad.gt(cantidadOc)) {
+    const yaRecibido = recibido.get(articuloId) ?? new Prisma.Decimal(0)
+    const tope = ocRepo.topeRecepcion(resumen.cantidadOc, toleranciaPct)
+    if (yaRecibido.plus(cantidad).gt(tope)) {
+      const disponible = Prisma.Decimal.max(new Prisma.Decimal(0), tope.minus(yaRecibido))
       throw new ValidationError(
-        `La cantidad del artículo ${articuloId} (${cantidad.toString()}) supera la cantidad de la Orden de Compra de Materiales (${cantidadOc.toString()}) (R22)`,
-      )
-    }
-  }
-  // OCM-QA-003 (ronda 1): sin recepción parcial (materiales.md R22) — el
-  // Movimiento debe cubrir TODOS los artículos de la OC (cada cantidad puede
-  // ser menor o igual, pero ninguna línea puede faltar por completo), o la OC
-  // quedaría RECEPCIONADA con artículos nunca recibidos.
-  for (const articuloId of cantidadPorArticuloOc.keys()) {
-    if (!cantidadPorArticuloMovimiento.has(articuloId)) {
-      throw new ValidationError(
-        `El movimiento no cubre el artículo ${articuloId} de la Orden de Compra de Materiales — no hay recepción parcial (R22)`,
+        `El artículo ${codigoPorArticulo.get(articuloId) ?? articuloId}: recibir ${cantidad.toString()} supera lo permitido por la OC ${oc.numero} ` +
+        `(OC ${resumen.cantidadOc.toString()}, ya recibido ${yaRecibido.toString()}, tolerancia ${toleranciaPct.toString()}% → máximo ${disponible.toString()} más) (R22)`,
       )
     }
   }
 
+  const completa = [...porArticuloOc.values()].every((r) => {
+    const total = (recibido.get(r.articuloId) ?? new Prisma.Decimal(0)).plus(cantidadPorArticuloMovimiento.get(r.articuloId) ?? 0)
+    return total.gte(r.cantidadOc)
+  })
+
   return {
     entidadIdEfectivo: movimiento.entidadId ?? oc.entidadProveedorId,
     cerrar: async () => {
-      await tx.ordenCompraMaterial.update({ where: { id: ordenCompraMaterialId }, data: { estado: 'RECEPCIONADA' } })
+      if (completa) {
+        await tx.ordenCompraMaterial.update({ where: { id: ordenCompraMaterialId }, data: { estado: 'RECEPCIONADA' } })
+      }
     },
   }
 }
@@ -625,8 +641,11 @@ export async function anularRecepcionTransaccional(movimientoOriginalId: number,
       select: { id: true, estado: true },
     })
     if (!oc) throw new ValidationError('La Orden de Compra de Materiales vinculada ya no existe (R23)')
-    if (oc.estado !== 'RECEPCIONADA') {
-      throw new ValidationError('La Orden de Compra de Materiales vinculada ya no está RECEPCIONADA (R23)')
+    // Con recepciones parciales (2026-12-01) la OC puede seguir EMITIDA
+    // mientras tiene recepciones confirmadas; anular cualquiera de ellas la
+    // deja (o mantiene) EMITIDA. BORRADOR no puede tener recepciones.
+    if (oc.estado !== 'RECEPCIONADA' && oc.estado !== 'EMITIDA') {
+      throw new ValidationError('La Orden de Compra de Materiales vinculada no está EMITIDA ni RECEPCIONADA (R24)')
     }
 
     const articuloIds = [...new Set(original.detalle.map((d) => d.articuloId))]

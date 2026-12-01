@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/select'
 import { Icons } from '@/components/icons'
 import { Badge } from '@/components/ui/badge'
+import { semanaISO } from '@/lib/format'
 import { Combobox } from '@/components/ui/combobox'
 import { SelectMultiple } from '@/components/shared/select-multiple'
 import { usePuedeEscribir } from '@/hooks/use-item-acceso'
@@ -69,6 +70,7 @@ const clausulasVentaService = createMantenedorService('clausulas-venta')
 // tipo de pallet). Ya NO hay default 108 (2026-10-13): si la combinación no
 // tiene cantidad configurada se marca error y se ofrece el alta inline.
 type Origen = 'CIERRE' | 'MANUAL'
+type TipoDocumentoOc = 'INSPECCION' | 'INSTRUCTIVO'
 
 interface HeaderFields {
   origen: Origen
@@ -76,6 +78,10 @@ interface HeaderFields {
   entidadProductorId: number
   notaVentaId: number | null
   solicitudInspeccionIds: number[]
+  // Tipo de documento de respaldo (2026-11-30): Inspección de Compra o
+  // Instructivo de Embalaje — uno u otro.
+  tipoDocumento: TipoDocumentoOc
+  instructivoIds: number[]
   fecha: string
   responsableId: string | null
   destinoMercadoId: number | null
@@ -105,6 +111,8 @@ const HEADER_EMPTY: HeaderFields = {
   entidadProductorId: 0,
   notaVentaId: null,
   solicitudInspeccionIds: [],
+  tipoDocumento: 'INSPECCION',
+  instructivoIds: [],
   // Fecha del día en hora LOCAL (2026-11-09): toISOString() es UTC y después de
   // las 21:00 en Chile proponía el día siguiente.
   fecha: hoyLocal(),
@@ -259,7 +267,14 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
     queryKey: ['oc-opciones-solicitudes', fields.entidadProductorId, ordenCompraId ?? null],
     queryFn: () => ordenesCompraService.opcionesSolicitudes({ entidadProductorId: fields.entidadProductorId, ordenCompraId }),
     staleTime: 30_000,
-    enabled: !!fields.entidadProductorId,
+    enabled: !!fields.entidadProductorId && fields.tipoDocumento === 'INSPECCION',
+  })
+  // Instructivos de Embalaje del productor (2026-11-30), mismo criterio.
+  const { data: instructivosOpcionesData } = useQuery({
+    queryKey: ['oc-opciones-instructivos', fields.entidadProductorId, ordenCompraId ?? null],
+    queryFn: () => ordenesCompraService.opcionesInstructivos({ entidadProductorId: fields.entidadProductorId, ordenCompraId }),
+    staleTime: 30_000,
+    enabled: !!fields.entidadProductorId && fields.tipoDocumento === 'INSTRUCTIVO',
   })
 
   const { data: incotermsData } = useQuery({ queryKey: ['clausulas-venta-options'], queryFn: () => clausulasVentaService.list({ limit: 200, soloActivos: true }), staleTime: 5 * 60_000 })
@@ -284,6 +299,15 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
     for (const v of ordenCompra?.data.solicitudes ?? []) {
       const s = v.solicitudInspeccion
       if (!lista.some((o) => o.id === s.id)) lista.push({ id: s.id, label: `${s.codigo} — ${ESTADO_INSPECCION_OC[s.estado] ?? s.estado}` })
+    }
+    return lista
+  })()
+  const etiquetaInstructivo = (i: { numero: number; fechaInicioPrograma: string }) =>
+    `N° ${i.numero} - Sem ${semanaISO(i.fechaInicioPrograma) ?? '—'}`
+  const opcionesInstructivo = (() => {
+    const lista = (instructivosOpcionesData?.data ?? []).map((i) => ({ id: i.id, label: etiquetaInstructivo(i) }))
+    for (const v of ordenCompra?.data.instructivos ?? []) {
+      if (!lista.some((o) => o.id === v.instructivo.id)) lista.push({ id: v.instructivo.id, label: etiquetaInstructivo(v.instructivo) })
     }
     return lista
   })()
@@ -319,6 +343,8 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
         entidadProductorId: d.entidadProductorId,
         notaVentaId: d.notaVentaId,
         solicitudInspeccionIds: d.solicitudes.map((s) => s.solicitudInspeccion.id),
+        tipoDocumento: (d.instructivos ?? []).length > 0 ? 'INSTRUCTIVO' : 'INSPECCION',
+        instructivoIds: (d.instructivos ?? []).map((i) => i.instructivo.id),
         fecha: d.fecha.slice(0, 10),
         responsableId: d.responsableId,
         destinoMercadoId: d.destinoMercadoId,
@@ -409,7 +435,9 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
       notaVentaId: fields.origen === 'CIERRE' ? fields.notaVentaId : null,
       // Registro opcional (2026-11-16): se envía siempre el conjunto completo
       // (vacío incluido) para que en edición también se pueda quitar.
-      solicitudInspeccionIds: fields.solicitudInspeccionIds,
+      // Documento de respaldo (2026-11-30): solo el tipo elegido; el otro va vacío.
+      solicitudInspeccionIds: fields.tipoDocumento === 'INSPECCION' ? fields.solicitudInspeccionIds : [],
+      instructivoIds: fields.tipoDocumento === 'INSTRUCTIVO' ? fields.instructivoIds : [],
       fecha: fields.fecha,
       responsableId: fields.responsableId,
       destinoMercadoId: fields.destinoMercadoId,
@@ -802,7 +830,7 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
               <Label>Productor <span className='text-destructive'>*</span></Label>
               <Combobox
                 value={fields.entidadProductorId ? String(fields.entidadProductorId) : ''}
-                onChange={(v) => setFields((f) => ({ ...f, entidadProductorId: Number(v), solicitudInspeccionIds: [] }))}
+                onChange={(v) => setFields((f) => ({ ...f, entidadProductorId: Number(v), solicitudInspeccionIds: [], instructivoIds: [] }))}
                 placeholder='Seleccionar productor...'
                 searchPlaceholder='Buscar productor...'
                 options={productores.map((p) => ({ value: String(p.id), label: `${p.descripcion} — ${p.razonSocial}` }))}
@@ -841,21 +869,54 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
               desde la Recepción). Solo las del productor de la OC, en cualquier
               estado; el estado se muestra junto al código. */}
           <div className='grid gap-4 sm:grid-cols-3'>
-            <div className='space-y-1.5 sm:col-span-2'>
-              <Label>Inspección de Compra <span className='text-muted-foreground text-xs'>(opcional)</span></Label>
-              <SelectMultiple
-                options={opcionesSolicitud}
-                selectedIds={fields.solicitudInspeccionIds}
-                onChange={(ids) => setFields((f) => ({ ...f, solicitudInspeccionIds: ids }))}
-                placeholder={fields.entidadProductorId ? 'Agregar inspección...' : 'Elige un productor primero'}
-                disabled={!fields.entidadProductorId}
-              />
-              <p className='text-xs text-muted-foreground'>
-                {fields.entidadProductorId && opcionesSolicitud.length === 0
-                  ? 'El productor no tiene inspecciones de compra disponibles.'
-                  : 'Solo se listan las inspecciones del productor de esta Orden de Compra que no están en otra OC.'}
-              </p>
+            {/* Tipo de documento de respaldo (2026-11-30): Inspección de Compra o
+                Instructivo de Embalaje. Cambiarlo descarta lo elegido del otro tipo. */}
+            <div className='space-y-1.5'>
+              <Label>Tipo de documento</Label>
+              <Select
+                value={fields.tipoDocumento}
+                onValueChange={(v) => setFields((f) => ({ ...f, tipoDocumento: v as TipoDocumentoOc, solicitudInspeccionIds: [], instructivoIds: [] }))}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value='INSPECCION'>Inspección de Compra</SelectItem>
+                  <SelectItem value='INSTRUCTIVO'>Instructivo de Embalaje</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
+            {fields.tipoDocumento === 'INSPECCION' ? (
+              <div className='space-y-1.5 sm:col-span-2'>
+                <Label>Inspección de Compra <span className='text-muted-foreground text-xs'>(opcional)</span></Label>
+                <SelectMultiple
+                  options={opcionesSolicitud}
+                  selectedIds={fields.solicitudInspeccionIds}
+                  onChange={(ids) => setFields((f) => ({ ...f, solicitudInspeccionIds: ids }))}
+                  placeholder={fields.entidadProductorId ? 'Agregar inspección...' : 'Elige un productor primero'}
+                  disabled={!fields.entidadProductorId}
+                />
+                <p className='text-xs text-muted-foreground'>
+                  {fields.entidadProductorId && opcionesSolicitud.length === 0
+                    ? 'El productor no tiene inspecciones de compra disponibles.'
+                    : 'Solo se listan las inspecciones del productor de esta Orden de Compra que no están en otra OC.'}
+                </p>
+              </div>
+            ) : (
+              <div className='space-y-1.5 sm:col-span-2'>
+                <Label>Instructivo de Embalaje <span className='text-muted-foreground text-xs'>(opcional)</span></Label>
+                <SelectMultiple
+                  options={opcionesInstructivo}
+                  selectedIds={fields.instructivoIds}
+                  onChange={(ids) => setFields((f) => ({ ...f, instructivoIds: ids }))}
+                  placeholder={fields.entidadProductorId ? 'Agregar instructivo...' : 'Elige un productor primero'}
+                  disabled={!fields.entidadProductorId}
+                />
+                <p className='text-xs text-muted-foreground'>
+                  {fields.entidadProductorId && opcionesInstructivo.length === 0
+                    ? 'El productor no tiene Instructivos de Embalaje disponibles.'
+                    : 'Solo se listan los Instructivos del productor que no están en otra OC ni en una Recepción de Proceso. Un Instructivo asociado a la OC ya no aparece en la Recepción de Proceso.'}
+                </p>
+              </div>
+            )}
           </div>
 
           <Separator />

@@ -7,6 +7,8 @@ import {
   movimientoParamsSchema,
   movimientoDetalleParamsSchema,
   movimientoListQuerySchema,
+  movimientoDetalleLoteSchema,
+  ocRecepcionListQuerySchema,
 } from './movimientos.schema.js'
 import * as service from './movimientos.service.js'
 import { z } from 'zod'
@@ -50,6 +52,25 @@ export async function addLinea(req: FastifyRequest, reply: FastifyReply) {
   const body = movimientoDetalleCreateSchema.parse(req.body)
   const linea = await service.agregarLinea(id, body)
   return reply.status(201).send({ data: linea })
+}
+
+export async function addLineasLote(req: FastifyRequest, reply: FastifyReply) {
+  const { id } = movimientoParamsSchema.parse(req.params)
+  const { lineas } = movimientoDetalleLoteSchema.parse(req.body)
+  const result = await service.agregarLineasLote(id, lineas)
+  return reply.status(201).send({ data: { creadas: result.count } })
+}
+
+export async function listOrdenesCompraRecepcion(req: FastifyRequest, reply: FastifyReply) {
+  const { entidadId } = ocRecepcionListQuerySchema.parse(req.query)
+  const data = await service.listarOrdenesCompraParaRecepcion(entidadId)
+  return reply.send({ data })
+}
+
+export async function getOrdenCompraRecepcion(req: FastifyRequest, reply: FastifyReply) {
+  const { id } = movimientoParamsSchema.parse(req.params)
+  const data = await service.obtenerOrdenCompraParaRecepcion(id)
+  return reply.send({ data })
 }
 
 export async function updateLinea(req: FastifyRequest, reply: FastifyReply) {

@@ -140,6 +140,7 @@ export async function updateEmpresa(
       ...(data.email !== undefined ? { email: data.email } : {}),
       ...(data.telefono !== undefined ? { telefono: data.telefono } : {}),
       ...(data.emiteGuiaDespachoSistema !== undefined ? { emiteGuiaDespachoSistema: data.emiteGuiaDespachoSistema } : {}),
+      ...(data.toleranciaRecepcionMaterialesPct !== undefined ? { toleranciaRecepcionMaterialesPct: data.toleranciaRecepcionMaterialesPct } : {}),
       ...(data.activo !== undefined ? { activo: data.activo } : {}),
       actualizadoPor,
     },
@@ -161,6 +162,7 @@ export async function createEmpresaCompleta(data: EmpresaCreateInput, creadoPor:
       email: data.email,
       telefono: data.telefono,
       emiteGuiaDespachoSistema: data.emiteGuiaDespachoSistema,
+      toleranciaRecepcionMaterialesPct: data.toleranciaRecepcionMaterialesPct,
       activo: data.activo,
       creadoPor,
       direcciones: {

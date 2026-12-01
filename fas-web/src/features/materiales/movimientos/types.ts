@@ -33,12 +33,14 @@ export interface Movimiento {
   tipoMovimiento: {
     id: number; codigo: string; descripcion: string; clase: string
     emiteDTE: boolean; requierePrecio: boolean; entidadRelacionada: TipoEntidad | null
+    requiereOC: boolean
   }
   entidadId: number | null
   entidad: { id: number; codigo: string; descripcion: string; razonSocial: string } | null
   // Vincula el ingreso a stock con la Orden de Compra de Materiales que lo
   // autoriza (materiales.md R22) — solo aplica a movimientos clase ENTRADA.
   ordenCompraMaterialId: number | null
+  ordenCompraMaterial: { id: number; numero: string; estado: string; entidadProveedorId: number } | null
   // R23: si este movimiento ES el reverso de otro (generado por "Anular
   // recepción"), apunta al original — siempre null para movimientos normales.
   movimientoInversoDeId: number | null
@@ -95,6 +97,35 @@ export interface MovimientoDetalleInput {
   articuloId: number
   cantidad: number
   precioUnitario?: number | null
+}
+
+// OC de Materiales para recepcionar (2026-12-01, R22 — parciales + tolerancia).
+export interface OcRecepcionOpcion {
+  id: number
+  numero: string
+  fecha: string
+  entidadProveedorId: number
+  entidadProveedor: { id: number; codigo: string; descripcion: string; razonSocial: string | null }
+}
+
+export interface OcRecepcionArticulo {
+  articuloId: number
+  articulo: { id: number; codigo: string; descripcion: string; unidad: { id: number; codigo: string; descripcion: string } | null } | null
+  cantidadOc: string
+  recibido: string
+  pendiente: string
+  maximoRecibible: string
+  precioUnitario: string
+}
+
+export interface OcRecepcionDetalle {
+  id: number
+  numero: string
+  estado: string
+  entidadProveedorId: number
+  entidadProveedor: { id: number; codigo: string; descripcion: string; razonSocial: string | null }
+  toleranciaPct: string
+  articulos: OcRecepcionArticulo[]
 }
 
 export interface MovimientoListResponse {

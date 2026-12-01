@@ -1395,21 +1395,33 @@ function renderGanttSummary(d){
       ? `<div class="gt-summary-item"><div class="gt-summary-label">${label}</div><div class="gt-summary-value gt-summary-empty">— sin tareas</div></div>`
       : `<div class="gt-summary-item"><div class="gt-summary-label">${label}</div><div class="gt-summary-value">${value}</div></div>`);
 
-  // Horas Utilizadas por mes (mes de terminoFecha de las tareas 100% completadas)
-  // + horasUtilizadas (horas extras por cambio de alcance) de esa misma tarea.
+  // Horas por mes (según terminoFecha): horasEstimadas de las tareas 100%
+  // completadas + horasUtilizadas (horas extras por cambio de alcance) de
+  // CUALQUIER tarea, esté completada o en curso. Así la suma de los meses cuadra
+  // con Horas Utilizadas + Horas Extras (las horas extra de tareas en curso
+  // también son horas ya trabajadas y deben aparecer en su mes).
   const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
   const porMes = new Map();
-  for(const t of tareas.filter(t=>t.progreso===100)){
+  for(const t of tareas){
+    if(!t.terminoFecha) continue;
     const [y,m] = t.terminoFecha.split('-');
     const key = y+'-'+m;
-    porMes.set(key, (porMes.get(key)||0) + (t.horasEstimadas||0) + (t.horasUtilizadas||0));
+    const estCompletada = t.progreso===100 ? (t.horasEstimadas||0) : 0;
+    const add = estCompletada + (t.horasUtilizadas||0);
+    if(add) porMes.set(key, (porMes.get(key)||0) + add);
   }
-  // Rango de meses = todo el tramo de Etapa 1 (inicio del proyecto -> fin de Etapa 1),
-  // no solo los meses con tareas ya completadas, para que muestre "0h" en los meses futuros.
+  // Rango de meses = desde el inicio del proyecto hasta el MÁS TARDÍO entre: fin de
+  // Etapa 1, el mes actual y el último mes con horas registradas. Así aparecen los
+  // meses en curso aunque Etapa 1 ya haya terminado (ej. Noviembre) y "0h" en los
+  // meses sin horas todavía.
   let mesesCards = '';
   const tareasE1 = tareas.filter(t=>t.etapa===1);
   if(tareasE1.length){
-    const desde = inicio, hasta = fin1 || desde;
+    const hoy = new Date();
+    const mesActual = hoy.getFullYear()+'-'+String(hoy.getMonth()+1).padStart(2,'0');
+    const ultimoConHoras = [...porMes.keys()].sort().pop() || '';
+    const desde = inicio;
+    const hasta = [ (fin1 || desde).slice(0,7), mesActual, ultimoConHoras ].filter(Boolean).sort().pop();
     const [y0,m0] = desde.split('-').map(Number), [y1,m1] = hasta.split('-').map(Number);
     let y=y0, m=m0;
     while(y<y1 || (y===y1 && m<=m1)){
@@ -1455,8 +1467,13 @@ function renderGantt(d){
 
   // ---- Rango de fechas del proyecto y grilla semanal ----
   const parseD = (s)=> new Date(s+'T00:00:00Z');
-  const projStart = parseD(g.inicioFecha || tareas[0].inicioFecha);
-  const projEnd    = parseD(g.terminoFecha || tareas[tareas.length-1].terminoFecha);
+  // Rango del calendario = desde la fecha más temprana hasta la más tardía entre
+  // gantt.inicioFecha/terminoFecha y TODAS las tareas (antes quedaba fijo en
+  // gantt.terminoFecha y cortaba la carta en septiembre).
+  const fechasIni = [g.inicioFecha, ...tareas.map(t=>t.inicioFecha)].filter(Boolean).sort();
+  const fechasFin = [g.terminoFecha, ...tareas.map(t=>t.terminoFecha)].filter(Boolean).sort();
+  const projStart = parseD(fechasIni[0]);
+  const projEnd    = parseD(fechasFin[fechasFin.length-1]);
   // alinear inicio de grilla al lunes de esa semana
   const dow = (projStart.getUTCDay()+6)%7; // 0=lunes
   const gridStart = new Date(projStart); gridStart.setUTCDate(gridStart.getUTCDate()-dow);
@@ -1620,7 +1637,9 @@ function renderGantt(d){
         const horasEstimadas = it.modulos.reduce((a,m)=>a+m.horasEstimadas,0);
         const horasUtilizadas = Math.round(it.modulos.reduce((a,m)=>a+m.horasUtilizadas,0)*10)/10;
         const progreso = horasEstimadas ? Math.round((it.modulos.reduce((a,m)=>a+m.horasEstimadas*m.progreso,0)/horasEstimadas)*10)/10 : 0;
-        const inicioFecha = it.modulos[0].inicioFecha, terminoFecha = it.modulos[it.modulos.length-1].terminoFecha;
+        // Fecha mínima/máxima del grupo (los módulos ya no son estrictamente secuenciales).
+        const inicioFecha = it.modulos.map(m=>m.inicioFecha).filter(Boolean).sort()[0];
+        const terminoFecha = it.modulos.map(m=>m.terminoFecha).filter(Boolean).sort().pop();
         bodyRows += rowHtml(gId, parentRowId, baseLevel, 'grupo', true, it.nombre, inicioFecha, terminoFecha, progreso, horasEstimadas, horasUtilizadas, 'gt-parentbar', it.nombre, '', blank);
         const showChildren = !GRUPOS_2_NIVELES.has(it.nombre);
         const opts = it.nombre==='Calidad' ? { stripPrefix: /^Calidad\s*—\s*/ } : {};
@@ -1641,7 +1660,9 @@ function renderGantt(d){
     const horasEstimadas = modulosEtapa.reduce((a,m)=>a+m.horasEstimadas,0);
     const horasUtilizadas = Math.round(modulosEtapa.reduce((a,m)=>a+m.horasUtilizadas,0)*10)/10;
     const progreso = horasEstimadas ? Math.round((modulosEtapa.reduce((a,m)=>a+m.horasEstimadas*m.progreso,0)/horasEstimadas)*10)/10 : 0;
-    const inicioFecha = modulosEtapa[0].inicioFecha, terminoFecha = modulosEtapa[modulosEtapa.length-1].terminoFecha;
+    // Fecha mínima/máxima de la etapa (no la del primer/último módulo de la lista).
+    const inicioFecha = modulosEtapa.map(m=>m.inicioFecha).filter(Boolean).sort()[0];
+    const terminoFecha = modulosEtapa.map(m=>m.terminoFecha).filter(Boolean).sort().pop();
     bodyRows += rowHtml(eId, null, 0, 'etapa', true, ETAPA_NOMBRE[etapaNum], inicioFecha, terminoFecha, progreso, horasEstimadas, horasUtilizadas, 'gt-parentbar', ETAPA_NOMBRE[etapaNum], '', blankEtapa);
     renderNivelModulos(modulosEtapa, 1, eId, blankEtapa);
   }

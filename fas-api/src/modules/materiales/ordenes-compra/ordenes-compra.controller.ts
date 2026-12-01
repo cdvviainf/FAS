@@ -18,7 +18,13 @@ export async function list(req: FastifyRequest, reply: FastifyReply) {
 
 export async function getById(req: FastifyRequest, reply: FastifyReply) {
   const { id } = ordenCompraMaterialParamsSchema.parse(req.params)
-  const orden = await service.obtenerOrdenCompraMaterial(id)
+  const orden = await service.obtenerOrdenCompraMaterialConRecepcion(id)
+  return reply.send({ data: orden })
+}
+
+export async function cerrarRecepcion(req: FastifyRequest, reply: FastifyReply) {
+  const { id } = ordenCompraMaterialParamsSchema.parse(req.params)
+  const orden = await service.cerrarRecepcion(id, req.fasUserId!)
   return reply.send({ data: orden })
 }
 
