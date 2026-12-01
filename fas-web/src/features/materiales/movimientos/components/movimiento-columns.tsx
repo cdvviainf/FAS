@@ -28,6 +28,9 @@ const ESTADO_VARIANT: Record<EstadoMovimiento, 'secondary' | 'default'> = {
   CONFIRMADO: 'default',
 }
 
+// Mismo N° que el PDF del movimiento (fas-api movimiento.resolver.ts).
+const numeroMovimiento = (id: number) => `MOV-${String(id).padStart(6, '0')}`
+
 const fmt = new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeZone: 'America/Santiago' })
 
 function MovimientoCellAction({ movimiento }: { movimiento: Movimiento }) {
@@ -84,7 +87,7 @@ function MovimientoCellAction({ movimiento }: { movimiento: Movimiento }) {
       <DocumentoPreviewDialog
         tipo='movimiento'
         id={movimiento.id}
-        titulo={`Movimiento ${movimiento.id}`}
+        titulo={`Movimiento ${numeroMovimiento(movimiento.id)}`}
         open={pdfOpen}
         onOpenChange={setPdfOpen}
         puedeEmitir={false}
@@ -94,6 +97,7 @@ function MovimientoCellAction({ movimiento }: { movimiento: Movimiento }) {
 }
 
 export const movimientoColumns: ColumnDef<Movimiento>[] = [
+  { id: 'numero', header: 'N°', cell: ({ row }) => <span className='font-mono text-xs'>{numeroMovimiento(row.original.id)}</span> },
   { id: 'fecha', header: 'Fecha', cell: ({ row }) => fmt.format(new Date(row.original.fechaMovimiento)) },
   { id: 'tipo', header: 'Tipo', cell: ({ row }) => <Badge variant='outline'>{row.original.tipoMovimiento.descripcion}</Badge> },
   { id: 'clase', header: 'Clase', cell: ({ row }) => row.original.tipoMovimiento.clase },
