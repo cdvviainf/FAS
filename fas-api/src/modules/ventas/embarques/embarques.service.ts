@@ -770,6 +770,17 @@ export async function emitirPackingList(embarqueId: number) {
   return { buffer, nombreArchivo: `packing-list-${datos.numeroInstructivo}.xlsx` }
 }
 
+// Eliminar Embarque generado por error (2026-12-03): solo si está vacío
+// (repo.eliminarEmbarque detalla qué lo bloquea). Su N° queda libre y lo toma
+// el próximo Embarque del mismo prefijo.
+export async function eliminarEmbarque(embarqueId: number, userId: string) {
+  const resultado = await repo.eliminarEmbarque(embarqueId, userId)
+  if (!resultado.ok && resultado.motivo === 'NO_ENCONTRADO') throw new NotFoundError('Embarque', String(embarqueId))
+  if (!resultado.ok && resultado.motivo === 'TIENE_DATOS') {
+    throw new ValidationError(`No se puede eliminar el Embarque porque tiene: ${resultado.detalle.join(', ')}.`)
+  }
+}
+
 export async function eliminarPackingList(embarqueId: number, packingListId: number, userId: string) {
   const resultado = await repo.eliminarPackingList(embarqueId, packingListId, userId)
   if (resultado === 'NO_ENCONTRADO') throw new NotFoundError('Packing List', String(packingListId))

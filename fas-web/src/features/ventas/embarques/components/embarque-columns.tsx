@@ -2,12 +2,14 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ColumnDef } from '@tanstack/react-table'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Icons } from '@/components/icons'
+import { AlertModal } from '@/components/modal/alert-modal'
+import { usePuedeEscribir } from '@/hooks/use-item-acceso'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,6 +22,7 @@ import { DataTableColumnHeader } from '@/components/ui/table/data-table-column-h
 import { formatFechaCorta, semanaISO } from '@/lib/format'
 import { documentosService } from '@/features/documentos/service'
 import { embarquesService } from '../service'
+import { embarquesKeys } from '../queries'
 import { ESTADO_EMBARQUE_LISTADO_LABELS } from '../types'
 import type { Embarque, EstadoEmbarqueListado } from '../types'
 
@@ -71,43 +74,77 @@ function EmbarqueCellAction({ embarque }: { embarque: Embarque }) {
     staleTime: 30_000,
   })
   const instructivos = detalle?.data.instructivosHijos ?? []
+  const puedeEscribir = usePuedeEscribir('VENTAS_EMBARQUES')
+  const queryClient = useQueryClient()
+  const [eliminarOpen, setEliminarOpen] = useState(false)
+  const eliminarMutation = useMutation({
+    mutationFn: () => embarquesService.remove(embarque.id),
+    onSuccess: () => {
+      toast.success(`Embarque ${embarque.numeroInstructivo} eliminado`)
+      setEliminarOpen(false)
+      queryClient.invalidateQueries({ queryKey: embarquesKeys.all })
+    },
+    onError: (e: Error) => toast.error(e.message || 'No se pudo eliminar el Embarque'),
+  })
 
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger asChild>
-        <Button variant='ghost' size='icon' className='h-8 w-8'>
-          <Icons.ellipsis className='h-4 w-4' />
-          <span className='sr-only'>Abrir acciones</span>
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align='end' className='w-56'>
-        <DropdownMenuItem asChild>
-          <Link href={`/dashboard/ventas/embarques/${embarque.id}`}>
-            <Icons.edit className='mr-2 h-4 w-4' /> Ver / editar
-          </Link>
-        </DropdownMenuItem>
+    <>
+      <AlertModal
+        isOpen={eliminarOpen}
+        onClose={() => setEliminarOpen(false)}
+        onConfirm={() => eliminarMutation.mutate()}
+        loading={eliminarMutation.isPending}
+        title={`¿Eliminar el Embarque ${embarque.numeroInstructivo}?`}
+        description='Solo se puede eliminar si no tiene pallets, Packing List, reserva, instructivos, despacho ni documentos. Su número queda libre y lo tomará el próximo Embarque que se genere.'
+      />
+      <DropdownMenu open={open} onOpenChange={setOpen}>
+        <DropdownMenuTrigger asChild>
+          <Button variant='ghost' size='icon' className='h-8 w-8'>
+            <Icons.ellipsis className='h-4 w-4' />
+            <span className='sr-only'>Abrir acciones</span>
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align='end' className='w-56'>
+          <DropdownMenuItem asChild>
+            <Link href={`/dashboard/ventas/embarques/${embarque.id}`}>
+              <Icons.edit className='mr-2 h-4 w-4' /> Ver / editar
+            </Link>
+          </DropdownMenuItem>
 
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel>Instructivo</DropdownMenuLabel>
-        {isLoading ? (
-          <DropdownMenuItem disabled>Cargando…</DropdownMenuItem>
-        ) : instructivos.length === 0 ? (
-          <DropdownMenuItem disabled>Sin instructivos generados</DropdownMenuItem>
-        ) : (
-          instructivos.map((h) => (
-            <DropdownMenuItem key={h.id} onSelect={(e) => { e.preventDefault(); abrirInstructivo(h.id) }}>
-              <Icons.fileTypePdf className='mr-2 h-4 w-4' /> Instructivo {h.codigo}
-            </DropdownMenuItem>
-          ))
-        )}
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>Instructivo</DropdownMenuLabel>
+          {isLoading ? (
+            <DropdownMenuItem disabled>Cargando…</DropdownMenuItem>
+          ) : instructivos.length === 0 ? (
+            <DropdownMenuItem disabled>Sin instructivos generados</DropdownMenuItem>
+          ) : (
+            instructivos.map((h) => (
+              <DropdownMenuItem key={h.id} onSelect={(e) => { e.preventDefault(); abrirInstructivo(h.id) }}>
+                <Icons.fileTypePdf className='mr-2 h-4 w-4' /> Instructivo {h.codigo}
+              </DropdownMenuItem>
+            ))
+          )}
 
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel>Packing List</DropdownMenuLabel>
-        <DropdownMenuItem onSelect={(e) => { e.preventDefault(); descargarPackingListSistema(embarque.id, embarque.numeroInstructivo) }}>
-          <Icons.fileTypeXls className='mr-2 h-4 w-4' /> Descargar Packing List
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>Packing List</DropdownMenuLabel>
+          <DropdownMenuItem onSelect={(e) => { e.preventDefault(); descargarPackingListSistema(embarque.id, embarque.numeroInstructivo) }}>
+            <Icons.fileTypeXls className='mr-2 h-4 w-4' /> Descargar Packing List
+          </DropdownMenuItem>
+
+          {puedeEscribir && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className='text-destructive'
+                onSelect={(e) => { e.preventDefault(); setOpen(false); setEliminarOpen(true) }}
+              >
+                <Icons.trash className='mr-2 h-4 w-4' /> Eliminar Embarque
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   )
 }
 

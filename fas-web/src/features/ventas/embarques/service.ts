@@ -54,6 +54,11 @@ export const embarquesService = {
     return api.post(`ventas/embarques/${id}/pallets`, { json: { palletIds } }).json()
   },
 
+  // Elimina un Embarque vacío generado por error; su N° queda libre (2026-12-03).
+  async remove(id: number): Promise<void> {
+    await api.delete(`ventas/embarques/${id}`)
+  },
+
   async quitarPallet(id: number, palletId: number): Promise<{ data: EmbarqueDetalle }> {
     return api.delete(`ventas/embarques/${id}/pallets/${palletId}`).json()
   },

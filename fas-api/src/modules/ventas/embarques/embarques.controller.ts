@@ -144,6 +144,12 @@ export async function descargarPackingList(req: FastifyRequest, reply: FastifyRe
     .send(datos)
 }
 
+export async function eliminar(req: FastifyRequest, reply: FastifyReply) {
+  const { id } = embarqueParamsSchema.parse(req.params)
+  await service.eliminarEmbarque(id, req.fasUserId!)
+  return reply.status(204).send()
+}
+
 export async function eliminarPackingList(req: FastifyRequest, reply: FastifyReply) {
   const { id, packingListId } = packingListParamsSchema.parse(req.params)
   const embarque = await service.eliminarPackingList(id, packingListId, req.fasUserId!)

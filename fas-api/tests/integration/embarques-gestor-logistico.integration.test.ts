@@ -318,4 +318,47 @@ describe('Embarques — Gestor Logístico + reserva manual contra PostgreSQL', (
       await expect(service.solicitarReservaParaEmbarque(embarque.id, 'test')).rejects.toMatchObject({ statusCode: 422 })
     })
   })
+
+  // Eliminar Embarque generado por error + reutilización del N° (2026-12-03).
+  it('elimina un Embarque vacío y el siguiente reutiliza el menor número liberado', async () => {
+    const f = await crearFixturesBase()
+    await empresaContext.run({ empresaId: f.empresa.id }, async () => {
+      const nv = await f.crearNotaVenta()
+      const { embarques } = await service.generarEmbarquesMultiples(
+        { notaVentaId: nv.id, gestorLogisticoId: f.gestorManual.id, cantidad: 4 }, 'test',
+      )
+      expect(embarques.map((e) => e.numeroInstructivo)).toEqual(['EMB-0001', 'EMB-0002', 'EMB-0003', 'EMB-0004'])
+
+      await service.eliminarEmbarque(embarques[1].id, 'test')
+      await service.eliminarEmbarque(embarques[2].id, 'test')
+      await expect(service.obtenerEmbarque(embarques[1].id)).rejects.toThrow()
+
+      const nv2 = await f.crearNotaVenta()
+      const { embarques: nuevos } = await service.generarEmbarquesMultiples(
+        { notaVentaId: nv2.id, gestorLogisticoId: f.gestorManual.id, cantidad: 3 }, 'test',
+      )
+      expect(nuevos.map((e) => e.numeroInstructivo)).toEqual(['EMB-0002', 'EMB-0003', 'EMB-0005'])
+
+      // Eliminar de nuevo un ya eliminado → no existe.
+      await expect(service.eliminarEmbarque(embarques[1].id, 'test')).rejects.toThrow(/no encontrado|no existe/i)
+    })
+  })
+
+  it('no elimina un Embarque con reserva confirmada ni reutiliza el N° de uno con Solicitud de Reserva', async () => {
+    const f = await crearFixturesBase()
+    await empresaContext.run({ empresaId: f.empresa.id }, async () => {
+      const nv = await f.crearNotaVenta()
+      const manual = await service.generarEmbarque({ notaVentaId: nv.id, gestorLogisticoId: f.gestorManual.id }, 'test')
+      await prisma.embarque.update({ where: { id: manual.id }, data: { estadoReserva: 'CONFIRMADA' } })
+      await expect(service.eliminarEmbarque(manual.id, 'test')).rejects.toThrow(/Solicitud de Reserva/)
+
+      // Un eliminado con SolicitudReserva (dato heredado) no libera su número.
+      await f.habilitarParametrosAgl()
+      const auto = await service.generarEmbarque({ notaVentaId: nv.id, gestorLogisticoId: f.gestorAutomatico.id }, 'test')
+      expect(auto.numeroInstructivo).toBe('EMB-0002')
+      await prisma.embarque.update({ where: { id: auto.id }, data: { eliminadoEn: new Date(), eliminadoPor: 'test' } })
+      const siguiente = await service.generarEmbarque({ notaVentaId: nv.id, gestorLogisticoId: f.gestorManual.id }, 'test')
+      expect(siguiente.numeroInstructivo).toBe('EMB-0003')
+    })
+  })
 })

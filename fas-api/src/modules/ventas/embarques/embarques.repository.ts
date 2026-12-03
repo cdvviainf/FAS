@@ -1037,6 +1037,91 @@ export async function createEmbarque(notaVentaId: number, numeroInstructivo: str
 // nace directo en `reservaManual=true`, sin intento ni diálogo de fallo
 // (a diferencia del camino automático, donde un fallo SÍ puede abortar todo
 // si `forzarSinReserva` es false).
+// Siguiente correlativo de Embarque para un prefijo (2026-12-03): el menor
+// número que solo tienen Embarques eliminados (correlativo "perdido" por un
+// Embarque generado por error) se reutiliza; si no hay, máximo + 1 (incluidos
+// eliminados). No se reutiliza un número cuyo Embarque eliminado tenga
+// Solicitud de Reserva: su referencia AGL (AGL-{empresa}-{número}) es única.
+export function siguienteCorrelativoEmbarque(
+  prefijo: string,
+  registros: { numeroInstructivo: string; eliminadoEn: Date | null; solicitudReserva?: { id: number } | null }[],
+): number {
+  let maximo = 0
+  const usados = new Set<number>()
+  const liberados = new Set<number>()
+  for (const r of registros) {
+    const sufijo = r.numeroInstructivo.slice(prefijo.length)
+    if (!/^\d+$/.test(sufijo)) continue
+    const num = parseInt(sufijo, 10)
+    if (num > maximo) maximo = num
+    if (r.eliminadoEn == null || r.solicitudReserva) usados.add(num)
+    else liberados.add(num)
+  }
+  const reutilizables = [...liberados].filter((n) => n > 0 && !usados.has(n))
+  return reutilizables.length > 0 ? Math.min(...reutilizables) : maximo + 1
+}
+
+// Eliminar Embarque (2026-12-03): solo uno "vacío", generado por error — sin
+// pallets, Packing List, despacho, Instructivos por planta, reserva
+// (solicitada o confirmada), Guía de Despacho, Proforma, Facturas, Reclamos ni
+// Solicitudes de Pago. Soft delete; su número queda libre para reutilizarse
+// (siguienteCorrelativoEmbarque). Mismos locks que pallets/despacho/packing y
+// reserva, así no se cruza con una de esas operaciones en curso.
+export type EliminarEmbarqueResultado =
+  | { ok: true }
+  | { ok: false; motivo: 'NO_ENCONTRADO' }
+  | { ok: false; motivo: 'TIENE_DATOS'; detalle: string[] }
+
+export async function eliminarEmbarque(embarqueId: number, eliminadoPor: string): Promise<EliminarEmbarqueResultado> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_EMBARQUE_SOLICITUD_RESERVA}::int, ${embarqueId}::int)`
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_EMBARQUE_DESPACHO}::int, ${embarqueId}::int)`
+    const e = await tx.embarque.findFirst({
+      where: { id: embarqueId, eliminadoEn: null },
+      select: {
+        despachadoEn: true,
+        estadoReserva: true,
+        solicitudReserva: { select: { id: true } },
+        _count: {
+          select: {
+            pallets: { where: { eliminadoEn: null } },
+            packingLists: { where: { eliminadoEn: null } },
+            instructivosHijos: { where: { eliminadoEn: null } },
+            proformas: { where: { eliminadoEn: null } },
+            facturasExportacion: { where: { eliminadoEn: null } },
+            facturasNacional: { where: { eliminadoEn: null } },
+            reclamos: { where: { eliminadoEn: null } },
+            solicitudesPagoLineas: true,
+          },
+        },
+      },
+    })
+    if (!e) return { ok: false, motivo: 'NO_ENCONTRADO' } as const
+    const guias = await tx.documentoDte.count({ where: { origenTipo: 'embarque', origenId: embarqueId } })
+
+    const c = e._count
+    const detalle: string[] = []
+    if (c.pallets > 0) detalle.push(`${c.pallets} pallet(s) seleccionado(s)`)
+    if (e.despachadoEn) detalle.push('despacho registrado')
+    if (c.packingLists > 0) detalle.push('Packing List cargado')
+    if (c.instructivosHijos > 0) detalle.push('Instructivos por planta generados')
+    if (e.solicitudReserva || e.estadoReserva !== 'PENDIENTE') detalle.push('Solicitud de Reserva enviada o confirmada')
+    if (guias > 0) detalle.push('Guía de Despacho')
+    if (c.proformas > 0) detalle.push('Proforma')
+    if (c.facturasExportacion + c.facturasNacional > 0) detalle.push('Factura')
+    if (c.reclamos > 0) detalle.push('Reclamos')
+    if (c.solicitudesPagoLineas > 0) detalle.push('Solicitudes de Pago')
+    if (detalle.length > 0) return { ok: false, motivo: 'TIENE_DATOS', detalle } as const
+
+    const claim = await tx.embarque.updateMany({
+      where: { id: embarqueId, eliminadoEn: null },
+      data: { eliminadoEn: new Date(), eliminadoPor },
+    })
+    if (claim.count === 0) return { ok: false, motivo: 'NO_ENCONTRADO' } as const
+    return { ok: true } as const
+  })
+}
+
 export async function generarEmbarqueTransaccional(
   notaVentaId: number,
   prefijo: string,
@@ -1068,18 +1153,14 @@ export async function generarEmbarqueTransaccional(
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_EMBARQUE_CORRELATIVO}::int, hashtext(${`${empresaId}:${prefijo}`}))`
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_EMBARQUE_SOLICITUD_RESERVA}::int, ${notaVentaId}::int)`
 
-    // Máximo sufijo numérico existente para el prefijo (incluye eliminados: un
-    // número usado nunca se reutiliza) — calculado DENTRO de la tx bajo el lock.
+    // Correlativo calculado DENTRO de la tx bajo el lock (2026-12-03): se
+    // reutiliza el menor número liberado por un Embarque eliminado (ver
+    // eliminarEmbarque) y, si no hay, máximo existente + 1.
     const registros = await tx.embarque.findMany({
       where: { numeroInstructivo: { startsWith: prefijo } },
-      select: { numeroInstructivo: true },
+      select: { numeroInstructivo: true, eliminadoEn: true, solicitudReserva: { select: { id: true } } },
     })
-    let maximo = 0
-    for (const { numeroInstructivo: n } of registros) {
-      const num = parseInt(n.slice(prefijo.length), 10)
-      if (!Number.isNaN(num) && num > maximo) maximo = num
-    }
-    const numeroInstructivo = `${prefijo}${String(maximo + 1).padStart(digitos, '0')}`
+    const numeroInstructivo = `${prefijo}${String(siguienteCorrelativoEmbarque(prefijo, registros)).padStart(digitos, '0')}`
     const temporadaId = await temporadaDeNotaVenta(notaVentaId, tx)
 
     // Tipo de embarque sin Solicitud de Reserva (Terrestre, 2026-10-08): se crea
