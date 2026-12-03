@@ -39,6 +39,15 @@
 -- productor se abre en una fila por cada fecha de embalaje distinta (total_cajas
 -- y total_pallets siguen sumando bien). Líneas antiguas sin fecha → NULL.
 
+-- 2026-12-03: csg con el MISMO criterio que el Packing List
+-- (embarques.packing-list-emision.ts): las líneas de pallet SIN predio (cargas
+-- previas al 2026-11-13 o creadas a mano) caen a los CSG de los predios vigentes
+-- del productor del pallet (si tiene varios, distintos unidos por " / "). Antes
+-- quedaban en NULL y el Packing List sí mostraba el CSG (Embarque 21, productor 602).
+-- Igual para desc_predio: sin predio en la línea, las descripciones de los
+-- predios vigentes del productor (distintas, unidas por " / ").
+-- Las columnas no cambian de posición ni de tipo.
+
 DROP VIEW IF EXISTS public.th_embarques;
 
 CREATE VIEW public.th_embarques
@@ -49,6 +58,16 @@ CREATE VIEW public.th_embarques
             count(*)::numeric AS lineas_pallet
            FROM pallet_lineas pl0
           GROUP BY pl0."palletId"
+        ), csg_productor AS (
+         SELECT pr0."empresaId",
+            pr0."entidadId",
+            string_agg(DISTINCT btrim(pr0."codigoCsg"), ' / '::text)
+              FILTER (WHERE NULLIF(btrim(pr0."codigoCsg"), ''::text) IS NOT NULL) AS csg,
+            string_agg(DISTINCT btrim(pr0.descripcion), ' / '::text)
+              FILTER (WHERE NULLIF(btrim(pr0.descripcion), ''::text) IS NOT NULL) AS desc_predio
+           FROM predios pr0
+          WHERE pr0."eliminadoEn" IS NULL
+          GROUP BY pr0."empresaId", pr0."entidadId"
         ), lineas AS (
          SELECT p."empresaId",
             p."embarqueId",
@@ -62,8 +81,8 @@ CREATE VIEW public.th_embarques
                     WHEN pt.cajas_pallet > 0 THEN pl.cajas::numeric / pt.cajas_pallet
                     ELSE 1::numeric / pt.lineas_pallet
                 END), 4) AS total_pallets,
-            pre.descripcion AS desc_predio,
-            pre."codigoCsg" AS csg,
+            CASE WHEN pre.id IS NOT NULL THEN pre.descripcion ELSE cpr.desc_predio END AS desc_predio,
+            CASE WHEN pre.id IS NOT NULL THEN pre."codigoCsg" ELSE cpr.csg END AS csg,
             COALESCE(plt."razonSocial", plt.descripcion) AS desc_planta,
             COALESCE(pck."razonSocial", pck.descripcion) AS desc_packing,
             prod.codigo AS productor_codigo,
@@ -82,9 +101,10 @@ CREATE VIEW public.th_embarques
              LEFT JOIN recepciones rec ON rec."empresaId" = p."empresaId" AND rec.id = p."recepcionId"
              LEFT JOIN entidades plt ON plt."empresaId" = rec."empresaId" AND plt.id = rec."plantaId"
              LEFT JOIN entidades prod ON prod."empresaId" = p."empresaId" AND prod.id = p."productorId"
+             LEFT JOIN csg_productor cpr ON cpr."empresaId" = p."empresaId" AND cpr."entidadId" = p."productorId"
           WHERE p."eliminadoEn" IS NULL
           GROUP BY p."empresaId", p."embarqueId", esp.descripcion, var.descripcion, cat.descripcion, cal.descripcion,
-                   pre.id, pre.descripcion, pre."codigoCsg", plt.id, plt."razonSocial", plt.descripcion,
+                   pre.id, pre.descripcion, pre."codigoCsg", cpr.csg, cpr.desc_predio, plt.id, plt."razonSocial", plt.descripcion,
                    pck.id, pck."razonSocial", pck.descripcion,
                    prod.id, prod.codigo, prod.identificador, prod."razonSocial", prod.descripcion,
                    pl."fechaEmbalaje"::date
