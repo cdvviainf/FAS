@@ -255,20 +255,20 @@ export function DespacharTab({ embarque }: { embarque: EmbarqueDetalle }) {
               </Button>
               {/* Formato base para ingresar el Packing List: baja el Excel del
                   template seleccionado para llenarlo y subirlo (2026-10-27).
-                  Desde 2026-11-30 viene PRELLENADO con los pallets reservados
-                  (una fila por línea), como el formato guiado por OC de la
-                  Recepción: el usuario completa guía, emisor, termógrafo y
-                  temperatura. */}
+                  Desde 2026-12-03 viene GUIADO por los pallets reservados: sin
+                  N° de pallet, cajas ni fecha; especie, variedad, categoría,
+                  calibre, artículo, productor y etiqueta precargados si hay un
+                  solo valor, o con lista desplegable si hay varios. */}
               <Button
                 type='button'
                 variant='outline'
                 size='sm'
                 disabled={!templateCargaId}
-                title='Descarga el Excel del template con los pallets del embarque ya cargados'
+                title='Descarga el Excel del template: precarga los datos que se repiten en todos los pallets del embarque y limita los demás a los valores posibles'
                 onClick={() => {
                   const t = templates.find((x) => x.id === Number(templateCargaId))
                   if (!t) { toast.error('Selecciona un Template de Carga'); return }
-                  // Formato específico del embarque: prellenado con los pallets
+                  // Formato específico del embarque: guiado por los pallets
                   // reservados; la columna Emisor trae el dropdown de
                   // productores/plantas del embarque + la empresa.
                   embarquesService

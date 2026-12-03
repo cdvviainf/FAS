@@ -1,11 +1,11 @@
-// Formato base del Packing List prellenado (2026-11-30): el Excel generado con
-// los pallets del Embarque debe volver a leerse con el mismo lector del
-// cargador (round-trip) y traer los textos que el motor resuelve.
+// Formato base del Packing List guiado (2026-12-03): sin N° de pallet, cajas ni
+// fecha prellenados; los campos con un solo valor entre los pallets del
+// Embarque se precargan y los multivalor quedan con dropdown.
 import { describe, expect, it } from 'vitest'
 import ExcelJS from 'exceljs'
 import { generarFormatoBase } from '../src/modules/config/templates-carga/templates-carga.excel.js'
 import {
-  construirFilasFormatoPackingList,
+  construirGuiaFormatoPackingList,
   type PalletParaFormatoPackingList,
 } from '../src/modules/ventas/embarques/embarques.packing-list-formato.js'
 import {
@@ -73,41 +73,38 @@ const template = {
   campos: CAMPOS_POR_TIPO.PACKING_LIST.map((campo) => ({ campo, columna: `Col ${campo}` })),
 }
 
-describe('construirFilasFormatoPackingList', () => {
-  it('una fila por línea con los textos que resuelve el cargador', () => {
-    const filas = construirFilasFormatoPackingList(pallets, 'Agrosan')
-    expect(filas).toHaveLength(4)
-    expect(filas[0]).toMatchObject({
-      NUMERO_PALLET: 'P-001',
-      ESPECIE: 'Cereza',
-      ARTICULO: 'EMB-5KG',
-      CAJAS: 40,
-      PRODUCTOR: '114802 - Fundo El Roble',
-      ETIQUETA: 'Agrosan',
-      NUMERO_GUIA: null,
-      EMISOR_GUIA: null,
-    })
-    expect(filas[2]).toMatchObject({
-      PRODUCTOR: '9001',
-      ETIQUETA: null,
-      FECHA_EMBALAJE: null,
-      TERMOGRAFO: 'TG-77',
-      TEMPERATURA: -0.5,
-      NUMERO_GUIA: '5531',
-      EMISOR_GUIA: 'PLA/0002 - Planta Sur SpA',
-    })
-    // Sin predios con CSG → código de la Entidad; guía de la empresa → su nombre.
-    expect(filas[3]).toMatchObject({ PRODUCTOR: 'PRO/0003', EMISOR_GUIA: 'Agrosan', NUMERO_GUIA: null })
+describe('construirGuiaFormatoPackingList', () => {
+  it('precarga los campos con un solo valor y deja dropdown en los multivalor', () => {
+    const { lineas, guia } = construirGuiaFormatoPackingList(pallets)
+    expect(lineas).toBe(4)
+    expect(guia.ESPECIE).toEqual({ precarga: 'Cereza' })
+    expect(guia.VARIEDAD).toEqual({ precarga: 'Lapins' })
+    expect(guia.ARTICULO).toEqual({ precarga: 'EMB-5KG' })
+    expect(guia.CALIBRE).toEqual({ opciones: ['JJ', 'JJJ'] })
+    // Productor: CSG de la línea, o el primer predio con CSG, o el código de la Entidad.
+    expect(guia.PRODUCTOR).toEqual({ opciones: ['114802 - Fundo El Roble', '9001', 'PRO/0003'] })
+    // Las líneas sin etiqueta no suman opción.
+    expect(guia.ETIQUETA).toEqual({ precarga: 'Agrosan' })
+    // Nunca se guían N° de pallet, cajas ni fecha.
+    expect(guia).not.toHaveProperty('NUMERO_PALLET')
+    expect(guia).not.toHaveProperty('CAJAS')
+    expect(guia).not.toHaveProperty('FECHA_EMBALAJE')
+  })
+
+  it('especies distintas → sin precarga, solo dropdown', () => {
+    const mixto: PalletParaFormatoPackingList[] = [
+      { ...pallets[0], lineas: [linea(), linea({ especie: { descripcion: 'Uva' } })] },
+    ]
+    expect(construirGuiaFormatoPackingList(mixto).guia.ESPECIE).toEqual({ opciones: ['Cereza', 'Uva'] })
   })
 })
 
-describe('generarFormatoBase prellenado (round-trip con el lector del Packing List)', () => {
-  it('el lector recupera las filas prellenadas y la fecha en formato aceptado', async () => {
-    const valoresPorFila = construirFilasFormatoPackingList(pallets, 'Agrosan')
+describe('generarFormatoBase guiado (Packing List)', () => {
+  it('no prellena pallet/cajas/fecha; precarga únicos y valida multivalor', async () => {
+    const { lineas, guia } = construirGuiaFormatoPackingList(pallets)
     const buffer = await generarFormatoBase(template, {
-      filas: valoresPorFila.length,
-      guia: { EMISOR_GUIA: { opciones: ['PLA/0002 - Planta Sur SpA', 'Agrosan'] }, FECHA_EMBALAJE: { formatoFecha: true } },
-      valoresPorFila,
+      filas: lineas,
+      guia: { ...guia, EMISOR_GUIA: { opciones: ['PLA/0002 - Planta Sur SpA', 'Agrosan'] }, FECHA_EMBALAJE: { formatoFecha: true } },
       hojaInfo: { nombre: 'Embarque', filas: [['N° Instructivo', 'MAR-123']] },
     })
 
@@ -115,35 +112,30 @@ describe('generarFormatoBase prellenado (round-trip con el lector del Packing Li
     expect(hoja.name).toBe('Datos')
     const { indicePorCampo, errores } = resolverMapeoColumnas(hoja, template)
     expect(errores).toEqual([])
-    const filas = leerFilasPackingList(hoja, template, indicePorCampo)
+    // Sin N° de pallet el lector no toma ninguna fila (rechaza el archivo vacío).
+    expect(() => leerFilasPackingList(hoja, template, indicePorCampo)).toThrow(/no tiene filas/)
 
-    expect(filas).toHaveLength(4)
-    expect(filas[0]).toMatchObject({
-      fila: 3,
-      numeroPallet: 'P-001',
-      especie: 'Cereza',
-      variedad: 'Lapins',
-      categoria: 'Extra',
-      calibre: 'JJ',
-      articulo: 'EMB-5KG',
-      cajas: '40',
-      productor: '114802 - Fundo El Roble',
-      etiqueta: 'Agrosan',
-      termografo: '',
-      numeroGuia: '',
-      emisorGuia: '',
-    })
-    // La fecha vuelve como ISO (lo acepta parseFechaEmbalajeTexto).
-    expect(filas[0].fechaEmbalaje).toMatch(/^2026-11-20T00:00:00(\.000)?Z$/)
-    expect(filas[1]).toMatchObject({ calibre: 'JJJ', cajas: '20' })
-    expect(filas[2]).toMatchObject({ temperatura: '-0.5', termografo: 'TG-77', numeroGuia: '5531', fechaEmbalaje: '', etiqueta: '' })
-    expect(filas[3]).toMatchObject({ emisorGuia: 'Agrosan' })
+    const celda = (campo: string, fila = 3) => hoja.getCell(fila, indicePorCampo.get(campo)!)
+    for (const campo of ['NUMERO_PALLET', 'CAJAS', 'FECHA_EMBALAJE', 'TERMOGRAFO', 'NUMERO_GUIA']) {
+      expect(celda(campo).value ?? null).toBeNull()
+    }
+    expect(celda('ESPECIE', 6).value).toBe('Cereza')
+    expect(celda('ESPECIE').dataValidation?.type).toBe('list')
+    expect(celda('CALIBRE').value ?? null).toBeNull()
+    expect(celda('CALIBRE').dataValidation?.type).toBe('list')
+    expect(celda('PRODUCTOR').dataValidation?.type).toBe('list')
+    expect(celda('EMISOR_GUIA').dataValidation?.type).toBe('list')
 
-    // Dropdown del Emisor conservado en las filas prellenadas + hoja informativa.
+    // Completando N° de pallet y cajas, el lector recupera los valores precargados.
     const wb = new ExcelJS.Workbook()
     await wb.xlsx.load(buffer as ArrayBuffer)
-    const colEmisor = indicePorCampo.get('EMISOR_GUIA')!
-    expect(wb.getWorksheet('Datos')!.getCell(3, colEmisor).dataValidation?.type).toBe('list')
+    const ws = wb.getWorksheet('Datos')!
+    ws.getCell(3, indicePorCampo.get('NUMERO_PALLET')!).value = 'P-001'
+    ws.getCell(3, indicePorCampo.get('CAJAS')!).value = 40
+    const releida = await cargarPrimeraHoja(Buffer.from(await wb.xlsx.writeBuffer() as ArrayBuffer))
+    const filas = leerFilasPackingList(releida, template, indicePorCampo)
+    expect(filas).toHaveLength(1)
+    expect(filas[0]).toMatchObject({ numeroPallet: 'P-001', especie: 'Cereza', variedad: 'Lapins', cajas: '40', calibre: '', etiqueta: 'Agrosan' })
     expect(wb.getWorksheet('Embarque')!.getCell(1, 2).value).toBe('MAR-123')
   })
 })

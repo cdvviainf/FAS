@@ -86,9 +86,11 @@ export async function generarPackingListExcel(
     const comunaPredio = comunasPredio.size === 1 ? predios[0]?.comuna ?? null : null
     const csgProductor = distintos(predios.map((pr) => pr.codigoCsg))
     const ggnProductor = distintos(predios.map((pr) => pr.codigoGgn))
-    const comunaPack = p.recepcion.planta.direcciones[0]?.comuna ?? null
 
     for (const l of p.lineas) {
+      // CSP/Packing/comuna del PACKING de la línea (2026-12-03), nunca de la
+      // planta de la Recepción. Línea sin packing → columnas vacías.
+      const comunaPack = l.packing?.direcciones[0]?.comuna ?? null
       const kgEnv = l.articulo.kgNetoEnvase ? new Prisma.Decimal(l.articulo.kgNetoEnvase) : new Prisma.Decimal(0)
       const netKg = kgEnv.mul(l.cajas)
       totalCajas += l.cajas
@@ -103,8 +105,8 @@ export async function generarPackingListExcel(
         p.productor.razonSocial,
         (l.predio ? l.predio.comuna : comunaPredio)?.descripcion ?? '',
         (l.predio ? l.predio.comuna : comunaPredio)?.provincia?.descripcion ?? '',
-        p.recepcion.planta.csp ?? '',
-        p.recepcion.planta.razonSocial,
+        l.packing?.csp ?? '',
+        l.packing?.razonSocial ?? '',
         comunaPack?.descripcion ?? '',
         comunaPack?.provincia?.descripcion ?? '',
         l.especie.descripcion,

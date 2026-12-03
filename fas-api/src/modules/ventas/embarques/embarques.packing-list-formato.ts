@@ -1,9 +1,7 @@
 // Prellenado del formato base del Packing List (2026-11-30) — análogo al
 // formato guiado por OC de la Recepción (recepciones.service.ts
-// construirGuiaOc): el Excel que se descarga desde el Embarque trae una fila
-// por línea de pallet reservado con lo que el sistema ya conoce, y deja vacío
-// lo que debe completar el usuario (N° de guía, emisor, termógrafo,
-// temperatura… salvo que el pallet ya los tenga de una carga anterior).
+// construirGuiaOc). Desde 2026-12-03 no se prellenan filas por pallet: ver
+// construirGuiaFormatoPackingList.
 //
 // Puro (sin BD) a propósito: se testea solo. Los textos son los que el
 // cargador (embarques.packing-list.motor.ts) vuelve a resolver contra los
@@ -11,8 +9,6 @@
 // especie/variedad/categoría/calibre/etiqueta, CÓDIGO para el artículo y
 // "código CSG - Nombre CSG" para el productor (findProductorYPredioByTexto
 // matchea por el CSG, desempatando por el productor del pallet).
-import type { ValorCeldaFormato } from '../../config/templates-carga/templates-carga.excel.js'
-
 export interface PalletParaFormatoPackingList {
   numeroPallet: string
   numeroGuiaDespacho: string | null
@@ -61,50 +57,56 @@ function textoProductor(
   return productor.codigo
 }
 
-// Emisor de la Guía ya registrado en el pallet (de una carga anterior), con el
-// mismo texto que ofrece el dropdown: "código - razón social" o el nombre de la
-// empresa cuando la guía la emite la empresa.
-function textoEmisor(p: PalletParaFormatoPackingList, etiquetaEmpresa: string): string | null {
-  if (p.guiaEmitidaPorAgrosan) return etiquetaEmpresa
-  if (p.emisorGuia) return `${p.emisorGuia.codigo} - ${p.emisorGuia.razonSocial}`
-  return null
+// Guía del formato base (2026-12-03): YA NO se prellena una fila por línea de
+// pallet. N° de pallet, cajas y fecha de embalaje quedan en blanco (los
+// completa el usuario con lo que realmente se despacha). Para especie,
+// variedad, categoría, calibre, artículo, productor y etiqueta se toman los
+// valores distintos de los pallets reservados: si hay uno solo se precarga en
+// todas las filas; si hay varios, la celda queda vacía con un dropdown que solo
+// permite esos valores. Termógrafo, temperatura y N° de guía quedan vacíos.
+export const CAMPOS_GUIA_PACKING_LIST = [
+  'ESPECIE', 'VARIEDAD', 'CATEGORIA', 'CALIBRE', 'ARTICULO', 'PRODUCTOR', 'ETIQUETA',
+] as const
+
+export interface GuiaCampoPackingList {
+  precarga?: string
+  opciones?: string[]
 }
 
-function numeroTemperatura(t: PalletParaFormatoPackingList['temperatura']): number | null {
-  if (t == null) return null
-  const n = Number(t.toString())
-  return Number.isFinite(n) ? n : null
+function valoresLinea(
+  l: PalletParaFormatoPackingList['lineas'][number],
+  productor: PalletParaFormatoPackingList['productor'],
+): Record<(typeof CAMPOS_GUIA_PACKING_LIST)[number], string | null> {
+  return {
+    ESPECIE: l.especie.descripcion,
+    VARIEDAD: l.variedad.descripcion,
+    CATEGORIA: l.categoria.descripcion,
+    CALIBRE: l.calibre.descripcion,
+    ARTICULO: l.articulo.codigo,
+    PRODUCTOR: textoProductor(l, productor),
+    ETIQUETA: l.etiqueta?.descripcion ?? null,
+  }
 }
 
-// Una fila por línea de pallet, por `campo` del Template PACKING_LIST.
-export function construirFilasFormatoPackingList(
+export function construirGuiaFormatoPackingList(
   pallets: PalletParaFormatoPackingList[],
-  etiquetaEmpresa: string,
-): Array<Record<string, ValorCeldaFormato>> {
-  const filas: Array<Record<string, ValorCeldaFormato>> = []
+): { lineas: number; guia: Record<string, GuiaCampoPackingList> } {
+  const distintos = new Map<string, Set<string>>(CAMPOS_GUIA_PACKING_LIST.map((c) => [c, new Set<string>()]))
+  let lineas = 0
   for (const p of pallets) {
-    const emisor = textoEmisor(p, etiquetaEmpresa)
-    const temperatura = numeroTemperatura(p.temperatura)
     for (const l of p.lineas) {
-      filas.push({
-        NUMERO_PALLET: p.numeroPallet,
-        ESPECIE: l.especie.descripcion,
-        VARIEDAD: l.variedad.descripcion,
-        CATEGORIA: l.categoria.descripcion,
-        CALIBRE: l.calibre.descripcion,
-        ARTICULO: l.articulo.codigo,
-        CAJAS: l.cajas,
-        PRODUCTOR: textoProductor(l, p.productor),
-        ETIQUETA: l.etiqueta?.descripcion ?? null,
-        FECHA_EMBALAJE: l.fechaEmbalaje,
-        // Datos por pallet: solo si ya existen (carga anterior); si no, quedan
-        // vacíos para que el usuario los complete.
-        TERMOGRAFO: p.termografo?.trim() || null,
-        TEMPERATURA: temperatura,
-        NUMERO_GUIA: p.guiaEmitidaPorAgrosan ? null : p.numeroGuiaDespacho?.trim() || null,
-        EMISOR_GUIA: emisor,
-      })
+      lineas += 1
+      for (const [campo, valor] of Object.entries(valoresLinea(l, p.productor))) {
+        const v = valor?.trim()
+        if (v) distintos.get(campo)!.add(v)
+      }
     }
   }
-  return filas
+  const guia: Record<string, GuiaCampoPackingList> = {}
+  for (const [campo, set] of distintos) {
+    const valores = [...set].sort((a, b) => a.localeCompare(b, 'es'))
+    if (valores.length === 1) guia[campo] = { precarga: valores[0] }
+    else if (valores.length > 1) guia[campo] = { opciones: valores }
+  }
+  return { lineas, guia }
 }

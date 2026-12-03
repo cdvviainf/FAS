@@ -908,24 +908,6 @@ export async function getDatosEmisionPackingList(embarqueId: number) {
               predios: { where: { eliminadoEn: null }, select: { codigoCsg: true, codigoGgn: true, comuna: comunaSel } },
             },
           },
-          recepcion: {
-            select: {
-              planta: {
-                select: {
-                  razonSocial: true,
-                  csp: true,
-                  // Dirección VIGENTE, determinista (FAS-PLE-R1-002): la marcada
-                  // por defecto y, a igualdad, por código.
-                  direcciones: {
-                    where: { eliminadoEn: null },
-                    orderBy: [{ esPorDefecto: 'desc' }, { codigo: 'asc' }],
-                    take: 1,
-                    select: { comuna: comunaSel },
-                  },
-                },
-              },
-            },
-          },
           lineas: {
             select: {
               cajas: true,
@@ -938,6 +920,22 @@ export async function getDatosEmisionPackingList(embarqueId: number) {
               etiqueta: { select: { descripcion: true } },
               // Predio de origen de la línea (CSG del Excel de Recepción, 2026-11-13).
               predio: { select: { codigoCsg: true, codigoGgn: true, comuna: comunaSel } },
+              // Packing de la línea (2026-12-03): CSP, nombre y comuna/provincia
+              // del Packing List salen SIEMPRE de aquí, no de la planta de la
+              // Recepción. Dirección VIGENTE, determinista (FAS-PLE-R1-002): la
+              // marcada por defecto y, a igualdad, por código.
+              packing: {
+                select: {
+                  razonSocial: true,
+                  csp: true,
+                  direcciones: {
+                    where: { eliminadoEn: null },
+                    orderBy: [{ esPorDefecto: 'desc' }, { codigo: 'asc' }],
+                    take: 1,
+                    select: { comuna: comunaSel },
+                  },
+                },
+              },
             },
           },
         },

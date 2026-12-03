@@ -7,7 +7,7 @@ import * as aglAdapter from './agl360.adapter.js'
 import * as integracionesRepo from '../../config/integraciones/integraciones.repository.js'
 import * as templatesCargaRepo from '../../config/templates-carga/templates-carga.repository.js'
 import { generarFormatoBase } from '../../config/templates-carga/templates-carga.excel.js'
-import { construirFilasFormatoPackingList } from './embarques.packing-list-formato.js'
+import { construirGuiaFormatoPackingList } from './embarques.packing-list-formato.js'
 import {
   reconciliarPackingList,
   type EsAgrosanEmisor,
@@ -691,13 +691,13 @@ export async function subirPackingList(
   })
 }
 
-// Descarga el formato base del Packing List ESPECÍFICO del embarque, PRELLENADO
-// (2026-11-30, mismo patrón que el formato guiado por OC de la Recepción): una
-// fila por línea de pallet reservado con N° Pallet, especie, variedad,
-// categoría, calibre, artículo, cajas, productor (CSG), etiqueta y fecha de
-// embalaje — lo que el sistema ya conoce y el cargador vuelve a validar. Quedan
-// vacíos (salvo que el pallet ya los tenga) N° de guía, emisor, termógrafo y
-// temperatura. La columna Emisor de la Guía lleva dropdown de los productores/
+// Descarga el formato base del Packing List ESPECÍFICO del embarque, GUIADO por
+// los pallets reservados (2026-12-03, mismo patrón que el formato guiado por OC
+// de la Recepción): N° Pallet, cajas y fecha de embalaje quedan en blanco;
+// especie, variedad, categoría, calibre, artículo, productor (CSG) y etiqueta se
+// precargan si hay un solo valor entre los pallets, o llevan dropdown con los
+// valores posibles si hay varios. N° de guía, emisor, termógrafo y temperatura
+// quedan vacíos. La columna Emisor de la Guía lleva dropdown de los productores/
 // plantas del embarque + la empresa activa. Hoja "Embarque" informativa con la
 // cabecera (el cargador solo lee la primera hoja).
 export async function descargarFormatoPackingList(embarqueId: number, templateCargaId: number) {
@@ -713,10 +713,11 @@ export async function descargarFormatoPackingList(embarqueId: number, templateCa
   // social" (lo que reconoce matchEmisor) + el nombre de la empresa activa. Si la
   // empresa es tercero, ese nombre resuelve a su Entidad por alias en la carga.
   const opciones = [...entidadesEmbarque.map((e) => `${e.codigo} - ${e.razonSocial}`), etiquetaEmpresa]
-  const valoresPorFila = construirFilasFormatoPackingList(datos.pallets, etiquetaEmpresa)
-  // Sin pallets reservados se mantiene el formato en blanco con 50 filas de
-  // dropdown (nunca baja "pelado"); con pallets, exactamente sus líneas.
-  const filas = valoresPorFila.length > 0 ? valoresPorFila.length : 50
+  const { lineas, guia } = construirGuiaFormatoPackingList(datos.pallets)
+  // Tantas filas guiadas como líneas de pallet reservadas; sin pallets, 50
+  // filas en blanco. El cargador se detiene en la primera fila sin N° de
+  // pallet, así que las filas sobrantes con la precarga no se leen.
+  const filas = lineas > 0 ? lineas : 50
 
   const sr = datos.solicitudReserva
   const booking = datos.reservaManual ? datos.numeroBookingManual : sr?.numeroBooking ?? null
@@ -741,8 +742,7 @@ export async function descargarFormatoPackingList(embarqueId: number, templateCa
 
   const buffer = await generarFormatoBase(template as Parameters<typeof generarFormatoBase>[0], {
     filas,
-    guia: { EMISOR_GUIA: { opciones }, FECHA_EMBALAJE: { formatoFecha: true } },
-    valoresPorFila,
+    guia: { ...guia, EMISOR_GUIA: { opciones }, FECHA_EMBALAJE: { formatoFecha: true } },
     hojaInfo,
   })
   const sufijo = (datos.numeroInstructivo || String(embarqueId)).replace(/[^\w.-]+/g, '_')
