@@ -1688,6 +1688,10 @@ enum TipoBodega {
   MATERIALES
   EMBARQUE
   DESPACHO
+  // Bodega de materiales en poder de terceros (productores, plantas) — 2026-12-01,
+  // materiales.md R27. Todo movimiento que la toca exige entidad; el saldo por
+  // entidad se deriva de los movimientos confirmados.
+  TERCEROS
 }
 
 model Temporada {

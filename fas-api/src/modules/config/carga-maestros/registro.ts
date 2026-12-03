@@ -32,7 +32,7 @@ export const ENUM_TIPO_ENTIDAD = [
   'GESTOR_LOGISTICO',
   'PACKING',
 ]
-export const ENUM_TIPO_BODEGA = ['MATERIALES', 'EMBARQUE', 'DESPACHO']
+export const ENUM_TIPO_BODEGA = ['MATERIALES', 'EMBARQUE', 'DESPACHO', 'TERCEROS']
 export const ENUM_MODELO_PREFIJO = [
   'pais', 'zona', 'grupoMercado', 'tipoEmbarque', 'tipoContenedor', 'formaPago', 'unidadMedida',
   'tipoPallet', 'etiqueta', 'altura', 'tipoProduccion',

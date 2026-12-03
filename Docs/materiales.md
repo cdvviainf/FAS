@@ -612,6 +612,24 @@ Reemplaza la nota de D8/"NO construye" original ("emisión real fuera de alcance
 
 **Fuera de esta fase:** folio, XML, PDF timbrado (`getPdfEmitido` en el adapter), estado ante el SII, ruta `.pdf`, badge de estado persistente en el frontend (hoy el resultado se muestra por `toast`, sin descarga). El PDF interno vía Motor de Documentos (`movimiento-guia-despacho`, Etapa 4) sigue existiendo en el backend (`POST /api/documentos/movimiento-guia-despacho/:id/emitir`) pero el botón del listado ya no lo usa.
 
+### R27 — Material en poder de terceros: bodega TERCEROS (decisión de negocio, 2026-12-01)
+
+**Problema.** Los envases y materiales que se envían a productores (o plantas) salían de la bodega propia y no quedaban registrados en ninguna parte: no se podía saber cuánto material tenía cada productor.
+
+**Decisión.** Se agrega el tipo de bodega `TERCEROS` (`TipoBodega`). Una bodega con ese tipo representa el material **fuera de la empresa**; su `SaldoArticulo` da el total en poder de terceros. Los envíos se registran como `TRASLADO` bodega propia → bodega TERCEROS y las devoluciones como `TRASLADO` inverso; el PMP viaja con la cantidad (R6), por lo que el saldo queda valorizado. No se crea una bodega por productor.
+
+**Reglas (validadas al confirmar, dentro de la transacción — `validarBodegaTerceros`):**
+- Todo Movimiento cuya bodega de origen o destino (según su clase) sea TERCEROS **exige `entidadId`** (entidad activa, cualquier tipo), aunque el `TipoMovimiento` no tenga `entidadRelacionada`. Si además la tiene, R12 sigue aplicando.
+- No se admite `TRASLADO` TERCEROS → TERCEROS (devolver primero a una bodega propia).
+- Un Movimiento vinculado a una OC de Materiales (R22) no puede usar una bodega TERCEROS.
+- **Saldo por entidad no negativo:** si el Movimiento SALE de una bodega TERCEROS, por artículo, lo que la entidad tiene en esa bodega debe cubrir lo pedido → 422 con el detalle. Se serializa con `pg_advisory_xact_lock(LOCK_NAMESPACE_SALDO_TERCERO_ENTIDAD, entidadId)`. El saldo total de la bodega lo sigue validando R2.
+
+**Saldo por entidad (derivado, sin tabla nueva).** Por bodega TERCEROS × entidad × artículo, sobre Movimientos `CONFIRMADO` no eliminados y artículos con `controlaStock` (R8): *enviado* = cantidades de ENTRADA/TRASLADO con destino en la bodega; *devuelto* = cantidades de SALIDA/TRASLADO con origen en ella; *saldo* = enviado − devuelto; *valor* = saldo × PMP del `SaldoArticulo` de la bodega. Los movimientos anteriores a esta regla sin entidad se agrupan como "Sin entidad asignada" para que la suma cuadre con el saldo de la bodega.
+
+**Consulta de stock por receta (R15):** las bodegas TERCEROS no cuentan como stock disponible.
+
+**Contrato API:** `GET /saldos-terceros?entidadId=` (ítem `REPORTES_STOCK_MATERIALES`, `LECTURA`). **Frontend:** Reportes → Stock de Materiales, pestaña "En poder de terceros"; en el Movimiento, el campo Entidad aparece y es obligatorio cuando una bodega elegida es TERCEROS.
+
 ---
 
 ## 6. Contratos API (Fastify, prefijo `/api/materiales`)
@@ -698,6 +716,7 @@ Cargador dedicado para poblar recetas desde un Excel de **una sola hoja** `Recet
 | Método | Ruta | Notas |
 |---|---|---|
 | GET | `/saldos` | filtros `bodegaId?`, `tipo?`, `bajoCritico?` (Bodegas se listan en `/api/config/bodegas`) |
+| GET | `/saldos-terceros` | R27: saldo por bodega TERCEROS × entidad × artículo (enviado, devuelto, saldo, valor PMP); filtro `entidadId?`. `REPORTES_STOCK_MATERIALES` `LECTURA` |
 | POST | `/consulta-stock-receta` | body: `{ embalajes:[{articuloId, cantidad}], bodegaIds:[] }` → componentes con stock por bodega y `estado`/`motivos` (R15) |
 
 ---
@@ -789,6 +808,10 @@ UI con shadcn/ui. Los campos condicionales (valor estándar, bloque DTE) se mues
 - **CA32 (R24-doble-anulación):** Sobre el mismo Movimiento del CA31, se intenta `POST /movimientos/:id/anular-recepcion` una segunda vez → 422 ("ya fue anulado").
 - **CA33 (R24-sin-saldo):** El material recibido se consumió después (ej. usado en una Receta) dejando saldo insuficiente; se intenta anular la recepción → 422 (`StockInsuficienteError`), no se crea el reverso, la OC permanece `RECEPCIONADA`.
 
+- **CA34 (R27-saldo):** Bodega propia con 1.000; traslado de 300 a la bodega TERCEROS con Productor A, 200 con Productor B, devolución de 120 de A → `GET /saldos-terceros`: A enviado 300 / devuelto 120 / saldo 180; B saldo 200; la suma (380) es igual al saldo de la bodega TERCEROS.
+- **CA35 (R27-entidad):** Traslado hacia una bodega TERCEROS sin entidad → 422 al confirmar.
+- **CA36 (R27-saldo-entidad):** A tiene 50 y B 500 en la bodega TERCEROS; devolver 60 a nombre de A → 422 aunque la bodega tenga 550.
+- **CA37 (R27-terceros-terceros):** Traslado entre dos bodegas TERCEROS → 422.
 ---
 
 ## 9. Plan de implementación (orden para Claude Code)

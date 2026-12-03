@@ -314,7 +314,7 @@ export const temporadaUpdateSchema = z.object({
 
 // ─── Bodega ──────────────────────────────────────────────────────────────────
 
-const tipoBodegaEnum = z.enum(['MATERIALES', 'EMBARQUE', 'DESPACHO'])
+const tipoBodegaEnum = z.enum(['MATERIALES', 'EMBARQUE', 'DESPACHO', 'TERCEROS'])
 
 export const bodegaContactoSchema = z.object({
   id: z.number().int().positive().optional(),

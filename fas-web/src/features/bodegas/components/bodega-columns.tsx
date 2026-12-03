@@ -8,6 +8,7 @@ const TIPO_LABELS: Record<string, string> = {
   MATERIALES: 'Materiales',
   EMBARQUE: 'Embarque',
   DESPACHO: 'Despacho',
+  TERCEROS: 'Terceros',
 }
 
 interface BodegaItem extends MantenedorSimple {

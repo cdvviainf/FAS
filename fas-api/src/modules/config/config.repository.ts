@@ -666,7 +666,7 @@ export async function updateBodegaConContactos(
       data: {
         ...scalarData,
         ...(comunaId !== undefined ? { comunaId } : {}),
-        ...(tipos !== undefined ? { tipos: tipos as ('MATERIALES' | 'EMBARQUE' | 'DESPACHO')[] } : {}),
+        ...(tipos !== undefined ? { tipos: tipos as ('MATERIALES' | 'EMBARQUE' | 'DESPACHO' | 'TERCEROS')[] } : {}),
         actualizadoPor: userId,
       },
     })

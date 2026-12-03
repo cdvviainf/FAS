@@ -157,11 +157,27 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
     if (opciones.length === 1) setTipoMovimientoId(opciones[0].id)
   }, [ordenCompraMaterialIdParam, tipoMovimientoId, tiposMovimiento])
 
+  const { data: bodegas } = useQuery({
+    queryKey: ['bodegas-options-movimiento'],
+    queryFn: () => bodegasService.list({ soloActivos: true, limit: 500 }),
+    staleTime: 60_000,
+  })
+  // R27 (2026-12-01): si el movimiento toca una bodega TERCEROS (material en
+  // poder de productores/plantas), la entidad es obligatoria aunque el tipo de
+  // movimiento no la exija — de ella se deriva el saldo por tercero.
+  const esBodegaTerceros = (id: number | null) =>
+    id != null && !!(bodegas?.data ?? []).find((b) => b.id === id && (b as { tipos?: string[] }).tipos?.includes('TERCEROS'))
+  const claseMov = tipoMovimiento?.clase
+  const tocaBodegaTerceros =
+    ((claseMov === 'SALIDA' || claseMov === 'TRASLADO') && esBodegaTerceros(fields.bodegaOrigenId)) ||
+    ((claseMov === 'ENTRADA' || claseMov === 'TRASLADO') && esBodegaTerceros(fields.bodegaDestinoId))
+  const muestraEntidad = !!tipoMovimiento?.entidadRelacionada || tocaBodegaTerceros
+
   const { data: entidades } = useQuery({
     queryKey: ['entidades-options-movimiento'],
     queryFn: () => entidadesService.list({ limit: 500 }),
     staleTime: 60_000,
-    enabled: !!tipoMovimiento?.entidadRelacionada,
+    enabled: muestraEntidad,
   })
   const entidadesFiltradas = (entidades?.data ?? []).filter(
     (e) => !tipoMovimiento?.entidadRelacionada || e.tipos.includes(tipoMovimiento.entidadRelacionada),
@@ -189,12 +205,6 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
     if (vinculada && !lista.some((o) => o.id === vinculada.id)) lista.unshift({ id: vinculada.id, label: vinculada.numero })
     return lista
   })()
-
-  const { data: bodegas } = useQuery({
-    queryKey: ['bodegas-options-movimiento'],
-    queryFn: () => bodegasService.list({ soloActivos: true, limit: 500 }),
-    staleTime: 60_000,
-  })
 
   const { data: articulos } = useQuery({
     queryKey: ['articulos-options-movimiento'],
@@ -574,9 +584,12 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
                 </p>
               </div>
             )}
-            {tipoMovimiento?.entidadRelacionada && (
+            {muestraEntidad && (
               <div className='space-y-1.5'>
-                <Label>Entidad ({tipoMovimiento.entidadRelacionada}) <span className='text-destructive'>*</span></Label>
+                <Label>
+                  {tipoMovimiento?.entidadRelacionada ? `Entidad (${tipoMovimiento.entidadRelacionada})` : 'Entidad (productor, planta…)'}{' '}
+                  <span className='text-destructive'>*</span>
+                </Label>
                 <Select value={fields.entidadId ? String(fields.entidadId) : ''} onValueChange={(v) => setFields((f) => ({ ...f, entidadId: parseInt(v) }))}>
                   <SelectTrigger><SelectValue placeholder='Seleccionar entidad...' /></SelectTrigger>
                   <SelectContent>
@@ -585,6 +598,11 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
                     ))}
                   </SelectContent>
                 </Select>
+                {tocaBodegaTerceros && (
+                  <p className='text-muted-foreground text-xs'>
+                    La bodega es de terceros: el material queda (o sale) a nombre de esta entidad.
+                  </p>
+                )}
               </div>
             )}
 

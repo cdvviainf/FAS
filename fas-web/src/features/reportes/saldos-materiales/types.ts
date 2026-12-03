@@ -20,3 +20,25 @@ export interface SaldoMaterialRow {
   }
   bodega: { id: number; codigo: string; descripcion: string }
 }
+
+// Una fila = bodega TERCEROS × entidad × artículo (materiales.md R27).
+// entidad null = movimientos anteriores a R27 que no indicaron entidad.
+export interface SaldoTerceroRow {
+  bodegaId: number
+  entidadId: number | null
+  articuloId: number
+  enviado: number
+  devuelto: number
+  saldo: number
+  costoPromedio: number | null
+  valor: number | null
+  bodega: { id: number; codigo: string; descripcion: string }
+  entidad: { id: number; codigo: string; descripcion: string; identificador: string | null } | null
+  articulo: {
+    id: number
+    codigo: string
+    descripcion: string
+    tipo: TipoArticulo
+    unidad: { id: number; codigo: string; descripcion: string }
+  }
+}

@@ -181,3 +181,10 @@ export const LOCK_NAMESPACE_SOLICITUD_PAGO_PRODUCTOR = 490261
 // activa. Las tres operaciones toman este lock por instructivoId (en orden
 // ascendente) y revalidan bajo lock. Clave: instructivoId.
 export const LOCK_NAMESPACE_INSTRUCTIVO_EMBALAJE_VINCULO = 490262
+
+// Saldo de materiales en poder de un tercero (2026-12-01, materiales.md R27):
+// la confirmación de un Movimiento que SALE de una bodega TERCEROS valida que
+// la entidad tenga saldo suficiente (derivado de movimientos confirmados).
+// Dos confirmaciones concurrentes para la misma entidad se serializan acá para
+// que no pasen ambas el chequeo. Clave: entidadId.
+export const LOCK_NAMESPACE_SALDO_TERCERO_ENTIDAD = 490263

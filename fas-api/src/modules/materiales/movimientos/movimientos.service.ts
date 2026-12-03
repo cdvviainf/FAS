@@ -466,6 +466,17 @@ export async function listarSaldos(filters: { bodegaId?: number; tipo?: string; 
   }))
 }
 
+// R27 (2026-12-01): materiales en poder de terceros por entidad. Mismo
+// criterio de Decimal → number que listarSaldos (reporte de solo lectura).
+export async function listarSaldosTerceros(filters: { entidadId?: number }) {
+  const filas = await repo.listSaldosTerceros(filters)
+  return filas.map((f) => {
+    const saldo = f.enviado - f.devuelto
+    const costoPromedio = f.costoPromedio != null ? Number(f.costoPromedio) : null
+    return { ...f, saldo, costoPromedio, valor: costoPromedio != null ? saldo * costoPromedio : null }
+  })
+}
+
 // ─── R15: consulta de stock por receta ──────────────────────────────────────
 
 interface EmbalajeCantidad {

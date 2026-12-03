@@ -39,6 +39,8 @@ const TIPOS_BODEGA = [
   { value: 'MATERIALES', label: 'Materiales' },
   { value: 'EMBARQUE', label: 'Embarque' },
   { value: 'DESPACHO', label: 'Despacho' },
+  // Material en poder de terceros (productores, plantas) — materiales.md R27.
+  { value: 'TERCEROS', label: 'Terceros (productores, plantas)' },
 ] as const
 
 const contactoSchema = z.object({

@@ -32,5 +32,7 @@ export async function movimientosRoutes(app: FastifyInstance) {
   app.get('/movimientos/:id/guia-despacho', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.getGuiaDespacho)
 
   app.get('/saldos', { preHandler: [requireAuth, requireLevel(ITEM_REPORTE, 'LECTURA')] }, ctrl.listSaldos)
+  // Materiales en poder de terceros por entidad (2026-12-01, R27) — mismo permiso del reporte.
+  app.get('/saldos-terceros', { preHandler: [requireAuth, requireLevel(ITEM_REPORTE, 'LECTURA')] }, ctrl.listSaldosTerceros)
   app.post('/consulta-stock-receta', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.consultaStockReceta)
 }

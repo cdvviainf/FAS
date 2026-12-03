@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client'
 import type { PrismaClient } from '@prisma/client'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import { ValidationError } from '../../../shared/errors.js'
-import { LOCK_NAMESPACE_MOVIMIENTO_PROCESO, LOCK_NAMESPACE_ORDEN_COMPRA_MATERIAL_PROCESO } from '../../../shared/advisory-locks.js'
+import { LOCK_NAMESPACE_MOVIMIENTO_PROCESO, LOCK_NAMESPACE_ORDEN_COMPRA_MATERIAL_PROCESO, LOCK_NAMESPACE_SALDO_TERCERO_ENTIDAD } from '../../../shared/advisory-locks.js'
 import * as ocRepo from '../ordenes-compra/ordenes-compra.repository.js'
 import type { MovimientoCreateInput, MovimientoDetalleInput, MovimientoListFilters, MovimientoUpdateInput } from './movimientos.types.js'
 
@@ -384,6 +384,168 @@ async function validarParaConfirmar(tx: Tx, movimiento: {
   return new Map(articulos.map((a) => [a.id, { controlaStock: a.controlaStock }]))
 }
 
+// ─── R27: materiales en poder de terceros (2026-12-01) ──────────────────────
+//
+// Una bodega con tipo TERCEROS representa el material que está fuera de la
+// empresa (productores, plantas). Su SaldoArticulo da el total; el saldo por
+// entidad se deriva de los Movimientos CONFIRMADOS que la tocan, agrupados por
+// Movimiento.entidadId: + lo que entra (ENTRADA/TRASLADO con destino en ella),
+// − lo que sale (SALIDA/TRASLADO con origen en ella).
+
+type DetalleTercero = {
+  articuloId: number
+  cantidad: Prisma.Decimal
+  movimiento: { entidadId: number | null; bodegaOrigenId: number | null; bodegaDestinoId: number | null; tipoMovimiento: { clase: string } }
+}
+
+/** Signo del efecto de una línea sobre la bodega de terceros `bodegaId` (+1 entra, −1 sale, 0 no la toca). */
+function signoEnBodega(d: DetalleTercero, bodegaId: number): number {
+  const clase = d.movimiento.tipoMovimiento.clase
+  if ((clase === 'ENTRADA' || clase === 'TRASLADO') && d.movimiento.bodegaDestinoId === bodegaId) return 1
+  if ((clase === 'SALIDA' || clase === 'TRASLADO') && d.movimiento.bodegaOrigenId === bodegaId) return -1
+  return 0
+}
+
+async function detallesConfirmadosEnBodegas(
+  db: Tx | typeof prisma,
+  bodegaIds: number[],
+  filtros: { entidadId?: number | null; articuloIds?: number[] } = {},
+): Promise<DetalleTercero[]> {
+  if (bodegaIds.length === 0) return []
+  return db.movimientoDetalle.findMany({
+    where: {
+      ...(filtros.articuloIds ? { articuloId: { in: filtros.articuloIds } } : {}),
+      // R8: solo los artículos con control de stock mueven saldo.
+      articulo: { controlaStock: true },
+      movimiento: {
+        estado: 'CONFIRMADO',
+        eliminadoEn: null,
+        ...(filtros.entidadId !== undefined ? { entidadId: filtros.entidadId } : {}),
+        OR: [{ bodegaOrigenId: { in: bodegaIds } }, { bodegaDestinoId: { in: bodegaIds } }],
+      },
+    },
+    select: {
+      articuloId: true,
+      cantidad: true,
+      movimiento: { select: { entidadId: true, bodegaOrigenId: true, bodegaDestinoId: true, tipoMovimiento: { select: { clase: true } } } },
+    },
+  })
+}
+
+/**
+ * R27 — se ejecuta DENTRO de la transacción de confirmar, después de
+ * validarParaConfirmar. Si el movimiento toca una bodega TERCEROS:
+ *  - exige entidad (cualquier tipo, activa);
+ *  - no admite TERCEROS → TERCEROS ni OC de Materiales;
+ *  - si SALE de la bodega TERCEROS, toma el lock por entidad y valida que la
+ *    entidad tenga saldo suficiente por artículo (el saldo total de la bodega
+ *    lo valida después el motor, R2).
+ */
+async function validarBodegaTerceros(
+  tx: Tx,
+  movimiento: {
+    bodegaOrigenId: number | null
+    bodegaDestinoId: number | null
+    entidadId: number | null
+    ordenCompraMaterialId: number | null
+    detalle: { articuloId: number; cantidad: Prisma.Decimal }[]
+  },
+  clase: string,
+  articulosPorId: Map<number, { controlaStock: boolean }>,
+): Promise<void> {
+  const origenId = clase === 'SALIDA' || clase === 'TRASLADO' ? movimiento.bodegaOrigenId : null
+  const destinoId = clase === 'ENTRADA' || clase === 'TRASLADO' ? movimiento.bodegaDestinoId : null
+  const ids = [origenId, destinoId].filter((x): x is number => x != null)
+  if (ids.length === 0) return
+  const bodegas = await tx.bodega.findMany({ where: { id: { in: ids } }, select: { id: true, descripcion: true, tipos: true } })
+  const esTercero = (id: number | null) => id != null && !!bodegas.find((b) => b.id === id)?.tipos.includes('TERCEROS')
+  const origenTercero = esTercero(origenId)
+  const destinoTercero = esTercero(destinoId)
+  if (!origenTercero && !destinoTercero) return
+
+  if (origenTercero && destinoTercero) {
+    throw new ValidationError('No se puede trasladar entre dos bodegas de terceros: devuelve primero a una bodega propia (R27)')
+  }
+  if (movimiento.ordenCompraMaterialId != null) {
+    throw new ValidationError('Una recepción de Orden de Compra no puede usar una bodega de terceros (R27)')
+  }
+  if (!movimiento.entidadId) {
+    throw new ValidationError('Los movimientos de una bodega de terceros exigen indicar la entidad (productor, planta, etc.) (R27)')
+  }
+  const entidad = await tx.entidad.findFirst({ where: { id: movimiento.entidadId, eliminadoEn: null, activo: true }, select: { id: true, descripcion: true } })
+  if (!entidad) throw new ValidationError('La entidad seleccionada no existe o está inactiva (R27)')
+
+  if (!origenTercero) return
+
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_SALDO_TERCERO_ENTIDAD}::int, ${entidad.id}::int)`
+
+  const pedido = new Map<number, number>()
+  for (const linea of movimiento.detalle) {
+    if (!articulosPorId.get(linea.articuloId)?.controlaStock) continue
+    pedido.set(linea.articuloId, (pedido.get(linea.articuloId) ?? 0) + Number(linea.cantidad))
+  }
+  if (pedido.size === 0) return
+
+  const detalles = await detallesConfirmadosEnBodegas(tx, [origenId!], { entidadId: entidad.id, articuloIds: [...pedido.keys()] })
+  const saldo = new Map<number, number>()
+  for (const d of detalles) saldo.set(d.articuloId, (saldo.get(d.articuloId) ?? 0) + signoEnBodega(d, origenId!) * Number(d.cantidad))
+
+  const faltantes = [...pedido.entries()].filter(([articuloId, cantidad]) => (saldo.get(articuloId) ?? 0) + 1e-9 < cantidad)
+  if (faltantes.length > 0) {
+    const articulos = await tx.articulo.findMany({ where: { id: { in: faltantes.map(([id]) => id) } }, select: { id: true, codigo: true } })
+    const detalle = faltantes
+      .map(([id, cantidad]) => `${articulos.find((a) => a.id === id)?.codigo ?? id}: tiene ${(saldo.get(id) ?? 0).toLocaleString('es-CL')}, se piden ${cantidad.toLocaleString('es-CL')}`)
+      .join('; ')
+    throw new ValidationError(`${entidad.descripcion} no tiene saldo suficiente en la bodega de terceros (R27) — ${detalle}`)
+  }
+}
+
+/**
+ * Reporte "En poder de terceros" (R27): saldo por bodega TERCEROS × entidad ×
+ * artículo. Los movimientos sin entidad (anteriores a R27) quedan agrupados
+ * con entidad null para que la suma cuadre con el saldo de la bodega.
+ */
+export async function listSaldosTerceros(filters: { entidadId?: number }) {
+  const bodegas = await prisma.bodega.findMany({
+    where: { eliminadoEn: null, tipos: { has: 'TERCEROS' } },
+    select: { id: true, codigo: true, descripcion: true },
+  })
+  const bodegaIds = bodegas.map((b) => b.id)
+  const detalles = await detallesConfirmadosEnBodegas(prisma, bodegaIds, filters.entidadId ? { entidadId: filters.entidadId } : {})
+
+  type Acum = { bodegaId: number; entidadId: number | null; articuloId: number; enviado: number; devuelto: number }
+  const acum = new Map<string, Acum>()
+  for (const d of detalles) {
+    for (const bodegaId of bodegaIds) {
+      const signo = signoEnBodega(d, bodegaId)
+      if (signo === 0) continue
+      const key = `${bodegaId}|${d.movimiento.entidadId ?? ''}|${d.articuloId}`
+      const a = acum.get(key) ?? { bodegaId, entidadId: d.movimiento.entidadId, articuloId: d.articuloId, enviado: 0, devuelto: 0 }
+      if (signo > 0) a.enviado += Number(d.cantidad)
+      else a.devuelto += Number(d.cantidad)
+      acum.set(key, a)
+    }
+  }
+  const filas = [...acum.values()]
+  const entidadIds = [...new Set(filas.map((f) => f.entidadId).filter((x): x is number => x != null))]
+  const articuloIds = [...new Set(filas.map((f) => f.articuloId))]
+  const [entidades, articulos, saldos] = await Promise.all([
+    prisma.entidad.findMany({ where: { id: { in: entidadIds } }, select: { id: true, codigo: true, descripcion: true, identificador: true } }),
+    prisma.articulo.findMany({
+      where: { id: { in: articuloIds } },
+      select: { id: true, codigo: true, descripcion: true, tipo: true, unidad: { select: { id: true, codigo: true, descripcion: true } } },
+    }),
+    prisma.saldoArticulo.findMany({ where: { bodegaId: { in: bodegaIds }, articuloId: { in: articuloIds } }, select: { bodegaId: true, articuloId: true, costoPromedio: true } }),
+  ])
+  return filas.map((f) => ({
+    ...f,
+    bodega: bodegas.find((b) => b.id === f.bodegaId)!,
+    entidad: entidades.find((e) => e.id === f.entidadId) ?? null,
+    articulo: articulos.find((a) => a.id === f.articuloId)!,
+    costoPromedio: saldos.find((x) => x.bodegaId === f.bodegaId && x.articuloId === f.articuloId)?.costoPromedio ?? null,
+  }))
+}
+
 // materiales.md R22 — se ejecuta DENTRO de la transacción de confirmar, bajo
 // un lock propio por ordenCompraMaterialId (serializa contra el CRUD de la
 // OC, "Cerrar recepción" y "Anular recepción", que toman el mismo namespace).
@@ -504,6 +666,7 @@ export async function confirmarMovimientoTransaccional(movimientoId: number) {
     }
 
     const articulosPorId = await validarParaConfirmar(tx, movimiento, tipoMovimiento)
+    await validarBodegaTerceros(tx, movimiento, clase, articulosPorId)
 
     for (const linea of movimiento.detalle) {
       const articulo = articulosPorId.get(linea.articuloId)
@@ -728,7 +891,8 @@ export async function getRecetasConDetalle(articuloIds: number[]) {
 // afecta el cálculo del motivo "Trasladar" en el service, no qué se muestra.
 export async function getSaldosPorArticulos(articuloIds: number[]) {
   return prisma.saldoArticulo.findMany({
-    where: { articuloId: { in: articuloIds } },
+    // R27: el material en poder de terceros no está disponible para producir.
+    where: { articuloId: { in: articuloIds }, bodega: { NOT: { tipos: { has: 'TERCEROS' } } } },
     include: { bodega: { select: { id: true, codigo: true, descripcion: true } } },
   })
 }

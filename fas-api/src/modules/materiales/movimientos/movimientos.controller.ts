@@ -155,6 +155,16 @@ export async function listSaldos(req: FastifyRequest, reply: FastifyReply) {
   return reply.send({ data: saldos })
 }
 
+const saldosTercerosQuerySchema = z.object({
+  entidadId: z.coerce.number().int().positive().optional(),
+})
+
+export async function listSaldosTerceros(req: FastifyRequest, reply: FastifyReply) {
+  const query = saldosTercerosQuerySchema.parse(req.query)
+  const filas = await service.listarSaldosTerceros(query)
+  return reply.send({ data: filas })
+}
+
 const consultaStockSchema = z.object({
   embalajes: z.array(z.object({
     articuloId: z.number().int().positive(),
