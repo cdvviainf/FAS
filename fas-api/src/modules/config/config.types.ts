@@ -41,6 +41,8 @@ export type MantenedorModelo =
 
 export interface MantenedorListFilters {
   q?: string
+  // Ver MantenedorConfig.filtroFijo (lo pone el controller, no viene del query).
+  filtroFijo?: Record<string, string>
   page?: number
   limit?: number
   // FK filters
@@ -149,6 +151,11 @@ export interface MantenedorConfig {
   // 2026-11-08: el selector global de temporada lo usan todos los perfiles).
   // Escritura sigue exigiendo TOTAL en itemCodigo.
   lecturaAutenticados?: boolean
+  // Subconjunto fijo del modelo (2026-12-03): dos pantallas con permisos
+  // propios sobre la MISMA tabla (Indicadores de Madurez / Otros Indicadores,
+  // por `grupo`). El listado filtra por estos campos, el alta y la edición los
+  // fuerzan, y ver/editar/eliminar un registro de otro subconjunto da 404.
+  filtroFijo?: Record<string, string>
   tienePaisOrigen?: boolean
   schemaKey?: string     // para selección de schema en controller
 }

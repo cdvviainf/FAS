@@ -50,7 +50,10 @@ const MANTENEDORES: MantenedorConfig[] = [
   { modelo: 'variedad', prefixRuta: 'variedades', label: 'Variedad', itemCodigo: 'CONFIG_VARIEDADES', schemaKey: 'variedad' },
   { modelo: 'defecto', prefixRuta: 'defectos', label: 'Defecto', itemCodigo: 'CONFIG_DEFECTOS', schemaKey: 'defecto' },
   // Indicadores de Madurez (ex Características de calidad/madurez, 2026-10-26): FK UnidadMedida + especies N:M.
-  { modelo: 'caracteristicaMadurez', prefixRuta: 'caracteristicas-madurez', label: 'Indicadores de Madurez', itemCodigo: 'CONFIG_CARACTERISTICAS_MADUREZ', schemaKey: 'caracteristicaMadurez' },
+  // Separados por grupo (2026-12-03), cada uno con su permiso: Madurez (Firmeza,
+  // Brix) y Otros Indicadores (Temperatura…). Misma tabla, filtroFijo por grupo.
+  { modelo: 'caracteristicaMadurez', prefixRuta: 'caracteristicas-madurez', label: 'Indicadores de Madurez', itemCodigo: 'CONFIG_CARACTERISTICAS_MADUREZ', schemaKey: 'caracteristicaMadurez', filtroFijo: { grupo: 'MADUREZ' } },
+  { modelo: 'caracteristicaMadurez', prefixRuta: 'otros-indicadores', label: 'Otros Indicadores', itemCodigo: 'CONFIG_OTROS_INDICADORES', schemaKey: 'caracteristicaMadurez', filtroFijo: { grupo: 'OTRAS' } },
   { modelo: 'categoria', prefixRuta: 'categorias', label: 'Categoría', itemCodigo: 'CONFIG_CATEGORIAS', schemaKey: 'categoria' },
   { modelo: 'calibre', prefixRuta: 'calibres', label: 'Calibre', itemCodigo: 'CONFIG_CALIBRES', schemaKey: 'calibre' },
   { modelo: 'parametro', prefixRuta: 'parametros', label: 'Parámetro', itemCodigo: 'CONFIG_PARAMETROS', schemaKey: 'parametro' },
@@ -101,7 +104,7 @@ export async function configRoutes(app: FastifyInstance) {
   app.get('/temporadas/predeterminada', { preHandler: [requireAuth] }, getTemporadaPredeterminada)
 
   for (const cfg of MANTENEDORES) {
-    const ctrl = makeControllers(cfg.modelo, cfg.schemaKey)
+    const ctrl = makeControllers(cfg.modelo, cfg.schemaKey, cfg.filtroFijo)
     const item = cfg.itemCodigo
     // Guard de LECTURA: itemCodigo propio + eventuales ítems de otros módulos que
     // solo consumen el maestro como combo (lecturaItemsAdicionales).

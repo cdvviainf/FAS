@@ -4,7 +4,6 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { Badge } from '@/components/ui/badge'
 import type { MantenedorSimple } from '@/features/mantenedor-simple/types'
 import {
-  GRUPO_CARACTERISTICA_LABELS,
   MODO_VALOR_LABELS,
   TIPO_DATO_MADUREZ_LABELS,
   type GrupoCaracteristica,
@@ -22,13 +21,6 @@ type Item = MantenedorSimple & {
 }
 
 export const caracteristicaMadurezExtraColumns: ColumnDef<MantenedorSimple>[] = [
-  {
-    id: 'grupo',
-    header: () => 'Grupo',
-    meta: { label: 'Grupo' },
-    enableSorting: false,
-    cell: ({ row }) => GRUPO_CARACTERISTICA_LABELS[(row.original as Item).grupo ?? 'MADUREZ'],
-  },
   {
     id: 'tipoDato',
     header: () => 'Tipo de dato',

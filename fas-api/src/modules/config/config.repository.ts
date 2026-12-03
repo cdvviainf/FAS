@@ -201,6 +201,7 @@ export async function listMantenedor(modelo: MantenedorModelo, filters: Mantened
     ...(soloActivos ? { bloqueado: false } : {}),
     ...fkWhere,
     ...contextoWhere,
+    ...(filters.filtroFijo ?? {}),
     ...(q
       ? {
           OR: [

@@ -47,7 +47,11 @@ import { Combobox } from '@/components/ui/combobox'
 
 const gruposDefectoService = createMantenedorService('grupos-defecto')
 const defectosService = createMantenedorService('defectos')
+// Indicadores del cierre (2026-12-03): Madurez y Otros Indicadores viven en
+// rutas separadas (cada una con su permiso); se leen ambas y se unen. Si el
+// perfil no tiene acceso a una, se usa la otra igual.
 const caracteristicasMadurezService = createMantenedorService('caracteristicas-madurez')
+const otrosIndicadoresService = createMantenedorService('otros-indicadores')
 
 interface CaracteristicaMadurezOption {
   id: number
@@ -454,7 +458,13 @@ export function SolicitudCerrarDialog({ solicitud, open, onOpenChange }: Solicit
   const { data: inspectores } = useQuery({ queryKey: ['inspectores-calidad'], queryFn: () => solicitudesService.inspectores(), staleTime: 0, enabled: open })
   const { data: gruposData } = useQuery({ queryKey: ['grupos-defecto-options'], queryFn: () => gruposDefectoService.list({ soloActivos: true, limit: 500 }), staleTime: 5 * 60_000, enabled: open })
   const { data: defectosData } = useQuery({ queryKey: ['defectos-options'], queryFn: () => defectosService.list({ soloActivos: true, limit: 500 }), staleTime: 5 * 60_000, enabled: open })
-  const { data: caracteristicasData } = useQuery({ queryKey: ['caracteristicas-madurez-options'], queryFn: () => caracteristicasMadurezService.list({ soloActivos: true, limit: 500 }), staleTime: 5 * 60_000, enabled: open })
+  const { data: caracteristicasData } = useQuery({ queryKey: ['caracteristicas-cierre-options'], queryFn: async () => {
+    const res = await Promise.allSettled([
+      caracteristicasMadurezService.list({ soloActivos: true, limit: 500 }),
+      otrosIndicadoresService.list({ soloActivos: true, limit: 500 }),
+    ])
+    return { data: res.flatMap((r) => (r.status === 'fulfilled' ? r.value.data : [])) }
+  }, staleTime: 5 * 60_000, enabled: open })
 
   const { data: plantasData } = useQuery({
     queryKey: ['solicitud-plantas-direcciones'],
@@ -603,8 +613,13 @@ export function SolicitudCerrarDialog({ solicitud, open, onOpenChange }: Solicit
             </div>
           </div>
 
-          {/* Lugar de la visita (2026-11-30): planta + dirección de la planta. */}
-          <div className='grid gap-4 sm:grid-cols-2'>
+          {/* Lugar de la visita (2026-11-30): planta + dirección de la planta.
+              El productor se conserva (2026-12-03): se muestra, no se edita. */}
+          <div className='grid gap-4 sm:grid-cols-3'>
+            <div className='space-y-1.5'>
+              <Label>Productor</Label>
+              <Input value={solicitud.entidadProductor.razonSocial} readOnly disabled />
+            </div>
             <div className='space-y-1.5'>
               <Label>Planta</Label>
               <Combobox

@@ -20,9 +20,9 @@ export default async function Page(props: PageProps) {
     <PageContainer
       pageTitle='Indicadores de Madurez'
       pageDescription='Indicadores de madurez (ej. Firmeza, Brix) configurables por especie, capturadas en el cierre de la inspección.'
-      pageHeaderAction={<CaracteristicaMadurezFormSheetTrigger />}
+      pageHeaderAction={<CaracteristicaMadurezFormSheetTrigger grupo='MADUREZ' />}
     >
-      <CaracteristicaMadurezListingClient />
+      <CaracteristicaMadurezListingClient grupo='MADUREZ' />
     </PageContainer>
   )
 }

@@ -23,10 +23,8 @@ import { createMantenedorQueries } from '@/features/mantenedor-simple/queries'
 import { usePuedeEscribir } from '@/hooks/use-item-acceso'
 import type { MantenedorSimple } from '@/features/mantenedor-simple/types'
 
-const caracteristicasService = createMantenedorService('caracteristicas-madurez')
 const unidadesService = createMantenedorService('unidades-medida')
 const especiesService = createMantenedorService('especies')
-const ITEM = 'CONFIG_CARACTERISTICAS_MADUREZ'
 
 export type TipoDatoMadurez = 'DECIMAL' | 'PORCENTAJE' | 'ENTERO' | 'TEXTO'
 
@@ -47,6 +45,13 @@ export const GRUPO_CARACTERISTICA_LABELS: Record<GrupoCaracteristica, string> = 
   OTRAS: 'Otras mediciones',
 }
 
+// Pantalla por grupo (2026-12-03): cada grupo tiene su ruta y su permiso
+// (Indicadores de Madurez / Otros Indicadores); el grupo no se elige en el form.
+export const GRUPO_CONFIG: Record<GrupoCaracteristica, { recurso: string; item: string; titulo: string; ejemplo: string }> = {
+  MADUREZ: { recurso: 'caracteristicas-madurez', item: 'CONFIG_CARACTERISTICAS_MADUREZ', titulo: 'Indicador de Madurez', ejemplo: 'Firmeza, Brix...' },
+  OTRAS: { recurso: 'otros-indicadores', item: 'CONFIG_OTROS_INDICADORES', titulo: 'Otro Indicador', ejemplo: 'Temperatura...' },
+}
+
 export const MODO_VALOR_LABELS: Record<ModoValorCaracteristica, string> = {
   UNICO: 'Valor único',
   RANGO: 'Rango (desde – hasta)',
@@ -64,22 +69,24 @@ export interface CaracteristicaMadurezItem extends MantenedorSimple {
 }
 
 interface Props {
+  grupo: GrupoCaracteristica
   item?: CaracteristicaMadurezItem
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
-export function CaracteristicaMadurezFormSheet({ item, open, onOpenChange }: Props) {
+export function CaracteristicaMadurezFormSheet({ grupo, item, open, onOpenChange }: Props) {
   const isEdit = !!item
   const queryClient = useQueryClient()
-  const { keys } = createMantenedorQueries('caracteristicas-madurez')
+  const cfg = GRUPO_CONFIG[grupo]
+  const caracteristicasService = createMantenedorService(cfg.recurso)
+  const { keys } = createMantenedorQueries(cfg.recurso)
 
   const [codigo, setCodigo] = useState('')
   const [descripcion, setDescripcion] = useState('')
   const [descripcionExtranjera, setDescripcionExtranjera] = useState('')
   const [tipoDato, setTipoDato] = useState<TipoDatoMadurez>('DECIMAL')
   const [unidadId, setUnidadId] = useState<number | null>(null)
-  const [grupo, setGrupo] = useState<GrupoCaracteristica>('MADUREZ')
   const [modoValor, setModoValor] = useState<ModoValorCaracteristica>('UNICO')
   const [cantidadValores, setCantidadValores] = useState('')
   const [especieIds, setEspecieIds] = useState<number[]>([])
@@ -109,7 +116,6 @@ export function CaracteristicaMadurezFormSheet({ item, open, onOpenChange }: Pro
       setDescripcionExtranjera(item.descripcionExtranjera ?? '')
       setTipoDato(item.tipoDato ?? 'DECIMAL')
       setUnidadId(item.unidadId ?? null)
-      setGrupo(item.grupo ?? 'MADUREZ')
       setModoValor(item.modoValor ?? 'UNICO')
       setCantidadValores(item.cantidadValores != null ? String(item.cantidadValores) : '')
       setEspecieIds((item.especies ?? []).map((e) => e.especieId))
@@ -120,7 +126,6 @@ export function CaracteristicaMadurezFormSheet({ item, open, onOpenChange }: Pro
       setDescripcionExtranjera('')
       setTipoDato('DECIMAL')
       setUnidadId(null)
-      setGrupo('MADUREZ')
       setModoValor('UNICO')
       setCantidadValores('')
       setEspecieIds([])
@@ -179,8 +184,8 @@ export function CaracteristicaMadurezFormSheet({ item, open, onOpenChange }: Pro
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className='flex w-full flex-col sm:max-w-lg'>
         <SheetHeader>
-          <SheetTitle>{isEdit ? `Editar Indicador ${item?.codigo}` : 'Nuevo Indicador'}</SheetTitle>
-          <SheetDescription>Característica que se mide en el cierre de la inspección: de madurez (Firmeza, Brix) u otras mediciones (Temperatura). Tipo de dato, forma de captura, unidad y especies.</SheetDescription>
+          <SheetTitle>{isEdit ? `Editar ${cfg.titulo} ${item?.codigo}` : `Nuevo ${cfg.titulo}`}</SheetTitle>
+          <SheetDescription>Indicador que se mide en el cierre de la inspección ({cfg.ejemplo}). Tipo de dato, forma de captura, unidad y especies.</SheetDescription>
         </SheetHeader>
 
         <div className='flex-1 space-y-4 overflow-auto px-1 py-2'>
@@ -192,26 +197,13 @@ export function CaracteristicaMadurezFormSheet({ item, open, onOpenChange }: Pro
 
           <div className='space-y-1.5'>
             <Label>Descripción <span className='text-destructive'>*</span></Label>
-            <Input value={descripcion} onChange={(e) => setDescripcion(e.target.value)} placeholder='Firmeza, Brix...' />
+            <Input value={descripcion} onChange={(e) => setDescripcion(e.target.value)} placeholder={cfg.ejemplo} />
             {errors.descripcion && <p className='text-xs text-destructive'>{errors.descripcion}</p>}
           </div>
 
           <div className='space-y-1.5'>
             <Label>Descripción extranjera</Label>
             <Input value={descripcionExtranjera} onChange={(e) => setDescripcionExtranjera(e.target.value)} placeholder='Foreign description' />
-          </div>
-
-          <div className='space-y-1.5'>
-            <Label>Grupo <span className='text-destructive'>*</span></Label>
-            <Select value={grupo} onValueChange={(v) => setGrupo(v as GrupoCaracteristica)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {(Object.keys(GRUPO_CARACTERISTICA_LABELS) as GrupoCaracteristica[]).map((g) => (
-                  <SelectItem key={g} value={g}>{GRUPO_CARACTERISTICA_LABELS[g]}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className='text-muted-foreground text-xs'>En el cierre de la inspección cada grupo se muestra en su propia sección.</p>
           </div>
 
           <div className='space-y-1.5'>
@@ -297,7 +289,7 @@ export function CaracteristicaMadurezFormSheet({ item, open, onOpenChange }: Pro
         <SheetFooter>
           <Button variant='outline' onClick={() => onOpenChange(false)} disabled={mutation.isPending}>Cancelar</Button>
           <Button onClick={handleSubmit} isLoading={mutation.isPending}>
-            <Icons.check className='mr-1 h-4 w-4' /> {isEdit ? 'Guardar cambios' : 'Crear Indicador'}
+            <Icons.check className='mr-1 h-4 w-4' /> {isEdit ? 'Guardar cambios' : `Crear ${cfg.titulo}`}
           </Button>
         </SheetFooter>
       </SheetContent>
@@ -305,16 +297,16 @@ export function CaracteristicaMadurezFormSheet({ item, open, onOpenChange }: Pro
   )
 }
 
-export function CaracteristicaMadurezFormSheetTrigger() {
+export function CaracteristicaMadurezFormSheetTrigger({ grupo }: { grupo: GrupoCaracteristica }) {
   const [open, setOpen] = useState(false)
-  const puedeEscribir = usePuedeEscribir(ITEM)
+  const puedeEscribir = usePuedeEscribir(GRUPO_CONFIG[grupo].item)
   if (!puedeEscribir) return null
   return (
     <>
       <Button onClick={() => setOpen(true)}>
-        <Icons.add className='mr-2 h-4 w-4' /> Nuevo Indicador
+        <Icons.add className='mr-2 h-4 w-4' /> Nuevo {GRUPO_CONFIG[grupo].titulo}
       </Button>
-      <CaracteristicaMadurezFormSheet open={open} onOpenChange={setOpen} />
+      <CaracteristicaMadurezFormSheet grupo={grupo} open={open} onOpenChange={setOpen} />
     </>
   )
 }

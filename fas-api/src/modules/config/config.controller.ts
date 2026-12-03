@@ -1,5 +1,6 @@
 import type { FastifyRequest, FastifyReply } from 'fastify'
 import * as service from './config.service.js'
+import { NotFoundError } from '../../shared/errors.js'
 import { prisma } from '../../lib/prisma.js'
 import {
   mantenedorListQuerySchema,
@@ -133,39 +134,54 @@ export async function getMisEmpresas(req: FastifyRequest, reply: FastifyReply) {
   })
 }
 
-export function makeControllers(modelo: MantenedorModelo, schemaKey?: string) {
+export function makeControllers(modelo: MantenedorModelo, schemaKey?: string, filtroFijo?: Record<string, string>) {
   const [createSchema, updateSchema] = schemaKey && schemaRegistry[schemaKey]
     ? schemaRegistry[schemaKey]
     : [mantenedorBaseSchema, mantenedorUpdateSchema]
 
+  // filtroFijo (2026-12-03): un registro de otro subconjunto no existe para
+  // esta ruta (404), así un permiso no alcanza los registros del otro.
+  async function obtenerDelSubconjunto(id: number) {
+    const item = await service.obtenerMantenedor(modelo, id)
+    if (filtroFijo) {
+      const registro = item as unknown as Record<string, unknown>
+      for (const [campo, valor] of Object.entries(filtroFijo)) {
+        if (registro[campo] !== valor) throw new NotFoundError(modelo, String(id))
+      }
+    }
+    return item
+  }
+
   return {
     async list(req: FastifyRequest, reply: FastifyReply) {
       const query = mantenedorListQuerySchema.parse(req.query)
-      const result = await service.listarMantenedor(modelo, query)
+      const result = await service.listarMantenedor(modelo, { ...query, ...(filtroFijo ? { filtroFijo } : {}) })
       return reply.send(result)
     },
 
     async getById(req: FastifyRequest, reply: FastifyReply) {
       const { id } = mantenedorParamsSchema.parse(req.params)
-      const item = await service.obtenerMantenedor(modelo, id)
+      const item = await obtenerDelSubconjunto(id)
       return reply.send(item)
     },
 
     async create(req: FastifyRequest, reply: FastifyReply) {
-      const data = createSchema.parse(req.body) as MantenedorCreateInput
+      const data = { ...(createSchema.parse(req.body) as MantenedorCreateInput), ...filtroFijo } as MantenedorCreateInput
       const item = await service.crearMantenedor(modelo, data, req.fasUserId!)
       return reply.status(201).send(item)
     },
 
     async update(req: FastifyRequest, reply: FastifyReply) {
       const { id } = mantenedorParamsSchema.parse(req.params)
-      const data = updateSchema.parse(req.body) as Partial<MantenedorCreateInput>
+      await obtenerDelSubconjunto(id)
+      const data = { ...(updateSchema.parse(req.body) as Partial<MantenedorCreateInput>), ...filtroFijo } as Partial<MantenedorCreateInput>
       const item = await service.actualizarMantenedor(modelo, id, data, req.fasUserId!)
       return reply.send(item)
     },
 
     async remove(req: FastifyRequest, reply: FastifyReply) {
       const { id } = mantenedorParamsSchema.parse(req.params)
+      await obtenerDelSubconjunto(id)
       await service.eliminarMantenedor(modelo, id, req.fasUserId!)
       return reply.status(204).send()
     },
