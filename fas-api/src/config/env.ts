@@ -7,6 +7,9 @@ const envSchema = z.object({
   REDIS_URL: z.string().min(1),
   BETTER_AUTH_SECRET: z.string().min(32),
   BETTER_AUTH_URL: z.string().url(),
+  // URL pública de la API publicada en OpenAPI (/docs, api-externa.md §5).
+  // Opcional: si falta se usa BETTER_AUTH_URL (misma API).
+  API_BASE_URL: z.string().url().optional(),
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().email().default('noreply@agrosan.cl'),
   DTE_PROVIDER: z.enum(['mock', 'chilesystems', 'simplefactura', 'libredte']).default('mock'),

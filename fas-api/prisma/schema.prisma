@@ -170,6 +170,7 @@ model Usuario {
   ordenesCompraResponsable      OrdenCompra[]
   contratosProductorResponsable ProductorContrato[]
   empresas                      UsuarioEmpresa[]
+  clientesApi                   ClienteApi[]
 
   @@index([empresaPredeterminadaId])
   @@map("usuarios")
@@ -305,6 +306,7 @@ model Empresa {
   proformasMaterial      ProformaMaterial[]
   proformasProductor     ProformaProductor[]
   integraciones          Integracion[]
+  clientesApi            ClienteApi[]
   reclamos               Reclamo[]
   provisiones            Provision[]
   proformas              Proforma[]
@@ -2425,6 +2427,43 @@ model Integracion {
   @@map("integraciones")
 }
 
+// Cliente de la API Externa (2026-12-03, Docs/api-externa.md §3): un sistema
+// de terceros. Se autentica con clientId + secreto (OAuth2 client credentials →
+// token temporal). Sus permisos son propios (endpoints + maestros habilitados),
+// no los de un perfil. `usuarioId` = usuario FAS autor/responsable de lo que el
+// cliente registra. Solo se guarda el SHA-256 del secreto (alta entropía,
+// generado por el sistema). NO es modelo tenant: se busca por clientId antes de
+// conocer la empresa; las consultas de administración filtran empresaId a mano.
+model ClienteApi {
+  id              Int       @id @default(autoincrement())
+  empresaId       Int
+  empresa         Empresa   @relation(fields: [empresaId], references: [id])
+  usuarioId       String
+  usuario         Usuario   @relation(fields: [usuarioId], references: [id])
+  nombre          String
+  clientId        String    @unique
+  secretoHash     String
+  // Tokens emitidos antes de esta fecha dejan de valer (regenerar secreto).
+  secretoRotadoEn DateTime  @default(now())
+  endpoints       String[]  // códigos de externo.catalogo.ts (MAESTROS_GET, CIERRES_PUT)
+  maestros        String[]  // maestros legibles por MAESTROS_GET (especies, variedades…)
+  activo          Boolean   @default(true)
+  expiraEn        DateTime?
+  ultimoUsoEn     DateTime?
+  revocadoEn      DateTime?
+  revocadoPor     String?
+  creadoEn        DateTime  @default(now())
+  creadoPor       String
+  actualizadoEn   DateTime? @updatedAt
+  actualizadoPor  String?
+
+  notasVenta NotaVenta[]
+
+  @@index([empresaId])
+  @@index([usuarioId])
+  @@map("clientes_api")
+}
+
 model IntegracionParametro {
   id            Int         @id @default(autoincrement())
   integracionId Int
@@ -3451,6 +3490,12 @@ model NotaVenta {
   empresaId   Int
   empresa     Empresa   @relation(fields: [empresaId], references: [id])
   folio       Int // correlativo autonumérico (R1), único por empresa
+  // Cierre creado vía API Externa (2026-12-03, Docs/api-externa.md §4.2): el
+  // cliente API dueño y su código. Único por (empresa, cliente, código) entre
+  // los no eliminados (índice parcial en la migración). Null = digitado en la app.
+  clienteApiId  Int?
+  clienteApi    ClienteApi? @relation(fields: [clienteApiId], references: [id])
+  codigoExterno String?
   fecha       DateTime
   // Temporada (2026-11-06): asignada al crear con la temporada activa (editable);
   // los existentes se backfillean por fecha. Los listados filtran por ella.

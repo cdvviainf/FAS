@@ -1,9 +1,9 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../../lib/prisma.js'
-import { filtroTemporadaActiva } from '../../../shared/temporada-documento.js'
+import { filtroTemporadaActiva, MENSAJE_SIN_TEMPORADA } from '../../../shared/temporada-documento.js'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
-import { ValidationError } from '../../../shared/errors.js'
-import { LOCK_NAMESPACE_NOTA_VENTA_DETALLE } from '../../../shared/advisory-locks.js'
+import { ConflictError, ValidationError } from '../../../shared/errors.js'
+import { LOCK_NAMESPACE_CIERRE_EXTERNO, LOCK_NAMESPACE_NOTA_VENTA_DETALLE } from '../../../shared/advisory-locks.js'
 import type { NotaVentaCreateInput, NotaVentaDetalleCreateInput, NotaVentaDetalleUpdateInput, NotaVentaUpdateInput } from './notas-venta.types.js'
 
 const entidadSelect = { id: true, codigo: true, descripcion: true, razonSocial: true }
@@ -755,4 +755,159 @@ async function getNombresUsuarios(ids: string[]): Promise<Map<string, string>> {
   if (unicos.length === 0) return new Map()
   const usuarios = await prisma.usuario.findMany({ where: { id: { in: unicos } }, select: { id: true, nombre: true } })
   return new Map(usuarios.map((u) => [u.id, u.nombre]))
+}
+
+// ─── API Externa: alta/reemplazo de Cierre por codigoExterno ────────────────
+// (2026-12-03, Docs/api-externa.md §4.2). Todo en una transacción: lock por
+// (empresa, codigoExterno) → busca el Cierre → crea (con lock de folio) o
+// reemplaza cabecera + líneas. Las reglas de bloqueo (R-EXT-1..3), el creador
+// y la temporada se verifican DENTRO del lock para no tener TOCTOU contra otro
+// PUT, un cierre/Embarque en la app o una OC que tome líneas.
+
+export interface CierreExternoHeader {
+  fecha: Date
+  tipoVenta: 'EXPORTACION' | 'NACIONAL'
+  clienteId: number
+  exportadorId: number
+  consignatarioId: number | null
+  notifyId: number | null
+  tipoEmbarqueId: number
+  mercadoId: number
+  paisDestinoId: number
+  puertoDestinoId: number | null
+  monedaId: number
+  clausulaVentaId: number | null
+  condicionPagoId: number | null
+  formaPagoId: number | null
+  contratoNaviero: 'AGROSAN_AGL' | 'CLIENTE'
+  observaciones: string | null
+}
+
+export interface CierreExternoLinea {
+  fechaCompromiso: Date
+  especieId: number
+  variedadId: number
+  articuloId: number
+  etiquetaId: number
+  categoriaId: number | null
+  tipoPalletId: number
+  cantidadPallets: number
+  cajasPorPallet: number
+  cajas: number
+  precio: string
+  calibreIds: number[]
+  calibreModo: 'ESPECIFICOS' | 'RANGO'
+  notaCalidadHastaId: number | null
+  notaCondicionHastaId: number | null
+}
+
+export interface GuardarCierreExternoInput {
+  // Cliente API dueño: el Cierre se identifica por (empresa, cliente, código).
+  clienteApiId: number
+  codigoExterno: string
+  header: CierreExternoHeader
+  detalles: CierreExternoLinea[]
+  // Temporada del header X-Temporada-Id (ya validada) o null si no vino.
+  temporadaId: number | null
+  // Usuario FAS autor/responsable asignado al cliente API.
+  userId: string
+}
+
+export async function guardarCierreExterno(input: GuardarCierreExternoInput): Promise<{ id: number; creado: boolean }> {
+  const { clienteApiId, codigoExterno, header, detalles, temporadaId, userId } = input
+  const empresaId = getEmpresaIdActual()!
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_CIERRE_EXTERNO}::int, hashtext(${`${empresaId}:${clienteApiId}:${codigoExterno}`}))`
+
+    const existente = await tx.notaVenta.findFirst({
+      where: { clienteApiId, codigoExterno, eliminadoEn: null },
+      select: { id: true, cerradoEn: true, temporadaId: true, condicionPagoId: true, detalles: { select: { id: true } } },
+    })
+    const lineasCuota = detalles.map((d) => ({ cajas: d.cajas, articuloId: d.articuloId }))
+    const lineasCreate = detalles.map(({ calibreIds, ...resto }) => ({
+      ...resto,
+      calibres: { create: calibreIds.map((calibreId) => ({ calibreId })) },
+    }))
+
+    if (!existente) {
+      if (temporadaId == null) throw new ValidationError(`${MENSAJE_SIN_TEMPORADA} (cabecera X-Temporada-Id)`)
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_NOTA_VENTA}::int, 0)`
+      const max = await tx.notaVenta.aggregate({ _max: { folio: true } })
+      const folio = (max._max.folio ?? 0) + 1
+      const cuotasPago = await cuotasDesdeCondicionPago(tx, header.condicionPagoId, lineasCuota)
+      const nv = await tx.notaVenta.create({
+        data: {
+          empresaId,
+          ...header,
+          temporadaId,
+          clienteApiId,
+          codigoExterno,
+          folio,
+          responsableVentaId: userId,
+          creadoPor: userId,
+          cuotasPago: { create: cuotasPago },
+          detalles: { create: lineasCreate },
+        },
+        select: { id: true },
+      })
+      return { id: nv.id, creado: true }
+    }
+
+    if (existente.cerradoEn) {
+      throw new ConflictError('R-EXT-1: el Cierre Comercial está cerrado (bloqueado); debe reabrirse en FAS para modificarlo.')
+    }
+    if (temporadaId != null && temporadaId !== existente.temporadaId) {
+      throw new ValidationError('La temporada de un Cierre no se puede cambiar: X-Temporada-Id no coincide con la del Cierre existente.')
+    }
+    const embarques = await tx.embarque.count({ where: { notaVentaId: existente.id, eliminadoEn: null } })
+    if (embarques > 0) {
+      throw new ConflictError('R-EXT-2: el Cierre Comercial ya tiene un Embarque asociado; no se puede reemplazar.')
+    }
+    // Mismo lock por línea que toman las OC al comprometer cajas (orden
+    // ascendente para no cruzarse con otra transacción).
+    const detalleIds = existente.detalles.map((d) => d.id).sort((a, b) => a - b)
+    for (const detalleId of detalleIds) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_NOTA_VENTA_DETALLE}::int, ${detalleId}::int)`
+    }
+    // Cualquier línea de OC (incluso de una OC anulada) impide borrar la línea
+    // del Cierre (FK Restrict), por eso se cuentan todas.
+    const lineasOc = detalleIds.length
+      ? await tx.ordenCompraLinea.count({ where: { notaVentaDetalleId: { in: detalleIds } } })
+      : 0
+    if (lineasOc > 0) {
+      throw new ConflictError('R-EXT-3: el Cierre Comercial tiene líneas referenciadas por Órdenes de Compra; no se puede reemplazar.')
+    }
+
+    await tx.notaVentaDetalle.deleteMany({ where: { notaVentaId: existente.id } })
+    await tx.notaVenta.update({
+      where: { id: existente.id },
+      data: { ...header, actualizadoPor: userId, detalles: { create: lineasCreate } },
+    })
+    if (header.condicionPagoId !== existente.condicionPagoId) {
+      // Snapshot R12: solo se regenera si cambia la condición de pago.
+      const cuotasPago = await cuotasDesdeCondicionPago(tx, header.condicionPagoId, lineasCuota)
+      await tx.notaVentaCuotaPago.deleteMany({ where: { notaVentaId: existente.id } })
+      await tx.notaVentaCuotaPago.createMany({ data: cuotasPago.map((c) => ({ notaVentaId: existente.id, ...c })) })
+    } else {
+      await recalcularCuotasMontoUnitario(tx, existente.id)
+    }
+    return { id: existente.id, creado: false }
+  })
+}
+
+export async function getCierreExternoRespuesta(id: number) {
+  return prisma.notaVenta.findFirst({
+    where: { id, eliminadoEn: null },
+    select: {
+      id: true, folio: true, codigoExterno: true, temporadaId: true, fecha: true, cerradoEn: true,
+      detalles: {
+        orderBy: { id: 'asc' },
+        select: {
+          id: true, especieId: true, variedadId: true, articuloId: true, etiquetaId: true,
+          cantidadPallets: true, cajas: true, precio: true,
+          calibres: { select: { calibreId: true } },
+        },
+      },
+    },
+  })
 }

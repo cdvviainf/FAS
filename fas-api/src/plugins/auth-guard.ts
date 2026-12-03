@@ -1,11 +1,13 @@
 import type { preHandlerHookHandler } from 'fastify'
-import { timingSafeEqual, createHmac } from 'node:crypto'
+import { timingSafeEqual, createHmac, createHash } from 'node:crypto'
 import { fromNodeHeaders } from 'better-auth/node'
 import { auth } from '../lib/auth.js'
 import { prisma } from '../lib/prisma.js'
 import { empresaContext } from '../lib/empresa-context.js'
 import { auditoriaContext } from '../lib/auditoria/auditoria-context.js'
 import { env } from '../config/env.js'
+import { verificarToken } from '../shared/api-token.js'
+import type { EndpointExterno } from '../modules/externo/externo.catalogo.js'
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -22,6 +24,8 @@ declare module 'fastify' {
     // HMAC contra lo que AGL360 realmente firmó, no un JSON.stringify propio
     // que podría no ser byte-a-byte igual (orden de claves, espacios, etc.).
     rawBody?: Buffer
+    // Cliente de la API Externa autenticado por requireClienteApi (api-externa.md §3).
+    fasClienteApi?: { id: number; clientId: string; maestros: string[] }
   }
 }
 
@@ -236,5 +240,98 @@ export const requireReclamosApiKey: preHandlerHookHandler = async (request, repl
   if (a.length !== b.length || !timingSafeEqual(a, b)) {
     reply.status(401).send({ error: { code: 'UNAUTHORIZED', message: 'API key inválida.' } })
     return
+  }
+}
+
+/**
+ * API Externa (2026-12-03, Docs/api-externa.md §3): autentica a un cliente API
+ * por su token (`Authorization: Bearer <token>` obtenido en
+ * POST /api/externo/auth/token) y exige que tenga habilitado `endpoint`. Recarga
+ * el cliente en cada request: revocado, inactivo, expirado, secreto regenerado
+ * después de emitir el token, empresa inactiva o usuario autor sin acceso → 401.
+ * Carga el mismo contexto que `requireAuth` (usuario autor, empresa, temporada,
+ * auditoría) para que services/repositorios/tenencia funcionen igual. Los
+ * permisos NO son los del perfil del usuario: son los del cliente API.
+ */
+const API_CLIENTE_ULTIMO_USO_MS = 60_000
+
+export function hashSecretoCliente(secreto: string): string {
+  return createHash('sha256').update(secreto).digest('hex')
+}
+
+export function requireClienteApi(endpoint: EndpointExterno): preHandlerHookHandler {
+  return async (request, reply) => {
+    const rechazar = () =>
+      reply.status(401).send({ error: { code: 'UNAUTHORIZED', message: 'Token inválido, expirado o ausente.' } })
+
+    const authHeader = request.headers['authorization']
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice('Bearer '.length).trim() : ''
+    const claims = token ? verificarToken(token) : null
+    if (!claims) return rechazar()
+
+    const cliente = await prisma.clienteApi.findUnique({
+      where: { id: claims.sub },
+      select: {
+        id: true, clientId: true, empresaId: true, activo: true, expiraEn: true, revocadoEn: true,
+        secretoRotadoEn: true, ultimoUsoEn: true, endpoints: true, maestros: true,
+        empresa: { select: { activo: true, eliminadoEn: true } },
+        usuario: { select: { id: true, email: true, perfilId: true, eliminadoEn: true, empresas: { select: { empresaId: true } } } },
+      },
+    })
+    const ahora = new Date()
+    if (
+      !cliente ||
+      !cliente.activo || cliente.revocadoEn ||
+      (cliente.expiraEn && cliente.expiraEn <= ahora) ||
+      claims.ver !== cliente.secretoRotadoEn.getTime() ||
+      !cliente.empresa.activo || cliente.empresa.eliminadoEn ||
+      cliente.usuario.eliminadoEn ||
+      !cliente.usuario.empresas.some((e) => e.empresaId === cliente.empresaId)
+    ) {
+      return rechazar()
+    }
+    if (!cliente.endpoints.includes(endpoint)) {
+      reply.status(403).send({ error: { code: 'FORBIDDEN', message: 'El cliente API no tiene habilitado este endpoint.' } })
+      return
+    }
+
+    request.fasUserId = cliente.usuario.id
+    request.fasUserPerfilId = cliente.usuario.perfilId
+    request.fasAccesos = new Map() // los permisos del cliente no salen del perfil
+    request.fasEmpresaId = cliente.empresaId
+    request.fasClienteApi = { id: cliente.id, clientId: cliente.clientId, maestros: cliente.maestros }
+
+    const auditStore = auditoriaContext.getStore()
+    if (auditStore) {
+      auditStore.usuarioId = cliente.usuario.id
+      auditStore.usuarioEmail = `${cliente.usuario.email} (API ${cliente.clientId})`
+      auditStore.ip = request.ip ?? null
+      auditStore.userAgent = (request.headers['user-agent'] as string | undefined) ?? null
+      auditStore.ruta = request.url ?? null
+    }
+
+    const temporadaRaw = request.headers['x-temporada-id']
+    let temporadaId: number | null = null
+    if (temporadaRaw != null && temporadaRaw !== '') {
+      const parsed = Number(Array.isArray(temporadaRaw) ? temporadaRaw[0] : temporadaRaw)
+      if (!Number.isInteger(parsed) || parsed <= 0) {
+        reply.status(400).send({ error: { code: 'TEMPORADA_INVALIDA', message: 'X-Temporada-Id inválido.' } })
+        return
+      }
+      temporadaId = parsed
+    }
+    const store = empresaContext.getStore()
+    if (store) {
+      store.empresaId = cliente.empresaId
+      store.temporadaId = temporadaId
+    }
+
+    // Último uso: best-effort, a lo más una escritura por minuto; SQL directo
+    // para no generar eventos de auditoría.
+    if (!cliente.ultimoUsoEn || ahora.getTime() - cliente.ultimoUsoEn.getTime() > API_CLIENTE_ULTIMO_USO_MS) {
+      prisma.$executeRaw`UPDATE "clientes_api" SET "ultimoUsoEn" = ${ahora} WHERE "id" = ${cliente.id}`.catch((err) => {
+        request.log.warn({ err, clienteApiId: cliente.id }, 'No se pudo registrar el último uso del cliente API')
+      })
+    }
   }
 }

@@ -210,6 +210,7 @@ fas-web/
 | `productores.md` | Predio, ProductorContrato, MovimientoCuentaCorriente, ConceptoLiquidacion(+Especie) |
 | `calidad.md` | GrupoDefecto/Defecto(+DefectoEspecie), CaracteristicaMadurez, SolicitudInspeccion, InspeccionCaja(+Defecto/Madurez), InspeccionFoto |
 | `reclamos.md` | CaracteristicaReclamoCliente, CriterioCumplimiento, Reclamo(+Documento/DatoCliente/Cumplimiento) |
+| `api-externa.md` | ClienteApi (usuario/contraseña → token OAuth2 client credentials, permisos propios por endpoint y mantenedor, admin en Integraciones), `NotaVenta.clienteApiId`+`codigoExterno`; rutas `/api/externo/*`, OpenAPI en `/docs` |
 | Compras · Ventas · Operaciones · Finanzas · Liquidaciones | Pendientes de spec |
 
 > **Modelos legacy reemplazados:** `User/UserRole` → `Usuario/Perfil` (usuarios-perfiles); `Productor` → `Entidad` tipo `PRODUCTOR` (entidades + productores); `Cliente` → `Entidad` tipo `CLIENTE`; `Material` → `Articulo` (materiales); `Especie/Variedad` → maestros (mantenedores). `OrdenCompra/StockLote/NotaVenta/Cobranza/CostoOperacional/DocumentoDTE/InspeccionCalidad` se rediseñan en sus specs respectivos.

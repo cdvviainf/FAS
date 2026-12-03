@@ -188,3 +188,8 @@ export const LOCK_NAMESPACE_INSTRUCTIVO_EMBALAJE_VINCULO = 490262
 // Dos confirmaciones concurrentes para la misma entidad se serializan acá para
 // que no pasen ambas el chequeo. Clave: entidadId.
 export const LOCK_NAMESPACE_SALDO_TERCERO_ENTIDAD = 490263
+
+// Cierre Comercial vía API Externa (2026-12-03, api-externa.md §4.2): dos PUT
+// concurrentes con el mismo codigoExterno se serializan para que no creen dos
+// Cierres. Clave: hashtext(empresaId:clienteApiId:codigoExterno).
+export const LOCK_NAMESPACE_CIERRE_EXTERNO = 490264

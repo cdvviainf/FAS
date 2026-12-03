@@ -26,7 +26,7 @@ const CAMPOS_HEREDADOS_R4: { campo: keyof NotaVentaUpdateInput; label: string }[
   { campo: 'tipoBlId', label: 'Tipo de BL' },
 ]
 
-interface ReferenciasHeader {
+export interface ReferenciasHeader {
   clienteId: number
   exportadorId?: number | null
   compradorContactoId?: number | null
@@ -50,7 +50,7 @@ interface ReferenciasHeader {
 // una debe existir y estar vigente en la empresa activa. null/undefined = sin
 // restricción. NotaVentaDetalle no es tenant: esta validación (consulta
 // tenant-scoped) es la que impide referenciar una nota de otra empresa.
-async function validarCalidadHasta(notaCalidadHastaId?: number | null, notaCondicionHastaId?: number | null) {
+export async function validarCalidadHasta(notaCalidadHastaId?: number | null, notaCondicionHastaId?: number | null) {
   if (notaCalidadHastaId != null && !(await repo.getNotaCalidad(notaCalidadHastaId))) {
     throw new ValidationError('La Nota de Calidad "hasta" seleccionada no existe o está bloqueada')
   }
@@ -94,7 +94,7 @@ async function validarDelCliente(clienteId: number, entidadId: number, rol: 'NOT
   throw new ValidationError(`El ${label} seleccionado no está asociado al cliente (revisa la ficha del cliente)`)
 }
 
-async function validarReferenciasHeader(r: ReferenciasHeader, validar: ValidarRelaciones = VALIDAR_TODO) {
+export async function validarReferenciasHeader(r: ReferenciasHeader, validar: ValidarRelaciones = VALIDAR_TODO) {
   const entidadIds = [r.clienteId, r.exportadorId, r.notifyId, r.consignatarioId].filter(
     (v): v is number => v != null,
   )
@@ -208,7 +208,7 @@ async function validarReferenciasHeader(r: ReferenciasHeader, validar: ValidarRe
 }
 
 // Devuelve la etiqueta (Marca) ya resuelta para persistir en la línea.
-async function validarDetalle(data: NotaVentaDetalleCreateInput): Promise<{ etiquetaId: number }> {
+export async function validarDetalle(data: Omit<NotaVentaDetalleCreateInput, 'precio'>): Promise<{ etiquetaId: number }> {
   const especie = await repo.getEspecie(data.especieId)
   if (!especie) throw new ValidationError('La especie seleccionada no existe o está bloqueada')
 
@@ -376,7 +376,7 @@ export async function crearNotaVenta(body: NotaVentaCreateInput, creadoPor: stri
 
 // Exportador por defecto obligatorio (2026-11-30): la entidad EXPORTADORA de la
 // empresa activa. Si no existe, el error indica cómo resolverlo.
-async function exportadorPorDefectoObligatorio(): Promise<number> {
+export async function exportadorPorDefectoObligatorio(): Promise<number> {
   const porDefecto = await repo.getExportadorPorDefecto()
   if (!porDefecto) {
     throw new ValidationError(
