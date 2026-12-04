@@ -24,7 +24,7 @@ export async function obtenerLote(req: FastifyRequest, reply: FastifyReply) {
 export async function editarLote(req: FastifyRequest, reply: FastifyReply) {
   const { id } = palletParamsSchema.parse(req.params)
   const body = loteEditarSchema.parse(req.body)
-  const lote = await service.editarLote(id, body)
+  const lote = await service.editarLote(id, body, req.fasUserId!)
   return reply.send({ data: lote })
 }
 

@@ -158,7 +158,7 @@ export async function actualizarLinea(ordenCompraMaterialId: number, lineaId: nu
   return repo.updateLinea(ordenCompraMaterialId, lineaId, body)
 }
 
-export async function eliminarLinea(ordenCompraMaterialId: number, lineaId: number) {
+export async function eliminarLinea(ordenCompraMaterialId: number, lineaId: number, userId: string) {
   await obtenerLineaDeOrden(ordenCompraMaterialId, lineaId)
-  await repo.removeLinea(lineaId, ordenCompraMaterialId)
+  await repo.removeLinea(lineaId, ordenCompraMaterialId, userId)
 }

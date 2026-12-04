@@ -297,10 +297,10 @@ export async function descargarLogo(empresaId: number) {
   return logo
 }
 
-export async function eliminarLogo(empresaId: number) {
+export async function eliminarLogo(empresaId: number, userId: string) {
   const empresa = await repo.findEmpresaById(empresaId)
   if (!empresa) throw new NotFoundError('Empresa', String(empresaId))
-  await repo.deleteLogo(empresaId)
+  await repo.deleteLogo(empresaId, userId)
 }
 
 // ─── Términos de la Orden de Compra (2026-11-06, PDF OC v3) ───────────────────

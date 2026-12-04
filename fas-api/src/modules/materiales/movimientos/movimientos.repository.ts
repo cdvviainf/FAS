@@ -22,6 +22,7 @@ const includeDetalle = {
   bodegaOrigen: { select: { id: true, codigo: true, descripcion: true } },
   bodegaDestino: { select: { id: true, codigo: true, descripcion: true } },
   detalle: {
+    where: { eliminadoEn: null },
     include: { articulo: { select: { id: true, codigo: true, descripcion: true } } },
   },
   // R23: permite al frontend saber si esta recepción ya fue anulada
@@ -94,7 +95,7 @@ export async function getMovimientoParaDte(id: number) {
       placaRemolque: true,
       tipoMovimiento: { select: { emiteDTE: true, indTrasladoSii: true } },
       transporteEntidad: { select: { razonSocial: true, identificador: true } },
-      detalle: { select: { cantidad: true, articulo: { select: { descripcion: true } } } },
+      detalle: { where: { eliminadoEn: null }, select: { cantidad: true, articulo: { select: { descripcion: true } } } },
     },
   })
 }
@@ -222,7 +223,7 @@ export async function addLineasDetalleBulk(
 }
 
 export async function getLineaDetalleById(detalleId: number) {
-  return prisma.movimientoDetalle.findUnique({ where: { id: detalleId } })
+  return prisma.movimientoDetalle.findFirst({ where: { id: detalleId, eliminadoEn: null } })
 }
 
 export async function updateLineaDetalle(movimientoId: number, detalleId: number, data: MovimientoDetalleInput) {
@@ -236,10 +237,11 @@ export async function updateLineaDetalle(movimientoId: number, detalleId: number
   })
 }
 
-export async function removeLineaDetalle(movimientoId: number, detalleId: number) {
+// Soft delete (2026-12-04): la línea queda marcada; nunca se borra físicamente.
+export async function removeLineaDetalle(movimientoId: number, detalleId: number, eliminadoPor: string) {
   await prisma.$transaction(async (tx) => {
     await lockYVerificarBorrador(tx, movimientoId)
-    await tx.movimientoDetalle.delete({ where: { id: detalleId } })
+    await tx.movimientoDetalle.update({ where: { id: detalleId }, data: { eliminadoEn: new Date(), eliminadoPor } })
   })
 }
 
@@ -414,6 +416,7 @@ async function detallesConfirmadosEnBodegas(
   if (bodegaIds.length === 0) return []
   return db.movimientoDetalle.findMany({
     where: {
+      eliminadoEn: null,
       ...(filtros.articuloIds ? { articuloId: { in: filtros.articuloIds } } : {}),
       // R8: solo los artículos con control de stock mueven saldo.
       articulo: { controlaStock: true },
@@ -567,7 +570,7 @@ async function validarYCerrarOrdenCompraMaterial(
 
   const oc = await tx.ordenCompraMaterial.findFirst({
     where: { id: ordenCompraMaterialId, eliminadoEn: null },
-    include: { lineas: { select: { articuloId: true, cantidad: true, precioUnitario: true, articulo: { select: { codigo: true } } } } },
+    include: { lineas: { where: { eliminadoEn: null }, select: { articuloId: true, cantidad: true, precioUnitario: true, articulo: { select: { codigo: true } } } } },
   })
   if (!oc) throw new ValidationError('La Orden de Compra de Materiales vinculada ya no existe (R22)')
   if (oc.estado !== 'EMITIDA') {
@@ -650,7 +653,7 @@ export async function confirmarMovimientoTransaccional(movimientoId: number) {
 
     const movimiento = await tx.movimiento.findFirst({
       where: { id: movimientoId, eliminadoEn: null },
-      include: { detalle: true },
+      include: { detalle: { where: { eliminadoEn: null } } },
     })
     if (!movimiento) throw new ValidationError('El movimiento ya no existe')
     if (movimiento.estado !== 'BORRADOR') throw new ValidationError('El movimiento ya fue confirmado')
@@ -780,7 +783,7 @@ export async function anularRecepcionTransaccional(movimientoOriginalId: number,
 
     const original = await tx.movimiento.findFirst({
       where: { id: movimientoOriginalId, eliminadoEn: null },
-      include: { detalle: true, tipoMovimiento: { select: { clase: true } } },
+      include: { detalle: { where: { eliminadoEn: null } }, tipoMovimiento: { select: { clase: true } } },
     })
     if (!original) throw new ValidationError('El movimiento ya no existe')
     if (original.estado !== 'CONFIRMADO') throw new ValidationError('Solo se puede anular un movimiento CONFIRMADO (R23)')

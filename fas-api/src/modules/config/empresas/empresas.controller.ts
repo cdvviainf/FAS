@@ -117,7 +117,7 @@ export async function descargarLogo(req: FastifyRequest, reply: FastifyReply) {
 
 export async function eliminarLogo(req: FastifyRequest, reply: FastifyReply) {
   const { id } = empresaIdParamSchema.parse(req.params)
-  await service.eliminarLogo(id)
+  await service.eliminarLogo(id, req.fasUserId!)
   return reply.status(204).send()
 }
 

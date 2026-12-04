@@ -57,6 +57,7 @@ CREATE VIEW public.th_embarques
             sum(pl0.cajas)::numeric AS cajas_pallet,
             count(*)::numeric AS lineas_pallet
            FROM pallet_lineas pl0
+          WHERE pl0."eliminadoEn" IS NULL
           GROUP BY pl0."palletId"
         ), csg_productor AS (
          SELECT pr0."empresaId",
@@ -90,7 +91,7 @@ CREATE VIEW public.th_embarques
             COALESCE(prod."razonSocial", prod.descripcion) AS productor_razon_social,
             pl."fechaEmbalaje"::date AS fecha_embalaje
            FROM pallets p
-             JOIN pallet_lineas pl ON pl."palletId" = p.id
+             JOIN pallet_lineas pl ON pl."palletId" = p.id AND pl."eliminadoEn" IS NULL
              JOIN pallet_tot pt ON pt."palletId" = p.id
              JOIN especies esp ON esp.id = pl."especieId"
              JOIN variedades var ON var.id = pl."variedadId"
@@ -138,7 +139,7 @@ CREATE VIEW public.th_embarques
             documentos_dte.folio,
             documentos_dte.estado
            FROM documentos_dte
-          WHERE documentos_dte."origenTipo" = 'embarque'::text AND documentos_dte."tipoDte" = 52
+          WHERE documentos_dte."origenTipo" = 'embarque'::text AND documentos_dte."tipoDte" = 52 AND documentos_dte."eliminadoEn" IS NULL
         ), factura AS (
          SELECT DISTINCT ON (f."empresaId", f."embarqueId") f."empresaId",
             f."embarqueId",

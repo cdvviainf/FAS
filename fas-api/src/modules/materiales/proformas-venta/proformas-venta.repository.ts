@@ -160,7 +160,7 @@ export async function createProformaMaterial(data: ProformaMaterialCreateInput, 
       include: {
         tipoMovimiento: { select: { clase: true, generaProforma: true } },
         entidad: { select: { id: true, tipos: true } },
-        detalle: { select: { articuloId: true, cantidad: true } },
+        detalle: { where: { eliminadoEn: null }, select: { articuloId: true, cantidad: true } },
         proformasMaterial: { where: { estado: { not: 'ANULADA' } }, select: { id: true } },
       },
     })

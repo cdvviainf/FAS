@@ -101,6 +101,7 @@ const includeDetalle = {
     orderBy: { id: 'asc' as const },
   },
   adjuntos: {
+    where: { eliminadoEn: null },
     select: { id: true, nombre: true, mime: true, tamano: true, etapa: true, subidoEn: true, subidoPor: true },
     orderBy: { subidoEn: 'asc' as const },
   },
@@ -652,7 +653,7 @@ export async function createAdjunto(
 
 export async function getAdjuntoMeta(solicitudId: number, adjuntoId: number) {
   return prisma.solicitudInspeccionAdjunto.findFirst({
-    where: { id: adjuntoId, solicitudId },
+    where: { id: adjuntoId, solicitudId, eliminadoEn: null },
   })
 }
 
@@ -660,7 +661,7 @@ export async function getAdjuntoMeta(solicitudId: number, adjuntoId: number) {
 // orden de subida. Solo los ids pedidos que sigan existiendo.
 export async function getAdjuntosParaCorreo(solicitudId: number, ids: number[]) {
   const filas = await prisma.solicitudInspeccionAdjunto.findMany({
-    where: { solicitudId, id: { in: ids } },
+    where: { solicitudId, id: { in: ids }, eliminadoEn: null },
     select: { nombre: true, mime: true, contenido: { select: { datos: true } } },
     orderBy: { subidoEn: 'asc' },
   })
@@ -673,9 +674,9 @@ export async function getAdjuntoContenido(adjuntoId: number) {
   })
 }
 
-export async function deleteAdjunto(adjuntoId: number) {
-  // Delete físico: el contenido cae en cascada. Los adjuntos no son entidad de negocio principal.
-  return prisma.solicitudInspeccionAdjunto.delete({ where: { id: adjuntoId } })
+export async function deleteAdjunto(adjuntoId: number, eliminadoPor: string) {
+  // Soft delete (2026-12-04): nunca se borra físicamente; el contenido se conserva.
+  return prisma.solicitudInspeccionAdjunto.update({ where: { id: adjuntoId }, data: { eliminadoEn: new Date(), eliminadoPor } })
 }
 
 // ─── Auxiliares para validación ──────────────────────────────────────────────

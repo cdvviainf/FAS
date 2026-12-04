@@ -58,7 +58,7 @@ export async function updateParametro(req: FastifyRequest, reply: FastifyReply) 
 
 export async function removeParametro(req: FastifyRequest, reply: FastifyReply) {
   const { id, parametroId } = integracionParametroParamsSchema.parse(req.params)
-  await service.eliminarParametro(id, parametroId)
+  await service.eliminarParametro(id, parametroId, req.fasUserId!)
   return reply.status(204).send()
 }
 

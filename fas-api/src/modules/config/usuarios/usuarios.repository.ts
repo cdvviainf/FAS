@@ -12,7 +12,7 @@ const usuarioSelect = {
   esInspectorCalidad: true,
   empresaPredeterminadaId: true,
   // Solo presencia de la firma (nunca el binario) → se aplana a `tieneFirma`.
-  firma: { select: { usuarioId: true } },
+  firma: { select: { usuarioId: true, eliminadoEn: true } },
   creadoEn: true,
   actualizadoEn: true,
   perfil: { select: { id: true, codigo: true, descripcion: true } },
@@ -29,9 +29,9 @@ const usuarioSelect = {
 // se aplana a `empresas: [{...}]` (los Empresa en sí), que es la forma que
 // consume el frontend.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function mapUsuario<T extends { empresas: { empresa: any }[]; firma: { usuarioId: string } | null }>(row: T) {
+function mapUsuario<T extends { empresas: { empresa: any }[]; firma: { usuarioId: string; eliminadoEn: Date | null } | null }>(row: T) {
   const { empresas, firma, ...rest } = row
-  return { ...rest, tieneFirma: firma != null, empresas: empresas.map((ue) => ue.empresa) }
+  return { ...rest, tieneFirma: firma != null && firma.eliminadoEn == null, empresas: empresas.map((ue) => ue.empresa) }
 }
 
 export async function findAllUsuarios(page: number, limit: number, q?: string, perfilId?: number, esResponsableVenta?: boolean) {
@@ -209,7 +209,7 @@ export async function upsertAvatar(id: string, data: { mime: string; tamano: num
     await tx.usuarioAvatar.upsert({
       where: { usuarioId: id },
       create: { usuarioId: id, mime: data.mime, tamano: data.tamano, datos: data.datos },
-      update: { mime: data.mime, tamano: data.tamano, datos: data.datos },
+      update: { mime: data.mime, tamano: data.tamano, datos: data.datos, eliminadoEn: null, eliminadoPor: null },
     })
     const row = await tx.usuario.update({
       where: { id },
@@ -221,12 +221,13 @@ export async function upsertAvatar(id: string, data: { mime: string; tamano: num
 }
 
 export async function getAvatarContenido(id: string) {
-  return prisma.usuarioAvatar.findUnique({ where: { usuarioId: id } })
+  return prisma.usuarioAvatar.findFirst({ where: { usuarioId: id, eliminadoEn: null } })
 }
 
-export async function deleteAvatar(id: string) {
+// Soft delete (2026-12-04).
+export async function deleteAvatar(id: string, eliminadoPor: string) {
   return prisma.$transaction(async (tx) => {
-    await tx.usuarioAvatar.deleteMany({ where: { usuarioId: id } })
+    await tx.usuarioAvatar.updateMany({ where: { usuarioId: id, eliminadoEn: null }, data: { eliminadoEn: new Date(), eliminadoPor } })
     await tx.usuario.update({ where: { id }, data: { imagenUrl: null } })
   })
 }
@@ -240,7 +241,7 @@ export async function upsertFirma(id: string, data: { mime: string; tamano: numb
     await tx.usuarioFirma.upsert({
       where: { usuarioId: id },
       create: { usuarioId: id, mime: data.mime, tamano: data.tamano, datos: data.datos },
-      update: { mime: data.mime, tamano: data.tamano, datos: data.datos, creadoEn: new Date() },
+      update: { mime: data.mime, tamano: data.tamano, datos: data.datos, creadoEn: new Date(), eliminadoEn: null, eliminadoPor: null },
     })
     const row = await tx.usuario.findFirstOrThrow({ where: { id }, select: usuarioSelect })
     return mapUsuario(row)
@@ -248,11 +249,12 @@ export async function upsertFirma(id: string, data: { mime: string; tamano: numb
 }
 
 export async function getFirmaContenido(id: string) {
-  return prisma.usuarioFirma.findUnique({ where: { usuarioId: id } })
+  return prisma.usuarioFirma.findFirst({ where: { usuarioId: id, eliminadoEn: null } })
 }
 
-export async function deleteFirma(id: string) {
-  return prisma.usuarioFirma.deleteMany({ where: { usuarioId: id } })
+// Soft delete (2026-12-04).
+export async function deleteFirma(id: string, eliminadoPor: string) {
+  return prisma.usuarioFirma.updateMany({ where: { usuarioId: id, eliminadoEn: null }, data: { eliminadoEn: new Date(), eliminadoPor } })
 }
 
 export async function softDeleteUsuario(id: string, deletedBy: string) {

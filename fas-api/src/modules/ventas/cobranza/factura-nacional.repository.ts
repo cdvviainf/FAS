@@ -585,14 +585,14 @@ export interface ActualizarBorradorData {
   lineas?: LineaPersistir[]
 }
 
-export async function actualizarBorrador(id: number, data: ActualizarBorradorData) {
+export async function actualizarBorrador(id: number, data: ActualizarBorradorData, actualizadoPor: string) {
   return prisma.$transaction(async (tx) => {
     // Lock del origen DTE: la edición del borrador y la invalidación de su DTE
     // temporal descartable son atómicas, sin ventana con otra firma.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_DOCUMENTO_DTE_EMISION}::int, hashtext(${`${ORIGEN_TIPO_DTE}:${id}`}))`
 
     const dteEnCurso = await tx.documentoDte.findFirst({
-      where: { origenTipo: ORIGEN_TIPO_DTE, origenId: id, estado: { in: ['EMITIENDO', 'GENERANDO', 'GENERADO'] } },
+      where: { eliminadoEn: null, origenTipo: ORIGEN_TIPO_DTE, origenId: id, estado: { in: ['EMITIENDO', 'GENERANDO', 'GENERADO'] } },
       select: { estado: true },
     })
     if (dteEnCurso) {
@@ -624,8 +624,9 @@ export async function actualizarBorrador(id: number, data: ActualizarBorradorDat
     })
     // Descarta el DTE temporal descartable (nunca en vuelo/timbrado): el borrador
     // cambió, "Enviar borrador al SII" reconstruirá uno fresco.
-    await tx.documentoDte.deleteMany({
-      where: { origenTipo: ORIGEN_TIPO_DTE, origenId: id, estado: { in: ['TEMPORAL_CREADO', 'ERROR', 'PENDIENTE'] } },
+    await tx.documentoDte.updateMany({
+      where: { origenTipo: ORIGEN_TIPO_DTE, origenId: id, eliminadoEn: null, estado: { in: ['TEMPORAL_CREADO', 'ERROR', 'PENDIENTE'] } },
+      data: { eliminadoEn: new Date(), eliminadoPor: actualizadoPor },
     })
     return factura
   })
@@ -818,14 +819,15 @@ export async function anularFactura(id: number, userId: string) {
       throw new ValidationError('No se puede anular una Factura ya aprobada (timbrada) — requiere una Nota de Crédito (próxima fase)')
     }
     const dteEnCurso = await tx.documentoDte.findFirst({
-      where: { origenTipo: ORIGEN_TIPO_DTE, origenId: id, estado: { in: ['EMITIENDO', 'GENERANDO', 'GENERADO'] } },
+      where: { eliminadoEn: null, origenTipo: ORIGEN_TIPO_DTE, origenId: id, estado: { in: ['EMITIENDO', 'GENERANDO', 'GENERADO'] } },
       select: { estado: true },
     })
     if (dteEnCurso) {
       throw new ValidationError('No se puede anular la Factura: su timbrado ante el SII está en curso o ya fue emitido. Recarga la página.')
     }
-    await tx.documentoDte.deleteMany({
-      where: { origenTipo: ORIGEN_TIPO_DTE, origenId: id, estado: { in: ['TEMPORAL_CREADO', 'ERROR', 'PENDIENTE'] } },
+    await tx.documentoDte.updateMany({
+      where: { origenTipo: ORIGEN_TIPO_DTE, origenId: id, eliminadoEn: null, estado: { in: ['TEMPORAL_CREADO', 'ERROR', 'PENDIENTE'] } },
+      data: { eliminadoEn: new Date(), eliminadoPor: userId },
     })
     return tx.facturaNacional.update({
       where: { id },

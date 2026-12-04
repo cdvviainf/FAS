@@ -70,7 +70,7 @@ export async function descargarAvatar(req: FastifyRequest, reply: FastifyReply) 
 
 export async function eliminarAvatar(req: FastifyRequest, reply: FastifyReply) {
   const { id } = usuarioIdParamSchema.parse(req.params)
-  await service.eliminarAvatar(id)
+  await service.eliminarAvatar(id, req.fasUserId!)
   return reply.status(204).send()
 }
 
@@ -97,6 +97,6 @@ export async function descargarFirma(req: FastifyRequest, reply: FastifyReply) {
 
 export async function eliminarFirma(req: FastifyRequest, reply: FastifyReply) {
   const { id } = usuarioIdParamSchema.parse(req.params)
-  await service.eliminarFirma(id)
+  await service.eliminarFirma(id, req.fasUserId!)
   return reply.status(204).send()
 }

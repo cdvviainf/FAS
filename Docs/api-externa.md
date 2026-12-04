@@ -194,10 +194,11 @@ Respuestas: `201` creado / `200` reemplazado, con `{ data: { id, folio, codigoEx
 Reglas de bloqueo (→ `409 CONFLICT`):
 - **R-EXT-1** Cierre cerrado (`cerradoEn`) — reabrir en la app.
 - **R-EXT-2** Cierre con Embarque asociado.
-- **R-EXT-3** Alguna línea referenciada por una línea de Orden de Compra (incluso de OC anulada: la FK es Restrict).
+- **R-EXT-3** Alguna línea con cajas comprometidas por una Orden de Compra **vigente** (no eliminada).
 
-(El reemplazo de líneas borra y recrea; por eso se exige que ninguna línea esté
-referenciada.) Cada cliente solo crea/reemplaza **sus** cierres: el mismo
+(El reemplazo de líneas elimina con **soft delete** las líneas actuales y crea las
+nuevas — 2026-12-04; las líneas de OC eliminadas conservan su referencia a la
+línea eliminada.) Cada cliente solo crea/reemplaza **sus** cierres: el mismo
 `codigoExterno` en dos clientes son Cierres distintos.
 
 Atomicidad: cabecera, líneas, calibres y snapshot de cuotas de pago (R12) en una

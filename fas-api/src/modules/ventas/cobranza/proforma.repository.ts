@@ -66,6 +66,7 @@ export async function getPalletsReservadosConDetalle(embarqueId: number) {
       notaCalidad: { select: { orden: true } },
       notaCondicion: { select: { orden: true } },
       lineas: {
+        where: { eliminadoEn: null },
         select: {
           especieId: true,
           especie: { select: mantenedorSelect },
@@ -95,6 +96,7 @@ export async function getNotaVentaParaPrecios(notaVentaId: number) {
     where: { id: notaVentaId, eliminadoEn: null },
     select: {
       detalles: {
+        where: { eliminadoEn: null },
         select: {
           especieId: true,
           variedadId: true,

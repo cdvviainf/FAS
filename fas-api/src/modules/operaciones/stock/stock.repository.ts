@@ -26,6 +26,7 @@ export async function listPalletsConLineas(temporadaId?: number) {
       notaCalidad: { select: mantenedorSelect },
       notaCondicion: { select: mantenedorSelect },
       lineas: {
+        where: { eliminadoEn: null },
         include: {
           especie: { select: mantenedorSelect },
           variedad: { select: mantenedorSelect },
@@ -91,6 +92,7 @@ export async function getLoteParaEditar(id: number) {
       notaCondicionId: true,
       completo: true,
       lineas: {
+        where: { eliminadoEn: null },
         select: {
           id: true,
           especieId: true,
@@ -174,8 +176,8 @@ export async function softDeletePallet(id: number, eliminadoPor: string): Promis
 }
 
 // Reemplaza el lote (pallet + líneas) en una transacción. Las líneas con `id`
-// existente se actualizan; las existentes ausentes del payload se eliminan; las
-// sin `id` se crean.
+// existente se actualizan; las existentes ausentes del payload se eliminan con
+// soft delete (2026-12-04, nunca borrado físico); las sin `id` se crean.
 //
 // Integridad concurrente (FAS-DEV-QA-R1-003): el reclamo del pallet es atómico —
 // el updateMany condicionado a `embarqueId: null` toma el lock de la fila y
@@ -183,7 +185,7 @@ export async function softDeletePallet(id: number, eliminadoPor: string): Promis
 // primero, cuenta 0 y se aborta toda la transacción (líneas incluidas).
 // Integridad de líneas (FAS-DEV-QA-R1-004): cada `id` enviado debe pertenecer al
 // pallet y no repetirse; cada update debe afectar exactamente una fila.
-export async function editarLote(id: number, data: LoteEditarInput) {
+export async function editarLote(id: number, data: LoteEditarInput, userId: string) {
   // Las escrituras van en la transacción; la relectura de la respuesta se hace
   // DESPUÉS del commit (FAS-DEV-QA-R2-008) — leer con el cliente global dentro
   // de la tx no vería las escrituras aún no confirmadas y devolvería el lote
@@ -206,7 +208,7 @@ export async function editarLote(id: number, data: LoteEditarInput) {
       throw new ValidationError('El lote fue reservado a un Embarque mientras se editaba — recarga e intenta de nuevo')
     }
 
-    const existentes = await tx.palletLinea.findMany({ where: { palletId: id }, select: { id: true } })
+    const existentes = await tx.palletLinea.findMany({ where: { eliminadoEn: null, palletId: id }, select: { id: true } })
     const existentesSet = new Set(existentes.map((e) => e.id))
     const idsConId = data.lineas.filter((l) => l.id != null).map((l) => l.id!)
     // Cada id enviado debe pertenecer al pallet y no repetirse.
@@ -220,7 +222,10 @@ export async function editarLote(id: number, data: LoteEditarInput) {
     const idsPayload = new Set(idsConId)
     const aEliminar = existentes.filter((e) => !idsPayload.has(e.id)).map((e) => e.id)
     if (aEliminar.length > 0) {
-      await tx.palletLinea.deleteMany({ where: { id: { in: aEliminar }, palletId: id } })
+      await tx.palletLinea.updateMany({
+        where: { id: { in: aEliminar }, palletId: id, eliminadoEn: null },
+        data: { eliminadoEn: new Date(), eliminadoPor: userId },
+      })
     }
 
     for (const l of data.lineas) {
@@ -237,7 +242,7 @@ export async function editarLote(id: number, data: LoteEditarInput) {
         predioId: l.predioId ?? null,
       }
       if (l.id != null) {
-        const upd = await tx.palletLinea.updateMany({ where: { id: l.id, palletId: id }, data: datos })
+        const upd = await tx.palletLinea.updateMany({ where: { eliminadoEn: null, id: l.id, palletId: id }, data: datos })
         if (upd.count !== 1) throw new ValidationError('No se pudo actualizar una de las líneas del lote — recarga e intenta de nuevo')
       } else {
         await tx.palletLinea.create({ data: { palletId: id, ...datos } })

@@ -478,10 +478,10 @@ export async function actualizarLinea(ordenCompraId: number, lineaId: number, bo
   return repo.updateLinea(ordenCompraId, lineaId, { ...normalizada, etiquetaId }, orden.modalidad)
 }
 
-export async function eliminarLinea(ordenCompraId: number, lineaId: number) {
+export async function eliminarLinea(ordenCompraId: number, lineaId: number, userId: string) {
   const { orden } = await obtenerLineaDeOrdenCompra(ordenCompraId, lineaId)
   assertEditable(orden)
-  await repo.removeLinea(lineaId, ordenCompraId)
+  await repo.removeLinea(lineaId, ordenCompraId, userId)
 }
 
 // Alimenta la grilla del formulario de OC al elegir un Cierre Comercial

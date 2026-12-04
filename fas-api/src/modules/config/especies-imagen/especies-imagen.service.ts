@@ -36,7 +36,7 @@ export async function descargarImagen(especieId: number) {
   return imagen
 }
 
-export async function eliminarImagen(especieId: number) {
+export async function eliminarImagen(especieId: number, userId: string) {
   await verificarEspecie(especieId)
-  await repo.deleteImagenEspecie(especieId)
+  await repo.deleteImagenEspecie(especieId, userId)
 }

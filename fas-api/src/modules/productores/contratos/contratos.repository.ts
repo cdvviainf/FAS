@@ -21,6 +21,7 @@ const includeDetalle = {
     },
   },
   adjuntos: {
+    where: { eliminadoEn: null },
     select: { id: true, nombre: true, mime: true, tamano: true, subidoEn: true, subidoPor: true },
     orderBy: { subidoEn: 'desc' as const },
   },
@@ -129,15 +130,15 @@ export async function agregarAdjunto(
 }
 
 export async function getAdjunto(contratoId: number, adjuntoId: number) {
-  return prisma.productorContratoAdjunto.findFirst({ where: { id: adjuntoId, contratoId } })
+  return prisma.productorContratoAdjunto.findFirst({ where: { id: adjuntoId, contratoId, eliminadoEn: null } })
 }
 
 export async function getAdjuntoContenido(adjuntoId: number) {
   return prisma.productorContratoAdjuntoContenido.findUnique({ where: { adjuntoId } })
 }
 
-export async function eliminarAdjunto(adjuntoId: number) {
-  await prisma.productorContratoAdjunto.delete({ where: { id: adjuntoId } })
+export async function eliminarAdjunto(adjuntoId: number, eliminadoPor: string) {
+  await prisma.productorContratoAdjunto.update({ where: { id: adjuntoId }, data: { eliminadoEn: new Date(), eliminadoPor } })
 }
 
 // ─── Referencias ─────────────────────────────────────────────────────────────

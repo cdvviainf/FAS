@@ -35,6 +35,7 @@ async function idsPorReceptor(texto: string): Promise<number[]> {
   const filas = await prisma.$queryRaw<Array<{ id: number }>>(Prisma.sql`
     SELECT "id" FROM "documentos_dte"
     WHERE "empresaId" = ${empresaId}
+      AND "eliminadoEn" IS NULL
       AND "estado" = 'GENERADO'
       AND ("rutReceptor" ILIKE ${patron}
         OR ("payloadEnviado" #>> '{Encabezado,Receptor,RznSocRecep}') ILIKE ${patron})
@@ -45,6 +46,7 @@ async function idsPorReceptor(texto: string): Promise<number[]> {
 export async function listarFirmados(f: MonitorDteListQuery) {
   const ids = f.receptor ? await idsPorReceptor(f.receptor) : null
   const where: Prisma.DocumentoDteWhereInput = {
+    eliminadoEn: null,
     estado: 'GENERADO',
     folio: { not: null },
     ...(f.tipoDte ? { tipoDte: f.tipoDte } : {}),
@@ -111,7 +113,7 @@ export async function getOrigenes(porTipo: Map<string, number[]>) {
 
 export async function getFirmadoById(id: number) {
   return prisma.documentoDte.findFirst({
-    where: { id, estado: 'GENERADO' },
+    where: { eliminadoEn: null, id, estado: 'GENERADO' },
     select: { id: true, origenTipo: true, origenId: true, tipoDte: true, folio: true, rutEmisor: true, xml: true, estadoSii: true },
   })
 }

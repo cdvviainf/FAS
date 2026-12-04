@@ -194,9 +194,9 @@ export async function descargarAvatar(id: string) {
   return { mime: avatar.mime, datos: Buffer.from(avatar.datos) }
 }
 
-export async function eliminarAvatar(id: string) {
+export async function eliminarAvatar(id: string, userId: string) {
   await obtenerUsuario(id)
-  await repo.deleteAvatar(id)
+  await repo.deleteAvatar(id, userId)
 }
 
 // ─── Firma (2026-11-05) ──────────────────────────────────────────────────────
@@ -235,9 +235,9 @@ export async function descargarFirma(id: string) {
   return { mime: firma.mime, datos: Buffer.from(firma.datos) }
 }
 
-export async function eliminarFirma(id: string) {
+export async function eliminarFirma(id: string, userId: string) {
   await obtenerUsuario(id)
-  await repo.deleteFirma(id)
+  await repo.deleteFirma(id, userId)
 }
 
 export async function cambiarPassword(id: string, input: CambiarPasswordInput) {

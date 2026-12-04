@@ -408,7 +408,7 @@ export async function crearBorradorDesdeEmbarque(embarqueId: number, userId: str
   }
 }
 
-export async function actualizarBorrador(id: number, body: FacturaNacionalActualizarInput) {
+export async function actualizarBorrador(id: number, body: FacturaNacionalActualizarInput, userId: string) {
   const factura = await repo.getFacturaActivaById(id)
   if (!factura) throw new NotFoundError('Factura Nacional', String(id))
   if (factura.estado !== 'BORRADOR') throw new ValidationError('Solo se puede editar una Factura en estado Borrador')
@@ -486,7 +486,7 @@ export async function actualizarBorrador(id: number, body: FacturaNacionalActual
   }
   // El repo descarta el DTE temporal descartable al editar (atómico, bajo lock),
   // así que al reenviar se reconstruye con los datos nuevos.
-  return repo.actualizarBorrador(id, data)
+  return repo.actualizarBorrador(id, data, userId)
 }
 
 // Venta nacional: el Embarque de origen debe seguir despachado (no anulado) y

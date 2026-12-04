@@ -84,7 +84,7 @@ CREATE VIEW public.th_gc
     facp.precio_origen AS precio_factura_moneda_origen,
     round(pl.cajas * facp.precio_origen, 2) AS total_factura_moneda_origen
    FROM pallets p
-     JOIN pallet_lineas pl ON pl."palletId" = p.id
+     JOIN pallet_lineas pl ON pl."palletId" = p.id AND pl."eliminadoEn" IS NULL
      JOIN embarques e ON e."empresaId" = p."empresaId" AND e.id = p."embarqueId" AND e."eliminadoEn" IS NULL
      JOIN notas_venta nv ON nv."empresaId" = e."empresaId" AND nv.id = e."notaVentaId" AND nv."eliminadoEn" IS NULL
      JOIN empresas emp ON emp.id = e."empresaId"
@@ -114,6 +114,7 @@ CREATE VIEW public.th_gc
                     max((ocl."etiquetaId" IS NOT NULL)::int) OVER () AS max_especifica
                FROM orden_compra_linea ocl
               WHERE ocl."ordenCompraId" = oc.id
+                AND ocl."eliminadoEn" IS NULL
                 AND ocl."especieId" = pl."especieId"
                 AND ocl."variedadId" = pl."variedadId"
                 AND ocl."articuloId" = pl."articuloId"
@@ -132,6 +133,7 @@ CREATE VIEW public.th_gc
            LEFT JOIN notas_calidad nch ON nch.id = nvd."notaCalidadHastaId"
            LEFT JOIN notas_condicion ncoh ON ncoh.id = nvd."notaCondicionHastaId"
           WHERE nvd."notaVentaId" = nv.id
+            AND nvd."eliminadoEn" IS NULL
             AND nvd."especieId" = pl."especieId"
             AND nvd."variedadId" = pl."variedadId"
             AND nvd."articuloId" = pl."articuloId"

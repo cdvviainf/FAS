@@ -34,7 +34,7 @@ export async function getEmpresaParaDocumento(id: number) {
         orderBy: [{ esPorDefecto: 'desc' }, { codigo: 'asc' }],
         take: 1,
       },
-      logo: { select: { mime: true, datos: true } },
+      logo: { select: { mime: true, datos: true, eliminadoEn: true } },
     },
   })
 }
@@ -43,8 +43,9 @@ export async function getEmpresaParaDocumento(id: number) {
 // que le llega (Etapa 4 §5: "prohibido formatear a mano dentro de una
 // plantilla"). null si la empresa no tiene logo subido (mantenedor de
 // Empresas, pestaña Logo).
-export function logoDataUri(logo: { mime: string; datos: Buffer } | null | undefined): string | null {
-  if (!logo) return null
+export function logoDataUri(logo: { mime: string; datos: Buffer; eliminadoEn?: Date | null } | null | undefined): string | null {
+  // Logo eliminado (soft delete, 2026-12-04) = sin logo.
+  if (!logo || logo.eliminadoEn) return null
   return `data:${logo.mime};base64,${logo.datos.toString('base64')}`
 }
 
@@ -53,7 +54,7 @@ export function logoDataUri(logo: { mime: string; datos: Buffer } | null | undef
 // cargada (Usuarios → Firma) o si no hay usuario.
 export async function firmaDataUri(usuarioId: string | null | undefined): Promise<string | null> {
   if (!usuarioId) return null
-  const firma = await prisma.usuarioFirma.findUnique({ where: { usuarioId }, select: { mime: true, datos: true } })
+  const firma = await prisma.usuarioFirma.findFirst({ where: { usuarioId, eliminadoEn: null }, select: { mime: true, datos: true } })
   if (!firma) return null
   return `data:${firma.mime};base64,${Buffer.from(firma.datos).toString('base64')}`
 }
@@ -63,7 +64,7 @@ export async function firmaDataUri(usuarioId: string | null | undefined): Promis
 // pasa la "primera especie por ID" del documento (menor id del maestro).
 export async function getEspecieImagenDataUri(especieId: number | null | undefined): Promise<string | null> {
   if (especieId == null) return null
-  const img = await prisma.especieImagen.findUnique({ where: { especieId }, select: { mime: true, datos: true } })
+  const img = await prisma.especieImagen.findFirst({ where: { especieId, eliminadoEn: null }, select: { mime: true, datos: true } })
   return img ? `data:${img.mime};base64,${Buffer.from(img.datos).toString('base64')}` : null
 }
 
@@ -203,7 +204,7 @@ export async function contarPalletsEmbarque(embarqueId: number) {
 
 export async function getPesosEmbarque(embarqueId: number) {
   return prisma.palletLinea.findMany({
-    where: { pallet: { embarqueId } },
+    where: { eliminadoEn: null, pallet: { embarqueId } },
     select: { cajas: true, articulo: { select: { kgNetoEnvase: true, kgBrutoEnvase: true } } },
   })
 }

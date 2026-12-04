@@ -186,6 +186,10 @@ model UsuarioAvatar {
   datos     Bytes
   creadoEn  DateTime @default(now())
 
+  // Soft delete (2026-12-04, Fase 1 sin borrado físico): toda lectura filtra eliminadoEn = null.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
+
   @@map("usuarios_avatar")
 }
 
@@ -199,6 +203,10 @@ model UsuarioFirma {
   datos     Bytes
   creadoEn  DateTime @default(now())
 
+  // Soft delete (2026-12-04, Fase 1 sin borrado físico): toda lectura filtra eliminadoEn = null.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
+
   @@map("usuarios_firma")
 }
 
@@ -208,41 +216,41 @@ model UsuarioFirma {
 // se crea el modelo de Empresa + membresía de usuarios. El scoping por
 // `empresaId` en el resto de las tablas se agrega en la fase de tenancy.
 model Empresa {
-  id                       Int       @id @default(autoincrement())
-  codigo                   String    @unique
-  razonSocial              String
-  nombreFantasia           String?
-  rut                      String?
-  giro                     String?
-  email                    String?
-  telefono                 String?
+  id                               Int       @id @default(autoincrement())
+  codigo                           String    @unique
+  razonSocial                      String
+  nombreFantasia                   String?
+  rut                              String?
+  giro                             String?
+  email                            String?
+  telefono                         String?
   // ¿La empresa emite la Guía de Despacho (DTE 52) desde el sistema? (2026-11-24)
   // true (Agrosan): en el Packing List, la empresa como Emisor deja la guía
   // pendiente de emitir. false (AGDry): la empresa actúa como un TERCERO — exige
   // N° de Guía y se registra como emisor la Entidad con el RUT de la empresa.
-  emiteGuiaDespachoSistema Boolean   @default(true)
+  emiteGuiaDespachoSistema         Boolean   @default(true)
   // % de tolerancia sobre la cantidad de la OC de Materiales al recepcionar
   // (2026-12-01, materiales.md R22): lo recibido por artículo no puede superar
   // cantidad OC × (1 + tolerancia/100). 0 = sin sobre-recepción.
-  toleranciaRecepcionMaterialesPct Decimal @default(0) @db.Decimal(5, 2)
+  toleranciaRecepcionMaterialesPct Decimal   @default(0) @db.Decimal(5, 2)
   // Nota final de la hoja de Términos y Condiciones del PDF de Orden de Compra
   // (2026-11-06, plantilla v3), por idioma. Ver EmpresaClausulaOc.
-  notaTerminosOcEs         String?
-  notaTerminosOcEn         String?
+  notaTerminosOcEs                 String?
+  notaTerminosOcEn                 String?
   // Recuadro "Reclamos / Claims" del PDF de Cierre Comercial v2 (2026-11-06):
   // texto y línea de referencia (ej. protocolo adjunto), por idioma. Sin texto,
   // no se muestra el recuadro.
-  reclamosCierreEs         String?
-  reclamosCierreEn         String?
-  reclamosCierreRefEs      String?
-  reclamosCierreRefEn      String?
-  activo                   Boolean   @default(true)
-  creadoEn                 DateTime  @default(now())
-  creadoPor                String
-  actualizadoEn            DateTime? @updatedAt
-  actualizadoPor           String?
-  eliminadoEn              DateTime?
-  eliminadoPor             String?
+  reclamosCierreEs                 String?
+  reclamosCierreEn                 String?
+  reclamosCierreRefEs              String?
+  reclamosCierreRefEn              String?
+  activo                           Boolean   @default(true)
+  creadoEn                         DateTime  @default(now())
+  creadoPor                        String
+  actualizadoEn                    DateTime? @updatedAt
+  actualizadoPor                   String?
+  eliminadoEn                      DateTime?
+  eliminadoPor                     String?
 
   direcciones            EmpresaDireccion[]
   contactos              EmpresaContacto[]
@@ -374,6 +382,10 @@ model EmpresaLogo {
   datos     Bytes
   subidoEn  DateTime @default(now())
   subidoPor String
+
+  // Soft delete (2026-12-04, Fase 1 sin borrado físico): toda lectura filtra eliminadoEn = null.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
 
   @@map("empresa_logos")
 }
@@ -1285,6 +1297,10 @@ model EspecieImagen {
   datos     Bytes
   subidoEn  DateTime @default(now())
   subidoPor String
+
+  // Soft delete (2026-12-04, Fase 1 sin borrado físico): toda lectura filtra eliminadoEn = null.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
 
   @@map("especie_imagenes")
 }
@@ -2324,6 +2340,10 @@ model SolicitudInspeccionAdjunto {
 
   contenido SolicitudInspeccionAdjuntoContenido?
 
+  // Soft delete (2026-12-04, Fase 1 sin borrado físico): toda lectura filtra eliminadoEn = null.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
+
   @@index([solicitudId])
   @@map("solicitud_inspeccion_adjuntos")
 }
@@ -2445,8 +2465,8 @@ model ClienteApi {
   secretoHash     String
   // Tokens emitidos antes de esta fecha dejan de valer (regenerar secreto).
   secretoRotadoEn DateTime  @default(now())
-  endpoints       String[]  // códigos de externo.catalogo.ts (MAESTROS_GET, CIERRES_PUT)
-  maestros        String[]  // maestros legibles por MAESTROS_GET (especies, variedades…)
+  endpoints       String[] // códigos de externo.catalogo.ts (MAESTROS_GET, CIERRES_PUT)
+  maestros        String[] // maestros legibles por MAESTROS_GET (especies, variedades…)
   activo          Boolean   @default(true)
   expiraEn        DateTime?
   ultimoUsoEn     DateTime?
@@ -2478,7 +2498,12 @@ model IntegracionParametro {
   sensible     Boolean                  @default(false) // true = valorExterno cifrado (AES-256-GCM, igual que ConfiguracionCorreo.passwordCifrada), nunca se expone por API
   descripcion  String?
 
-  @@unique([integracionId, idExterno, valorLocal])
+  // Soft delete (2026-12-04, Fase 1 sin borrado físico): toda lectura filtra eliminadoEn = null.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
+
+  // Único solo entre vigentes: índice parcial WHERE "eliminadoEn" IS NULL (migración 20261204130000).
+  @@index([integracionId, idExterno, valorLocal])
   @@index([integracionId])
   @@index([integracionId, idExterno, maestro, maestroId])
   @@map("integracion_parametros")
@@ -2651,6 +2676,10 @@ model DocumentoArticulo {
   creadoEn   DateTime @default(now())
 
   contenido DocumentoArticuloContenido?
+
+  // Soft delete (2026-12-04, Fase 1 sin borrado físico): toda lectura filtra eliminadoEn = null.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
 
   @@index([articuloId])
   @@map("documentos_articulo")
@@ -2840,6 +2869,10 @@ model MovimientoDetalle {
   // 6 decimales (2026-12-01), mismo criterio que la OC de Materiales.
   precioUnitario Decimal?   @db.Decimal(16, 6)
 
+  // Soft delete (2026-12-04, Fase 1 sin borrado físico): toda lectura filtra eliminadoEn = null.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
+
   @@index([movimientoId])
   @@index([articuloId])
   @@map("movimiento_detalles")
@@ -2916,6 +2949,10 @@ model OrdenCompraMaterialLinea {
   // 6 decimales (2026-12-01): insumos de precio unitario muy bajo (0,00234).
   precioUnitario Decimal  @db.Decimal(16, 6)
   monto          Decimal  @db.Decimal(14, 2)
+
+  // Soft delete (2026-12-04, Fase 1 sin borrado físico): toda lectura filtra eliminadoEn = null.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
 
   @@index([ordenCompraMaterialId])
   @@index([articuloId])
@@ -3300,6 +3337,10 @@ model ProductorContratoAdjunto {
 
   contenido ProductorContratoAdjuntoContenido?
 
+  // Soft delete (2026-12-04, Fase 1 sin borrado físico): toda lectura filtra eliminadoEn = null.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
+
   @@index([contratoId])
   @@map("productor_contrato_adjuntos")
 }
@@ -3486,25 +3527,25 @@ enum ContratoNaviero {
 }
 
 model NotaVenta {
-  id          Int       @id @default(autoincrement())
-  empresaId   Int
-  empresa     Empresa   @relation(fields: [empresaId], references: [id])
-  folio       Int // correlativo autonumérico (R1), único por empresa
+  id            Int         @id @default(autoincrement())
+  empresaId     Int
+  empresa       Empresa     @relation(fields: [empresaId], references: [id])
+  folio         Int // correlativo autonumérico (R1), único por empresa
   // Cierre creado vía API Externa (2026-12-03, Docs/api-externa.md §4.2): el
   // cliente API dueño y su código. Único por (empresa, cliente, código) entre
   // los no eliminados (índice parcial en la migración). Null = digitado en la app.
   clienteApiId  Int?
   clienteApi    ClienteApi? @relation(fields: [clienteApiId], references: [id])
   codigoExterno String?
-  fecha       DateTime
+  fecha         DateTime
   // Temporada (2026-11-06): asignada al crear con la temporada activa (editable);
   // los existentes se backfillean por fecha. Los listados filtran por ella.
   // FK compuesta (empresaId, temporadaId) -> Temporada(empresaId, id).
-  temporadaId Int
-  temporada   Temporada @relation("NotaVentaTemporada", fields: [empresaId, temporadaId], references: [empresaId, id])
+  temporadaId   Int
+  temporada     Temporada   @relation("NotaVentaTemporada", fields: [empresaId, temporadaId], references: [empresaId, id])
   // Exportación / Nacional (2026-10-06). Default EXPORTACION (los existentes se
   // backfillean a EXPORTACION — hoy todo el dominio de ventas es exportación).
-  tipoVenta   TipoVenta @default(EXPORTACION)
+  tipoVenta     TipoVenta   @default(EXPORTACION)
 
   clienteId           Int
   // FK compuesta (empresaId, clienteId) -> Entidad(empresaId, id).
@@ -3685,6 +3726,12 @@ model NotaVentaDetalle {
   // Líneas de Orden de Compra tomadas (completas o parciales) desde esta
   // línea del Cierre — 2026-08-23, ver OrdenCompraLinea.notaVentaDetalleId.
   ordenCompraLineas OrdenCompraLinea[]
+
+  // Soft delete (2026-12-04): la línea nunca se borra físicamente — las líneas
+  // de OC (incluso de OC eliminadas) conservan su referencia. Toda lectura
+  // filtra eliminadoEn = null.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
 
   @@index([notaVentaId])
   @@index([etiquetaId])
@@ -4291,6 +4338,10 @@ model ReclamoDocumento {
   subidoPor String
 
   contenido ReclamoDocumentoContenido?
+
+  // Soft delete (2026-12-04, Fase 1 sin borrado físico): toda lectura filtra eliminadoEn = null.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
 
   @@index([reclamoId])
   @@map("reclamo_documentos")
@@ -5559,6 +5610,10 @@ model OrdenCompraLinea {
   notaVentaDetalleId Int?
   notaVentaDetalle   NotaVentaDetalle? @relation(fields: [notaVentaDetalleId], references: [id], onDelete: Restrict)
 
+  // Soft delete (2026-12-04, Fase 1 sin borrado físico): toda lectura filtra eliminadoEn = null.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
+
   @@index([ordenCompraId])
   @@index([notaVentaDetalleId])
   @@map("orden_compra_linea")
@@ -5680,6 +5735,10 @@ model RecepcionAdjunto {
   subidoPor   String // Usuario
 
   contenido RecepcionAdjuntoContenido?
+
+  // Soft delete (2026-12-04, Fase 1 sin borrado físico): toda lectura filtra eliminadoEn = null.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
 
   @@index([recepcionId])
   @@map("recepcion_adjuntos")
@@ -5842,6 +5901,10 @@ model PalletLinea {
 
   reclamoLineas ReclamoPalletLinea[]
 
+  // Soft delete (2026-12-04, Fase 1 sin borrado físico): toda lectura filtra eliminadoEn = null.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
+
   @@index([palletId])
   @@index([predioId])
   @@map("pallet_lineas")
@@ -5999,7 +6062,13 @@ model DocumentoDte {
 
   // A lo más un DocumentoDte por origen — reintentar tras ERROR actualiza
   // esta misma fila, no duplica (emitirTemporal no consume folio).
-  @@unique([empresaId, origenTipo, origenId])
+
+  // Soft delete (2026-12-04, Fase 1 sin borrado físico): toda lectura filtra eliminadoEn = null.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
+
+  // Único por origen solo entre vigentes: índice parcial WHERE "eliminadoEn" IS NULL (migración 20261204130000).
+  @@index([empresaId, origenTipo, origenId])
   @@index([empresaId, estado, generadoEn])
   @@map("documentos_dte")
 }

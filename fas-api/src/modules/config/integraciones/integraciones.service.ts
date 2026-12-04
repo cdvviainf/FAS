@@ -110,13 +110,13 @@ export async function actualizarParametro(integracionId: number, parametroId: nu
   })
 }
 
-export async function eliminarParametro(integracionId: number, parametroId: number) {
+export async function eliminarParametro(integracionId: number, parametroId: number, userId: string) {
   await obtenerIntegracion(integracionId)
   const actual = await repo.getParametroCrudoById(parametroId)
   if (!actual || actual.integracionId !== integracionId) {
     throw new NotFoundError('Parámetro de Integración', String(parametroId))
   }
-  await repo.removeParametro(parametroId)
+  await repo.removeParametro(parametroId, userId)
 }
 
 export async function listarOpcionesMaestro(maestro: MaestroIntegracion) {

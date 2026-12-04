@@ -82,7 +82,7 @@ export async function updateLinea(req: FastifyRequest, reply: FastifyReply) {
 
 export async function removeLinea(req: FastifyRequest, reply: FastifyReply) {
   const { id, detalleId } = movimientoDetalleParamsSchema.parse(req.params)
-  await service.eliminarLinea(id, detalleId)
+  await service.eliminarLinea(id, detalleId, req.fasUserId!)
   return reply.status(204).send()
 }
 

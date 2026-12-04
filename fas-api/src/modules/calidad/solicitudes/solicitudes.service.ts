@@ -822,5 +822,5 @@ export async function eliminarAdjunto(solicitudId: number, adjuntoId: number, us
   }
   const meta = await repo.getAdjuntoMeta(solicitudId, adjuntoId)
   if (!meta) throw new NotFoundError('Adjunto', String(adjuntoId))
-  await repo.deleteAdjunto(adjuntoId)
+  await repo.deleteAdjunto(adjuntoId, userId)
 }

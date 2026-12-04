@@ -63,7 +63,7 @@ export async function getEntidadParaDte(id: number): Promise<ContraparteDte | nu
 // ─── documentos_dte ─────────────────────────────────────────────────────────
 
 export async function getDocumentoDte(origenTipo: string, origenId: number) {
-  return prisma.documentoDte.findFirst({ where: { origenTipo, origenId } })
+  return prisma.documentoDte.findFirst({ where: { eliminadoEn: null, origenTipo, origenId } })
 }
 
 interface DatosNuevoDocumentoDte {
@@ -105,7 +105,7 @@ export async function tomarDocumentoDteParaEmitir(data: DatosNuevoDocumentoDte):
     // Vigencia del origen bajo el lock, antes de tocar nada (FAS-COB-F1-001).
     if (data.verificarVigencia) await data.verificarVigencia(tx)
 
-    const existente = await tx.documentoDte.findFirst({ where: { origenTipo: data.origenTipo, origenId: data.origenId } })
+    const existente = await tx.documentoDte.findFirst({ where: { eliminadoEn: null, origenTipo: data.origenTipo, origenId: data.origenId } })
 
     if (existente) {
       // Estados terminales o en curso: no se re-emite. GENERADO es terminal
@@ -194,7 +194,7 @@ export async function tomarDocumentoDteParaGenerar(
 
     if (verificarVigencia) await verificarVigencia(tx)
 
-    const existente = await tx.documentoDte.findFirst({ where: { origenTipo, origenId } })
+    const existente = await tx.documentoDte.findFirst({ where: { eliminadoEn: null, origenTipo, origenId } })
     if (!existente) return { error: 'No existe un DTE temporal para timbrar — emite primero el documento' }
     if (existente.estado === 'GENERADO') return { doc: existente, debeGenerar: false }
     if (existente.estado === 'GENERANDO') return { doc: existente, debeGenerar: false }
@@ -246,7 +246,7 @@ export async function registrarEstadoSii(
   glosa: string | null,
 ) {
   return prisma.documentoDte.updateMany({
-    where: { origenTipo, origenId, estado: 'GENERADO' },
+    where: { eliminadoEn: null, origenTipo, origenId, estado: 'GENERADO' },
     data: { estadoSii: veredicto, estadoSiiGlosa: glosa ? glosa.slice(0, 2000) : null, estadoSiiConsultadoEn: new Date() },
   })
 }
@@ -257,7 +257,7 @@ export async function registrarEstadoSii(
 export async function getDocumentosDteSiiPendientes() {
   return prisma.documentoDte.findMany({
     where: {
-      estado: 'GENERADO',
+      eliminadoEn: null, estado: 'GENERADO',
       estadoSii: 'PENDIENTE',
       folio: { not: null },
       origenTipo: { notIn: ['factura-nacional', 'factura-exportacion'] },

@@ -69,6 +69,6 @@ export async function updateLinea(req: FastifyRequest, reply: FastifyReply) {
 
 export async function removeLinea(req: FastifyRequest, reply: FastifyReply) {
   const { id, lineaId } = ordenCompraMaterialLineaParamsSchema.parse(req.params)
-  await service.eliminarLinea(id, lineaId)
+  await service.eliminarLinea(id, lineaId, req.fasUserId!)
   return reply.status(204).send()
 }

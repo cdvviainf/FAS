@@ -63,7 +63,7 @@ export async function getById(req: FastifyRequest, reply: FastifyReply) {
 export async function actualizar(req: FastifyRequest, reply: FastifyReply) {
   const { id } = facturaNacionalParamsSchema.parse(req.params)
   const body = actualizarBorradorSchema.parse(req.body)
-  return reply.send({ data: await service.actualizarBorrador(id, body) })
+  return reply.send({ data: await service.actualizarBorrador(id, body, req.fasUserId!) })
 }
 
 export async function enviarSii(req: FastifyRequest, reply: FastifyReply) {

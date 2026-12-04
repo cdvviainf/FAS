@@ -20,6 +20,7 @@ const includeDetalle = {
   formaPago: { select: mantenedorSelect },
   condicionPago: { select: { id: true, codigo: true, descripcion: true } },
   lineas: {
+    where: { eliminadoEn: null },
     include: { articulo: { select: { id: true, codigo: true, descripcion: true, unidad: { select: mantenedorSelect } } } },
     orderBy: { id: 'asc' as const },
   },
@@ -194,7 +195,7 @@ export async function updateOrdenCompraMaterial(id: number, data: OrdenCompraMat
 export async function emitirOrdenCompraMaterial(id: number) {
   return prisma.$transaction(async (tx) => {
     await lockYVerificarBorrador(tx, id)
-    const lineas = await tx.ordenCompraMaterialLinea.count({ where: { ordenCompraMaterialId: id } })
+    const lineas = await tx.ordenCompraMaterialLinea.count({ where: { ordenCompraMaterialId: id, eliminadoEn: null } })
     if (lineas === 0) throw new ValidationError('La Orden de Compra debe tener al menos una línea para emitirse')
     return tx.ordenCompraMaterial.update({
       where: { id },
@@ -235,7 +236,7 @@ export async function addLinea(ordenCompraMaterialId: number, data: OrdenCompraM
 }
 
 export async function getLineaById(id: number) {
-  return prisma.ordenCompraMaterialLinea.findUnique({ where: { id }, select: { id: true, ordenCompraMaterialId: true } })
+  return prisma.ordenCompraMaterialLinea.findFirst({ where: { id, eliminadoEn: null }, select: { id: true, ordenCompraMaterialId: true } })
 }
 
 export async function updateLinea(ordenCompraMaterialId: number, id: number, data: OrdenCompraMaterialLineaUpdateInput) {
@@ -254,10 +255,11 @@ export async function updateLinea(ordenCompraMaterialId: number, id: number, dat
   })
 }
 
-export async function removeLinea(id: number, ordenCompraMaterialId: number) {
+// Soft delete (2026-12-04).
+export async function removeLinea(id: number, ordenCompraMaterialId: number, eliminadoPor: string) {
   return prisma.$transaction(async (tx) => {
     await lockYVerificarBorrador(tx, ordenCompraMaterialId)
-    await tx.ordenCompraMaterialLinea.delete({ where: { id } })
+    await tx.ordenCompraMaterialLinea.update({ where: { id }, data: { eliminadoEn: new Date(), eliminadoPor } })
   })
 }
 
@@ -273,6 +275,7 @@ export async function getRecibidoPorArticulo(client: Tx, ordenCompraMaterialId: 
   const filas = await client.movimientoDetalle.groupBy({
     by: ['articuloId'],
     where: {
+      eliminadoEn: null,
       movimiento: {
         ordenCompraMaterialId,
         eliminadoEn: null,
@@ -391,6 +394,7 @@ export async function getOrdenCompraParaRecepcion(id: number) {
       entidadProveedorId: true,
       entidadProveedor: { select: entidadSelect },
       lineas: {
+        where: { eliminadoEn: null },
         select: {
           articuloId: true,
           cantidad: true,

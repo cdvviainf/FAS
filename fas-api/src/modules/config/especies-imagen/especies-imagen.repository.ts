@@ -10,14 +10,16 @@ export async function upsertImagenEspecie(
   return prisma.especieImagen.upsert({
     where: { especieId },
     create: { especieId, mime: data.mime, datos: data.datos, subidoPor },
-    update: { mime: data.mime, datos: data.datos, subidoPor, subidoEn: new Date() },
+    // Subir de nuevo reactiva la fila si la imagen estaba eliminada (soft delete).
+    update: { mime: data.mime, datos: data.datos, subidoPor, subidoEn: new Date(), eliminadoEn: null, eliminadoPor: null },
   })
 }
 
 export async function findImagenEspecie(especieId: number) {
-  return prisma.especieImagen.findUnique({ where: { especieId } })
+  return prisma.especieImagen.findFirst({ where: { especieId, eliminadoEn: null } })
 }
 
-export async function deleteImagenEspecie(especieId: number) {
-  await prisma.especieImagen.deleteMany({ where: { especieId } })
+// Soft delete (2026-12-04).
+export async function deleteImagenEspecie(especieId: number, eliminadoPor: string) {
+  await prisma.especieImagen.updateMany({ where: { especieId, eliminadoEn: null }, data: { eliminadoEn: new Date(), eliminadoPor } })
 }

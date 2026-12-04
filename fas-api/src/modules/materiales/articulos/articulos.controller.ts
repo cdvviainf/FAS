@@ -72,6 +72,6 @@ export async function descargarDocumento(req: FastifyRequest, reply: FastifyRepl
 
 export async function eliminarDocumento(req: FastifyRequest, reply: FastifyReply) {
   const { id, docId } = documentoParamsSchema.parse(req.params)
-  await service.eliminarDocumento(id, docId)
+  await service.eliminarDocumento(id, docId, req.fasUserId!)
   return reply.status(204).send()
 }

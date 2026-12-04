@@ -88,7 +88,7 @@ export async function descargarAdjunto(req: FastifyRequest, reply: FastifyReply)
 
 export async function eliminarAdjunto(req: FastifyRequest, reply: FastifyReply) {
   const { id, adjuntoId } = recepcionAdjuntoParamsSchema.parse(req.params)
-  await service.eliminarAdjunto(id, adjuntoId)
+  await service.eliminarAdjunto(id, adjuntoId, req.fasUserId!)
   return reply.status(204).send()
 }
 

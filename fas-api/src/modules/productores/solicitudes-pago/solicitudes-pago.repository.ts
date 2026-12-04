@@ -57,6 +57,7 @@ export async function getPalletsDespachados(f: FiltrosDespachado, db: Tx | typeo
       },
       recepcion: { select: { ordenCompraId: true } },
       lineas: {
+        where: { eliminadoEn: null },
         orderBy: { id: 'asc' },
         select: {
           especieId: true,
@@ -93,6 +94,7 @@ export async function getOrdenesParaPago(ids: number[], db: Tx | typeof prisma =
       temporadaId: true,
       condicionPago: { select: mantenedorSelect },
       lineas: {
+        where: { eliminadoEn: null },
         select: {
           id: true,
           especieId: true,

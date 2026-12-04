@@ -45,6 +45,7 @@ const includeDetalle = {
     select: { id: true, codigo: true, descripcion: true },
   },
   lineas: {
+    where: { eliminadoEn: null },
     include: {
       especie: { select: mantenedorSelect },
       variedad: { select: mantenedorSelect },
@@ -231,7 +232,7 @@ async function recalcularCuotasMontoUnitario(tx: Tx, ordenCompraId: number) {
 
   const orden = await tx.ordenCompra.findUniqueOrThrow({ where: { id: ordenCompraId }, select: { modalidad: true } })
   const lineas = await tx.ordenCompraLinea.findMany({
-    where: { ordenCompraId },
+    where: { eliminadoEn: null, ordenCompraId },
     select: { cajas: true, cantidadKilos: true, articuloId: true },
   })
 
@@ -328,7 +329,7 @@ export async function updateOrdenCompra(id: number, data: OrdenCompraUpdateInput
       if (actual.estado !== 'BORRADOR') {
         throw new ValidationError('La modalidad (Cajas/Granel) solo puede cambiarse mientras la Orden de Compra está en Borrador')
       }
-      const lineasCount = await tx.ordenCompraLinea.count({ where: { ordenCompraId: id } })
+      const lineasCount = await tx.ordenCompraLinea.count({ where: { eliminadoEn: null, ordenCompraId: id } })
       if (lineasCount > 0) {
         throw new ValidationError('No se puede cambiar la modalidad de una Orden de Compra que ya tiene líneas — elimínelas primero')
       }
@@ -336,7 +337,7 @@ export async function updateOrdenCompra(id: number, data: OrdenCompraUpdateInput
 
     // FAS-OCNV-001 (QA ronda 1): no cambiar el Cierre Comercial con líneas tomadas.
     if (data.notaVentaId !== undefined && data.notaVentaId !== actual.notaVentaId) {
-      const lineasDeCierre = await tx.ordenCompraLinea.count({ where: { ordenCompraId: id, notaVentaDetalleId: { not: null } } })
+      const lineasDeCierre = await tx.ordenCompraLinea.count({ where: { eliminadoEn: null, ordenCompraId: id, notaVentaDetalleId: { not: null } } })
       if (lineasDeCierre > 0) {
         throw new ValidationError(
           'No se puede cambiar el Cierre Comercial de la Orden de Compra: tiene líneas tomadas de un Cierre Comercial — elimínelas primero',
@@ -353,7 +354,7 @@ export async function updateOrdenCompra(id: number, data: OrdenCompraUpdateInput
     if (cambiaCondicion || cambiaModalidad) {
       const condicionObjetivo = data.condicionPagoId ?? actual.condicionPagoId
       const modalidadObjetivo = data.modalidad ?? actual.modalidad
-      const lineasActuales = await tx.ordenCompraLinea.findMany({ where: { ordenCompraId: id } })
+      const lineasActuales = await tx.ordenCompraLinea.findMany({ where: { eliminadoEn: null, ordenCompraId: id } })
       const cuotasPago = await cuotasDesdeCondicionPago(tx, condicionObjetivo, lineasActuales, modalidadObjetivo)
       await tx.ordenCompraCuotaPago.deleteMany({ where: { ordenCompraId: id } })
       await tx.ordenCompraCuotaPago.createMany({ data: cuotasPago.map((c) => ({ ordenCompraId: id, ...c })) })
@@ -431,7 +432,7 @@ async function resolverLineaCierreBajoLock(
   excluirLineaId?: number,
 ) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_NOTA_VENTA_DETALLE}::int, ${notaVentaDetalleId}::int)`
-  const detalle = await tx.notaVentaDetalle.findUnique({ where: { id: notaVentaDetalleId }, select: notaVentaDetalleSelect })
+  const detalle = await tx.notaVentaDetalle.findFirst({ where: { id: notaVentaDetalleId, eliminadoEn: null }, select: notaVentaDetalleSelect })
   if (!detalle) throw new ValidationError('La línea de Cierre Comercial seleccionada ya no existe')
   if (notaVentaIdOrden == null || detalle.notaVentaId !== notaVentaIdOrden) {
     throw new ValidationError('La línea de Cierre Comercial seleccionada ya no pertenece al Cierre Comercial de esta Orden de Compra')
@@ -445,7 +446,7 @@ async function resolverLineaCierreBajoLock(
   }
   const comprometidoAgg = await tx.ordenCompraLinea.aggregate({
     where: {
-      notaVentaDetalleId,
+      eliminadoEn: null, notaVentaDetalleId,
       ordenCompra: { eliminadoEn: null },
       ...(excluirLineaId != null ? { id: { not: excluirLineaId } } : {}),
     },
@@ -538,8 +539,8 @@ export async function addLinea(ordenCompraId: number, data: OrdenCompraLineaCrea
 }
 
 export async function getLineaById(id: number) {
-  return prisma.ordenCompraLinea.findUnique({
-    where: { id },
+  return prisma.ordenCompraLinea.findFirst({
+    where: { id, eliminadoEn: null },
     select: { id: true, ordenCompraId: true, notaVentaDetalleId: true },
   })
 }
@@ -551,7 +552,8 @@ export async function updateLinea(ordenCompraId: number, id: number, data: Orden
     // notaVentaDetalleId no viene en el UpdateInput (inmutable post-creación,
     // ver ordenes-compra.types.ts) — se lee la línea vigente para saber si
     // corresponde revalidar el disponible.
-    const lineaActual = await tx.ordenCompraLinea.findUnique({ where: { id }, select: { notaVentaDetalleId: true } })
+    const lineaActual = await tx.ordenCompraLinea.findFirst({ where: { id, eliminadoEn: null }, select: { notaVentaDetalleId: true } })
+    if (!lineaActual) throw new ValidationError('La línea de la Orden de Compra ya no existe')
     const orden = await tx.ordenCompra.findUniqueOrThrow({ where: { id: ordenCompraId }, select: { notaVentaId: true, modalidad: true } })
     // QA-APL-001 (árbitro ronda 2): compare-and-swap de modalidad bajo lock —
     // la línea se normalizó con la modalidad leída por el service antes de la tx.
@@ -581,10 +583,16 @@ export async function updateLinea(ordenCompraId: number, id: number, data: Orden
   })
 }
 
-export async function removeLinea(id: number, ordenCompraId: number) {
+// Soft delete (2026-12-04): la línea conserva su vínculo con la línea del
+// Cierre; al quedar eliminada deja de contar como cajas comprometidas.
+export async function removeLinea(id: number, ordenCompraId: number, eliminadoPor: string) {
   return prisma.$transaction(async (tx) => {
     await lockYVerificarEditable(tx, ordenCompraId)
-    await tx.ordenCompraLinea.delete({ where: { id } })
+    const res = await tx.ordenCompraLinea.updateMany({
+      where: { id, ordenCompraId, eliminadoEn: null },
+      data: { eliminadoEn: new Date(), eliminadoPor },
+    })
+    if (res.count === 0) throw new ValidationError('La línea de la Orden de Compra ya no existe')
     await recalcularCuotasMontoUnitario(tx, ordenCompraId)
   })
 }
@@ -655,7 +663,7 @@ const notaVentaDetalleSelect = {
 }
 
 export async function getNotaVentaDetalle(id: number) {
-  return prisma.notaVentaDetalle.findUnique({ where: { id }, select: notaVentaDetalleSelect })
+  return prisma.notaVentaDetalle.findFirst({ where: { id, eliminadoEn: null }, select: notaVentaDetalleSelect })
 }
 
 // Cajas ya comprometidas por OrdenCompraLinea vigentes (de OC no eliminadas)
@@ -665,7 +673,7 @@ export async function getNotaVentaDetalle(id: number) {
 export async function getCajasComprometidas(notaVentaDetalleId: number, excluirLineaId?: number) {
   const result = await prisma.ordenCompraLinea.aggregate({
     where: {
-      notaVentaDetalleId,
+      eliminadoEn: null, notaVentaDetalleId,
       ordenCompra: { eliminadoEn: null },
       ...(excluirLineaId != null ? { id: { not: excluirLineaId } } : {}),
     },
@@ -680,7 +688,7 @@ export async function getCajasComprometidas(notaVentaDetalleId: number, excluirL
 // un groupBy anidado en una sola query contra una relación N:1 indirecta.
 export async function getNotaVentaDetalleConDisponibilidad(notaVentaId: number) {
   const lineas = await prisma.notaVentaDetalle.findMany({
-    where: { notaVentaId },
+    where: { notaVentaId, eliminadoEn: null },
     include: {
       especie: { select: mantenedorSelect },
       variedad: { select: mantenedorSelect },
@@ -698,7 +706,7 @@ export async function getNotaVentaDetalleConDisponibilidad(notaVentaId: number) 
 
   const comprometidos = await prisma.ordenCompraLinea.groupBy({
     by: ['notaVentaDetalleId'],
-    where: { notaVentaDetalleId: { in: lineas.map((l) => l.id) }, ordenCompra: { eliminadoEn: null } },
+    where: { eliminadoEn: null, notaVentaDetalleId: { in: lineas.map((l) => l.id) }, ordenCompra: { eliminadoEn: null } },
     _sum: { cajas: true },
   })
   const comprometidoPorLinea = new Map(comprometidos.map((c) => [c.notaVentaDetalleId, c._sum.cajas ?? 0]))

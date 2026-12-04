@@ -202,7 +202,7 @@ export async function getEmbarqueParaFacturaDte(embarqueId: number) {
 // sin peso). Devuelve cajas + pesos por línea; el service suma.
 export async function getLineasPalletParaPeso(embarqueId: number) {
   return prisma.palletLinea.findMany({
-    where: { pallet: { embarqueId } },
+    where: { eliminadoEn: null, pallet: { embarqueId } },
     select: { cajas: true, articulo: { select: { kgNetoEnvase: true, kgBrutoEnvase: true } } },
   })
 }
@@ -408,7 +408,7 @@ export async function actualizarBorrador(
     // una factura mientras LibreDTE timbra el payload anterior (firmar libera el
     // lock durante la llamada externa) y aprobar luego datos que no calzan con el DTE.
     const dteEnCurso = await tx.documentoDte.findFirst({
-      where: { origenTipo: ORIGEN_TIPO_DTE, origenId: id, estado: { in: ['EMITIENDO', 'GENERANDO', 'GENERADO'] } },
+      where: { eliminadoEn: null, origenTipo: ORIGEN_TIPO_DTE, origenId: id, estado: { in: ['EMITIENDO', 'GENERANDO', 'GENERADO'] } },
       select: { estado: true },
     })
     if (dteEnCurso) {
@@ -438,8 +438,10 @@ export async function actualizarBorrador(
     })
     // Descarta el temporal descartable (nunca en vuelo/timbrado) — el borrador
     // cambió, así que "Enviar borrador al SII" reconstruirá uno fresco.
-    await tx.documentoDte.deleteMany({
-      where: { origenTipo: ORIGEN_TIPO_DTE, origenId: id, estado: { in: ['TEMPORAL_CREADO', 'ERROR', 'PENDIENTE'] } },
+    // Soft delete (2026-12-04): el temporal descartado queda marcado, nunca se borra.
+    await tx.documentoDte.updateMany({
+      where: { origenTipo: ORIGEN_TIPO_DTE, origenId: id, eliminadoEn: null, estado: { in: ['TEMPORAL_CREADO', 'ERROR', 'PENDIENTE'] } },
+      data: { eliminadoEn: new Date(), eliminadoPor: actualizadoPor },
     })
     return tx.facturaExportacion.findFirst({ where: { id }, include: facturaInclude })
   })

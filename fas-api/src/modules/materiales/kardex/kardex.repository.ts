@@ -24,7 +24,7 @@ export async function getBodegaById(id: number) {
 // comportamiento aceptado, no se recalcula históricamente.
 export async function listDetalleDelArticulo(articuloId: number) {
   return prisma.movimientoDetalle.findMany({
-    where: { articuloId, movimiento: { estado: 'CONFIRMADO', eliminadoEn: null } },
+    where: { articuloId, eliminadoEn: null, movimiento: { estado: 'CONFIRMADO', eliminadoEn: null } },
     include: {
       movimiento: {
         select: {

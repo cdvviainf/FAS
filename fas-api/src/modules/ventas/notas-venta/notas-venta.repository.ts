@@ -43,6 +43,7 @@ const includeDetalle = {
     },
   },
   detalles: {
+    where: { eliminadoEn: null },
     include: {
       especie: { select: { id: true, codigo: true, descripcion: true, descripcionExtranjera: true } },
       variedad: { select: { id: true, codigo: true, descripcion: true, descripcionExtranjera: true } },
@@ -70,14 +71,14 @@ async function resolverEstadoOc(notaVentaIds: number[]): Promise<Map<number, 'PE
   if (notaVentaIds.length === 0) return estadoPorNota
 
   const detalles = await prisma.notaVentaDetalle.findMany({
-    where: { notaVentaId: { in: notaVentaIds } },
+    where: { notaVentaId: { in: notaVentaIds }, eliminadoEn: null },
     select: { id: true, notaVentaId: true, cajas: true },
   })
   const detalleIds = detalles.map((d) => d.id)
   const comprometidos = detalleIds.length > 0
     ? await prisma.ordenCompraLinea.groupBy({
         by: ['notaVentaDetalleId'],
-        where: { notaVentaDetalleId: { in: detalleIds }, ordenCompra: { eliminadoEn: null } },
+        where: { eliminadoEn: null, notaVentaDetalleId: { in: detalleIds }, ordenCompra: { eliminadoEn: null } },
         _sum: { cajas: true },
       })
     : []
@@ -172,7 +173,7 @@ export async function listNotasVenta(page: number, limit: number, clienteId?: nu
 // línea (2026-08-23, ver notas-venta.service.ts).
 export async function getCajasComprometidas(notaVentaDetalleId: number) {
   const result = await prisma.ordenCompraLinea.aggregate({
-    where: { notaVentaDetalleId, ordenCompra: { eliminadoEn: null } },
+    where: { eliminadoEn: null, notaVentaDetalleId, ordenCompra: { eliminadoEn: null } },
     _sum: { cajas: true },
   })
   return result._sum.cajas ?? 0
@@ -181,8 +182,8 @@ export async function getCajasComprometidas(notaVentaDetalleId: number) {
 // Línea completa (con calibres) para comparar contra un PATCH cuando ya
 // tiene cajas comprometidas — ver actualizarDetalle en notas-venta.service.ts.
 export async function getDetalleParaComparar(id: number) {
-  return prisma.notaVentaDetalle.findUnique({
-    where: { id },
+  return prisma.notaVentaDetalle.findFirst({
+    where: { id, eliminadoEn: null },
     include: { calibres: { select: { calibreId: true } } },
   })
 }
@@ -282,7 +283,7 @@ async function recalcularCuotasMontoUnitario(tx: Tx, notaVentaId: number) {
   if (cuotasMontoUnitario.length === 0) return
 
   const detalles = await tx.notaVentaDetalle.findMany({
-    where: { notaVentaId },
+    where: { notaVentaId, eliminadoEn: null },
     select: { cajas: true, articuloId: true },
   })
 
@@ -325,7 +326,7 @@ export async function updateNotaVenta(id: number, data: NotaVentaUpdateInput, ac
       // reenviarlo sin cambios en cualquier PATCH (ej. al editar Observaciones).
       const actual = await tx.notaVenta.findUniqueOrThrow({ where: { id }, select: { condicionPagoId: true } })
       if (data.condicionPagoId !== actual.condicionPagoId) {
-        const detallesActuales = await tx.notaVentaDetalle.findMany({ where: { notaVentaId: id }, select: { cajas: true, articuloId: true } })
+        const detallesActuales = await tx.notaVentaDetalle.findMany({ where: { notaVentaId: id, eliminadoEn: null }, select: { cajas: true, articuloId: true } })
         const cuotasPago = await cuotasDesdeCondicionPago(tx, data.condicionPagoId, detallesActuales)
         await tx.notaVentaCuotaPago.deleteMany({ where: { notaVentaId: id } })
         await tx.notaVentaCuotaPago.createMany({ data: cuotasPago.map((c) => ({ notaVentaId: id, ...c })) })
@@ -353,7 +354,7 @@ export async function duplicarNotaVenta(origenId: number, creadoPor: string, res
 
     const origen = await tx.notaVenta.findFirst({
       where: { id: origenId, eliminadoEn: null },
-      include: { detalles: { include: { calibres: { select: { calibreId: true } } } } },
+      include: { detalles: { where: { eliminadoEn: null }, include: { calibres: { select: { calibreId: true } } } } },
     })
     if (!origen) throw new ValidationError('El Cierre Comercial a duplicar no existe')
 
@@ -471,11 +472,11 @@ export async function addDetalle(notaVentaId: number, data: NotaVentaDetalleCrea
 }
 
 export async function getDetalleCalidadHasta(id: number) {
-  return prisma.notaVentaDetalle.findUnique({ where: { id }, select: { notaCalidadHastaId: true, notaCondicionHastaId: true } })
+  return prisma.notaVentaDetalle.findFirst({ where: { id, eliminadoEn: null }, select: { notaCalidadHastaId: true, notaCondicionHastaId: true } })
 }
 
 export async function getDetalleById(id: number) {
-  return prisma.notaVentaDetalle.findUnique({ where: { id }, select: { id: true, notaVentaId: true } })
+  return prisma.notaVentaDetalle.findFirst({ where: { id, eliminadoEn: null }, select: { id: true, notaVentaId: true } })
 }
 
 function calibresIguales(a: number[], b: number[]): boolean {
@@ -494,7 +495,7 @@ function calibresIguales(a: number[], b: number[]): boolean {
 async function getComprometidoBajoLock(tx: Tx, detalleId: number): Promise<number> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_NOTA_VENTA_DETALLE}::int, ${detalleId}::int)`
   const result = await tx.ordenCompraLinea.aggregate({
-    where: { notaVentaDetalleId: detalleId, ordenCompra: { eliminadoEn: null } },
+    where: { eliminadoEn: null, notaVentaDetalleId: detalleId, ordenCompra: { eliminadoEn: null } },
     _sum: { cajas: true },
   })
   return result._sum.cajas ?? 0
@@ -504,9 +505,10 @@ export async function updateDetalle(id: number, data: NotaVentaDetalleUpdateInpu
   const { calibreIds, ...resto } = data
   return prisma.$transaction(async (tx) => {
     const comprometido = await getComprometidoBajoLock(tx, id)
+    await exigirDetalleVigente(tx, id)
     if (comprometido > 0) {
-      const actual = await tx.notaVentaDetalle.findUnique({
-        where: { id },
+      const actual = await tx.notaVentaDetalle.findFirst({
+        where: { id, eliminadoEn: null },
         include: { calibres: { select: { calibreId: true } } },
       })
       if (!actual) throw new ValidationError('La línea de detalle ya no existe')
@@ -540,13 +542,23 @@ export async function updateDetalle(id: number, data: NotaVentaDetalleUpdateInpu
   })
 }
 
-export async function removeDetalle(id: number, notaVentaId: number) {
+// Revalida BAJO el lock de la línea que no haya sido eliminada entre el
+// pre-check del service y la escritura.
+async function exigirDetalleVigente(tx: Tx, id: number) {
+  const vigente = await tx.notaVentaDetalle.findFirst({ where: { id, eliminadoEn: null }, select: { id: true } })
+  if (!vigente) throw new ValidationError('La línea de detalle ya no existe')
+}
+
+// Soft delete (2026-12-04): la línea nunca se borra físicamente. Las líneas de
+// OC eliminadas conservan su referencia; solo bloquean las OC vigentes.
+export async function removeDetalle(id: number, notaVentaId: number, eliminadoPor: string) {
   return prisma.$transaction(async (tx) => {
     const comprometido = await getComprometidoBajoLock(tx, id)
+    await exigirDetalleVigente(tx, id)
     if (comprometido > 0) {
       throw new ValidationError('No se puede eliminar una línea del Cierre Comercial que ya tiene cajas comprometidas por una Orden de Compra')
     }
-    await tx.notaVentaDetalle.delete({ where: { id } })
+    await tx.notaVentaDetalle.update({ where: { id }, data: { eliminadoEn: new Date(), eliminadoPor } })
     await recalcularCuotasMontoUnitario(tx, notaVentaId)
   })
 }
@@ -821,7 +833,7 @@ export async function guardarCierreExterno(input: GuardarCierreExternoInput): Pr
 
     const existente = await tx.notaVenta.findFirst({
       where: { clienteApiId, codigoExterno, eliminadoEn: null },
-      select: { id: true, cerradoEn: true, temporadaId: true, condicionPagoId: true, detalles: { select: { id: true } } },
+      select: { id: true, cerradoEn: true, temporadaId: true, condicionPagoId: true, detalles: { where: { eliminadoEn: null }, select: { id: true } } },
     })
     const lineasCuota = detalles.map((d) => ({ cajas: d.cajas, articuloId: d.articuloId }))
     const lineasCreate = detalles.map(({ calibreIds, ...resto }) => ({
@@ -869,16 +881,20 @@ export async function guardarCierreExterno(input: GuardarCierreExternoInput): Pr
     for (const detalleId of detalleIds) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_NOTA_VENTA_DETALLE}::int, ${detalleId}::int)`
     }
-    // Cualquier línea de OC (incluso de una OC anulada) impide borrar la línea
-    // del Cierre (FK Restrict), por eso se cuentan todas.
+    // Solo bloquean las líneas de OC vigentes: las líneas del Cierre se
+    // eliminan con soft delete (2026-12-04), así que las de OC eliminadas
+    // conservan su referencia sin chocar con la FK Restrict.
     const lineasOc = detalleIds.length
-      ? await tx.ordenCompraLinea.count({ where: { notaVentaDetalleId: { in: detalleIds } } })
+      ? await tx.ordenCompraLinea.count({ where: { eliminadoEn: null, notaVentaDetalleId: { in: detalleIds }, ordenCompra: { eliminadoEn: null } } })
       : 0
     if (lineasOc > 0) {
       throw new ConflictError('R-EXT-3: el Cierre Comercial tiene líneas referenciadas por Órdenes de Compra; no se puede reemplazar.')
     }
 
-    await tx.notaVentaDetalle.deleteMany({ where: { notaVentaId: existente.id } })
+    await tx.notaVentaDetalle.updateMany({
+      where: { notaVentaId: existente.id, eliminadoEn: null },
+      data: { eliminadoEn: new Date(), eliminadoPor: userId },
+    })
     await tx.notaVenta.update({
       where: { id: existente.id },
       data: { ...header, actualizadoPor: userId, detalles: { create: lineasCreate } },
@@ -901,6 +917,7 @@ export async function getCierreExternoRespuesta(id: number) {
     select: {
       id: true, folio: true, codigoExterno: true, temporadaId: true, fecha: true, cerradoEn: true,
       detalles: {
+        where: { eliminadoEn: null },
         orderBy: { id: 'asc' },
         select: {
           id: true, especieId: true, variedadId: true, articuloId: true, etiquetaId: true,

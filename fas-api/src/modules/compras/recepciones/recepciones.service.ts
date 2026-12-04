@@ -326,14 +326,14 @@ export async function descargarAdjunto(recepcionId: number, adjuntoId: number) {
   return { meta, datos: contenido.datos }
 }
 
-export async function eliminarAdjunto(recepcionId: number, adjuntoId: number) {
+export async function eliminarAdjunto(recepcionId: number, adjuntoId: number, userId: string) {
   const recepcion = await obtenerRecepcion(recepcionId)
   if (!(await puedeModificarse(recepcion))) {
     throw new ValidationError('La Recepción ya fue procesada y no admite eliminar adjuntos')
   }
   const meta = await repo.getAdjuntoMeta(recepcionId, adjuntoId)
   if (!meta) throw new NotFoundError('Adjunto', String(adjuntoId))
-  await repo.deleteAdjunto(adjuntoId)
+  await repo.deleteAdjunto(adjuntoId, userId)
 }
 
 // ─── Formato base guiado por la OC (2026-10-14) ─────────────────────────────

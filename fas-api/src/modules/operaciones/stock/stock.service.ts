@@ -159,7 +159,7 @@ async function validarLineasLote(data: LoteEditarInput, productorId: number) {
   })
 }
 
-export async function editarLote(id: number, data: LoteEditarInput) {
+export async function editarLote(id: number, data: LoteEditarInput, userId: string) {
   const lote = await repo.getLoteParaEditar(id)
   if (!lote) throw new NotFoundError('Lote', String(id))
   // Solo se edita stock libre: bloqueado si el pallet está reservado a un
@@ -186,7 +186,7 @@ export async function editarLote(id: number, data: LoteEditarInput) {
 
   // `completo` siempre presente para el reclamo atómico del repo (si el body lo
   // omite, se conserva el valor actual — no es un cambio).
-  return repo.editarLote(id, { ...data, completo: data.completo ?? lote.completo })
+  return repo.editarLote(id, { ...data, completo: data.completo ?? lote.completo }, userId)
 }
 
 // Eliminar pallet (soft delete, 2026-10-12). Mismo guard de "stock libre" que

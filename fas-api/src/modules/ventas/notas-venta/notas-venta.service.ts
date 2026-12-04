@@ -554,5 +554,5 @@ export async function eliminarDetalle(notaVentaId: number, detalleId: number, us
   if (comprometido > 0) {
     throw new ValidationError('No se puede eliminar una línea del Cierre Comercial que ya tiene cajas comprometidas por una Orden de Compra')
   }
-  await repo.removeDetalle(detalleId, notaVentaId)
+  await repo.removeDetalle(detalleId, notaVentaId, userId)
 }

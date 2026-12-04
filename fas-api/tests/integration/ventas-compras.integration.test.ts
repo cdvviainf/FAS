@@ -18,6 +18,7 @@ import {
   obtenerOrdenCompra as obtenerOrdenCompraSvc,
   agregarLinea as agregarLineaSvc,
   actualizarLinea as actualizarLineaSvc,
+  eliminarLinea as eliminarLineaSvc,
   obtenerDisponibilidadCierre as obtenerDisponibilidadCierreSvc,
   listarOpcionesSolicitudInspeccion as listarOpcionesSolicitudInspeccionSvc,
 } from '../../src/modules/compras/ordenes-compra/ordenes-compra.service.js'
@@ -92,6 +93,9 @@ async function agregarLinea(empresaId: number, ordenCompraId: number, body: Orde
 }
 async function actualizarLinea(empresaId: number, ordenCompraId: number, lineaId: number, body: OrdenCompraLineaUpdateInput) {
   return empresaContext.run({ empresaId }, () => actualizarLineaSvc(ordenCompraId, lineaId, body))
+}
+async function eliminarLineaOc(empresaId: number, ordenCompraId: number, lineaId: number) {
+  return empresaContext.run({ empresaId }, () => eliminarLineaSvc(ordenCompraId, lineaId, 'test'))
 }
 async function obtenerDisponibilidadCierre(empresaId: number, notaVentaId: number) {
   return empresaContext.run({ empresaId }, () => obtenerDisponibilidadCierreSvc(notaVentaId))
@@ -229,6 +233,11 @@ async function crearFixtures() {
   })
   const productor = await prisma.entidad.create({
     data: { empresaId: empresa.id, codigo: 'PROD-01', descripcion: 'Productor Uno', razonSocial: 'Productor Uno SpA', paisId: pais.id, tipos: ['PRODUCTOR'], creadoPor: 'test' },
+  })
+  // Exportador obligatorio en el Cierre (2026-11-30): la exportadora de la
+  // empresa activa se resuelve por RUT o, de respaldo, por razón social.
+  await prisma.entidad.create({
+    data: { empresaId: empresa.id, codigo: 'EXP-01', descripcion: 'Exportadora', razonSocial: empresa.razonSocial, paisId: pais.id, tipos: ['EXPORTADORA'], creadoPor: 'test' },
   })
   // TipoEmbarque es GLOBAL (sin empresaId) y su código es único a nivel global;
   // reusar si ya existe para no chocar entre suites.
@@ -911,6 +920,59 @@ describe('Orden de Compra ↔ Cierre Comercial: línea tomada de una línea del 
 
     const actualizado = await actualizarDetalleNV(f.empresa.id, nv.id, detalle.id, { ...detalleBase, cajas: 500 }, 'test')
     expect(actualizado.cajas).toBe(500)
+  })
+
+  it('elimina con soft delete una línea del Cierre cuya OC fue eliminada (sin violar la FK) y la línea de OC conserva la referencia', async () => {
+    const f = await crearFixtures()
+    const { nv, detalle } = await crearCierreConDetalle(f)
+    const oc = await crearOrdenCompra(f.empresa.id, {
+      entidadProductorId: f.productor.id,
+      notaVentaId: nv.id,
+      solicitudInspeccionIds: [f.solicitudInspeccionCompraAprobada.id],
+      monedaId: f.moneda.id,
+    }, 'test')
+    const linea = await agregarLinea(f.empresa.id, oc.id, { ...ocLinea(f), cantidadPallets: 2, cajas: 228, notaVentaDetalleId: detalle.id })
+
+    await eliminarOrdenCompra(f.empresa.id, oc.id, 'test')
+    await eliminarDetalleNV(f.empresa.id, nv.id, detalle.id, 'test')
+
+    const fila = await prisma.notaVentaDetalle.findUniqueOrThrow({ where: { id: detalle.id } })
+    expect(fila.eliminadoEn).not.toBeNull()
+    expect(fila.eliminadoPor).toBe('test')
+    const lineaOc = await prisma.ordenCompraLinea.findUniqueOrThrow({ where: { id: linea.id } })
+    expect(lineaOc.notaVentaDetalleId).toBe(detalle.id)
+
+    // Ya no aparece en el Cierre, ni en la disponibilidad para OC, ni se puede volver a eliminar/editar.
+    const cierre = await prisma.notaVenta.findUniqueOrThrow({ where: { id: nv.id }, include: { detalles: { where: { eliminadoEn: null } } } })
+    expect(cierre.detalles.map((d) => d.id)).not.toContain(detalle.id)
+    const disponibilidad = await obtenerDisponibilidadCierre(f.empresa.id, nv.id)
+    expect(disponibilidad.map((d: { id: number }) => d.id)).not.toContain(detalle.id)
+    await expect(eliminarDetalleNV(f.empresa.id, nv.id, detalle.id, 'test')).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  it('eliminar una línea de OC es soft delete: libera las cajas del Cierre y deja de verse en la OC', async () => {
+    const f = await crearFixtures()
+    const { nv, detalle } = await crearCierreConDetalle(f)
+    const oc = await crearOrdenCompra(f.empresa.id, {
+      entidadProductorId: f.productor.id,
+      notaVentaId: nv.id,
+      solicitudInspeccionIds: [f.solicitudInspeccionCompraAprobada.id],
+      monedaId: f.moneda.id,
+    }, 'test')
+    const linea = await agregarLinea(f.empresa.id, oc.id, { ...ocLinea(f), cantidadPallets: 2, cajas: 228, notaVentaDetalleId: detalle.id })
+    await expect(eliminarDetalleNV(f.empresa.id, nv.id, detalle.id, 'test')).rejects.toMatchObject({ statusCode: 422 })
+
+    await eliminarLineaOc(f.empresa.id, oc.id, linea.id)
+
+    const fila = await prisma.ordenCompraLinea.findUniqueOrThrow({ where: { id: linea.id } })
+    expect(fila.eliminadoEn).not.toBeNull()
+    expect(fila.eliminadoPor).toBe('test')
+    expect(fila.notaVentaDetalleId).toBe(detalle.id)
+    const ocLeida = await obtenerOrdenCompra(f.empresa.id, oc.id)
+    expect(ocLeida.lineas.map((l: { id: number }) => l.id)).not.toContain(linea.id)
+    await expect(eliminarLineaOc(f.empresa.id, oc.id, linea.id)).rejects.toMatchObject({ statusCode: 404 })
+    // Las cajas quedan libres: la línea del Cierre ya se puede eliminar.
+    await eliminarDetalleNV(f.empresa.id, nv.id, detalle.id, 'test')
   })
 
   it('bloquea cambiar o quitar el Cierre Comercial de una OC que ya tiene líneas tomadas de él', async () => {

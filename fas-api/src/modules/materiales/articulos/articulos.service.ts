@@ -215,9 +215,9 @@ export async function descargarDocumento(articuloId: number, documentoId: number
   return { meta, datos: Buffer.from(contenido.datos) }
 }
 
-export async function eliminarDocumento(articuloId: number, documentoId: number) {
+export async function eliminarDocumento(articuloId: number, documentoId: number, userId: string) {
   await obtenerArticulo(articuloId)
   const meta = await repo.getDocumentoMeta(articuloId, documentoId)
   if (!meta) throw new NotFoundError('Documento', String(documentoId))
-  await repo.deleteDocumento(documentoId)
+  await repo.deleteDocumento(documentoId, userId)
 }

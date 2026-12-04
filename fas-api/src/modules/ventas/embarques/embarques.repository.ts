@@ -75,6 +75,7 @@ const palletInclude = {
     },
   },
   lineas: {
+    where: { eliminadoEn: null },
     select: {
       especieId: true,
       especie: { select: mantenedorSelect },
@@ -188,7 +189,7 @@ export async function listEmbarques(
   // y el folio si está timbrada.
   const guias = data.length
     ? await prisma.documentoDte.findMany({
-        where: { origenTipo: 'embarque', origenId: { in: data.map((e) => e.id) }, tipoDte: 52 },
+        where: { eliminadoEn: null, origenTipo: 'embarque', origenId: { in: data.map((e) => e.id) }, tipoDte: 52 },
         select: { origenId: true, estado: true, folio: true, libredteCodigoTemporal: true },
       })
     : []
@@ -225,7 +226,7 @@ export async function getEmbarqueById(id: number) {
           tipoEmbarque: { select: mantenedorSelect },
           puertoDestino: { select: mantenedorSelect },
           consignatario: { select: { id: true, razonSocial: true } },
-          detalles: { select: { especie: { select: mantenedorSelect } } },
+          detalles: { where: { eliminadoEn: null }, select: { especie: { select: mantenedorSelect } } },
         },
       },
       pallets: { include: palletInclude, orderBy: { id: 'asc' as const } },
@@ -284,6 +285,7 @@ export async function getNotaVentaConDetalle(id: number) {
     where: { id, eliminadoEn: null },
     include: {
       detalles: {
+        where: { eliminadoEn: null },
         include: {
           calibres: { select: { calibreId: true } },
           // Calidad / Condición "hasta" por línea (2026-11-09): restringen qué
@@ -371,7 +373,7 @@ export async function reservarPalletsEnEmbarque(palletIds: number[], embarqueId:
         notaCondicionId: true,
         notaCalidad: { select: { orden: true } },
         notaCondicion: { select: { orden: true } },
-        lineas: { select: { especieId: true, variedadId: true, categoriaId: true, articuloId: true, calibreId: true } },
+        lineas: { where: { eliminadoEn: null }, select: { especieId: true, variedadId: true, categoriaId: true, articuloId: true, calibreId: true } },
       },
     })
     const noCalzan = pallets.filter((p) => !palletCalzaConDetalleNV(p.lineas, lineasNV, notasDePallet(p)))
@@ -523,7 +525,7 @@ export async function anularDespacho(embarqueId: number, actualizadoPor: string)
     // quedar vigente sobre un embarque "no despachado". Se consulta dentro de la
     // misma transacción, bajo el lock DTE ya tomado.
     const guiaEnProceso = await tx.documentoDte.count({
-      where: { origenTipo: 'embarque', origenId: embarqueId, estado: { in: ['GENERADO', 'GENERANDO', 'EMITIENDO'] } },
+      where: { eliminadoEn: null, origenTipo: 'embarque', origenId: embarqueId, estado: { in: ['GENERADO', 'GENERANDO', 'EMITIENDO'] } },
     })
     if (guiaEnProceso > 0) return 'TIENE_GUIA_TIMBRADA' as const
 
@@ -557,8 +559,10 @@ export async function anularDespacho(embarqueId: number, actualizadoPor: string)
     // TEMPORAL_CREADO/ERROR/PENDIENTE no debe sobrevivir a la anulación para
     // timbrarse en un ciclo de despacho posterior (su snapshot ya no
     // corresponde). Las timbradas/en proceso ya bloquearon la anulación arriba.
-    await tx.documentoDte.deleteMany({
-      where: { origenTipo: 'embarque', origenId: embarqueId, estado: { in: ['TEMPORAL_CREADO', 'ERROR', 'PENDIENTE'] } },
+    // Soft delete (2026-12-04): nunca borrado físico.
+    await tx.documentoDte.updateMany({
+      where: { origenTipo: 'embarque', origenId: embarqueId, eliminadoEn: null, estado: { in: ['TEMPORAL_CREADO', 'ERROR', 'PENDIENTE'] } },
+      data: { eliminadoEn: new Date(), eliminadoPor: actualizadoPor },
     })
     return 'OK' as const
   })
@@ -578,6 +582,7 @@ export async function getPalletsReservadosParaReconciliar(embarqueId: number) {
       numeroPallet: true,
       productorId: true,
       lineas: {
+        where: { eliminadoEn: null },
         select: { especieId: true, variedadId: true, categoriaId: true, articuloId: true, calibreId: true, cajas: true },
       },
     },
@@ -628,6 +633,7 @@ export async function getDatosFormatoPackingList(embarqueId: number) {
             },
           },
           lineas: {
+            where: { eliminadoEn: null },
             orderBy: { id: 'asc' },
             select: {
               cajas: true,
@@ -909,6 +915,7 @@ export async function getDatosEmisionPackingList(embarqueId: number) {
             },
           },
           lineas: {
+            where: { eliminadoEn: null },
             select: {
               cajas: true,
               fechaEmbalaje: true,
@@ -966,7 +973,7 @@ export async function getNotaVenta(id: number) {
 // (cajas y cajas por pallet, ya congeladas en NotaVentaDetalle).
 export async function getDetallesCajasCierre(notaVentaId: number) {
   return prisma.notaVentaDetalle.findMany({
-    where: { notaVentaId },
+    where: { notaVentaId, eliminadoEn: null },
     select: { cajas: true, cajasPorPallet: true },
   })
 }
@@ -997,7 +1004,7 @@ export async function getNotaVentaParaReserva(id: number) {
       consignatarioId: true,
       tipoEmbarqueId: true,
       puertoDestinoId: true,
-      detalles: { select: { especieId: true } },
+      detalles: { where: { eliminadoEn: null }, select: { especieId: true } },
     },
   })
 }
@@ -1097,7 +1104,7 @@ export async function eliminarEmbarque(embarqueId: number, eliminadoPor: string)
       },
     })
     if (!e) return { ok: false, motivo: 'NO_ENCONTRADO' } as const
-    const guias = await tx.documentoDte.count({ where: { origenTipo: 'embarque', origenId: embarqueId } })
+    const guias = await tx.documentoDte.count({ where: { eliminadoEn: null, origenTipo: 'embarque', origenId: embarqueId } })
 
     const c = e._count
     const detalle: string[] = []
@@ -1564,6 +1571,7 @@ export async function getInstructivoHijoConDetalle(instructivoHijoId: number) {
     include: {
       productor: { select: { razonSocial: true } },
       lineas: {
+        where: { eliminadoEn: null },
         select: {
           especie: { select: mantenedorSelect },
           variedad: { select: mantenedorSelect },
@@ -1729,6 +1737,7 @@ export async function getEmbarqueParaGuia(embarqueId: number) {
       pallets: {
         select: {
           lineas: {
+            where: { eliminadoEn: null },
             select: {
               especie: { select: { descripcion: true } },
               variedad: { select: { descripcion: true } },
@@ -1774,11 +1783,12 @@ export async function prepararEmisionGuiaEnTx(
   datos: DatosGuiaEmbarque,
   actualizadoPor: string,
 ): Promise<void> {
-  const doc = await tx.documentoDte.findFirst({ where: { origenTipo: 'embarque', origenId: embarqueId } })
+  const doc = await tx.documentoDte.findFirst({ where: { eliminadoEn: null, origenTipo: 'embarque', origenId: embarqueId } })
   if (doc && (doc.estado === 'GENERADO' || doc.estado === 'GENERANDO' || doc.estado === 'EMITIENDO')) {
     throw new ValidationError('La Guía de Despacho ya está timbrada o en proceso de timbrado; no se puede modificar')
   }
-  if (doc) await tx.documentoDte.delete({ where: { id: doc.id } })
+  // Soft delete (2026-12-04): el borrador anterior queda marcado y se crea uno nuevo.
+  if (doc) await tx.documentoDte.update({ where: { id: doc.id }, data: { eliminadoEn: new Date(), eliminadoPor: actualizadoPor } })
   const e = await tx.embarque.findFirst({
     where: { id: embarqueId, eliminadoEn: null },
     select: { despachadoEn: true, despachoAnuladoEn: true },

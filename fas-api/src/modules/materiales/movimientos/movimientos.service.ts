@@ -311,10 +311,10 @@ export async function actualizarLinea(movimientoId: number, detalleId: number, b
   return repo.updateLineaDetalle(movimientoId, detalleId, body)
 }
 
-export async function eliminarLinea(movimientoId: number, detalleId: number) {
+export async function eliminarLinea(movimientoId: number, detalleId: number, userId: string) {
   const { movimiento } = await obtenerLineaDeMovimiento(movimientoId, detalleId)
   assertBorrador(movimiento)
-  await repo.removeLineaDetalle(movimientoId, detalleId)
+  await repo.removeLineaDetalle(movimientoId, detalleId, userId)
 }
 
 // Pre-check amigable, NO autoritativo (MOV-003, QA ronda 2): esta lectura

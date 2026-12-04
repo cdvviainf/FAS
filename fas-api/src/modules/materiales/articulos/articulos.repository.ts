@@ -229,20 +229,20 @@ export async function createDocumento(
 
 export async function listDocumentos(articuloId: number) {
   return prisma.documentoArticulo.findMany({
-    where: { articuloId },
+    where: { articuloId, eliminadoEn: null },
     select: { id: true, nombre: true, mime: true, tamano: true, subidoPor: true, creadoEn: true },
     orderBy: { creadoEn: 'asc' },
   })
 }
 
 export async function getDocumentoMeta(articuloId: number, documentoId: number) {
-  return prisma.documentoArticulo.findFirst({ where: { id: documentoId, articuloId } })
+  return prisma.documentoArticulo.findFirst({ where: { id: documentoId, articuloId, eliminadoEn: null } })
 }
 
 export async function getDocumentoContenido(documentoId: number) {
   return prisma.documentoArticuloContenido.findUnique({ where: { documentoId } })
 }
 
-export async function deleteDocumento(documentoId: number) {
-  return prisma.documentoArticulo.delete({ where: { id: documentoId } })
+export async function deleteDocumento(documentoId: number, eliminadoPor: string) {
+  return prisma.documentoArticulo.update({ where: { id: documentoId }, data: { eliminadoEn: new Date(), eliminadoPor } })
 }

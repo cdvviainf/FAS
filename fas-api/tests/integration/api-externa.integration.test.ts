@@ -315,7 +315,9 @@ describe('API Externa', () => {
     const reemplazado = await put(tok, 'ERP-001', cambio)
     expect(reemplazado.statusCode, reemplazado.body).toBe(200)
     expect(reemplazado.json().data).toMatchObject({ id: c.id, folio: 1, creado: false })
-    expect(await prisma.notaVentaDetalle.count({ where: { notaVentaId: c.id } })).toBe(1)
+    // El reemplazo deja las líneas anteriores con soft delete (2026-12-04).
+    expect(await prisma.notaVentaDetalle.count({ where: { notaVentaId: c.id, eliminadoEn: null } })).toBe(1)
+    expect(await prisma.notaVentaDetalle.count({ where: { notaVentaId: c.id, eliminadoEn: { not: null } } })).toBeGreaterThan(0)
     expect((await prisma.notaVenta.findUniqueOrThrow({ where: { id: c.id } })).observaciones).toBe('v2')
   })
 

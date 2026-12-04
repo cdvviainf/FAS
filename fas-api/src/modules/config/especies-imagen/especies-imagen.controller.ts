@@ -26,6 +26,6 @@ export async function descargarImagen(req: FastifyRequest, reply: FastifyReply) 
 
 export async function eliminarImagen(req: FastifyRequest, reply: FastifyReply) {
   const { id } = idParamSchema.parse(req.params)
-  await service.eliminarImagen(id)
+  await service.eliminarImagen(id, req.fasUserId!)
   return reply.status(204).send()
 }

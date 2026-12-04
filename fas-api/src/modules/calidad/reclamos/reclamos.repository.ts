@@ -51,7 +51,7 @@ const reclamoInclude = {
     },
     orderBy: { id: 'asc' as const },
   },
-  documentos: { select: { id: true, nombre: true, mime: true, tamano: true, subidoEn: true, subidoPor: true } },
+  documentos: { where: { eliminadoEn: null }, select: { id: true, nombre: true, mime: true, tamano: true, subidoEn: true, subidoPor: true } },
   provisiones: { orderBy: { fechaCreacion: 'desc' as const } },
 } satisfies Prisma.ReclamoInclude
 
@@ -161,7 +161,7 @@ async function claimReclamoNoCerrado(
 export async function getLineasReclamables(embarqueId: number) {
   const pallets = await prisma.pallet.findMany({
     where: { embarqueId },
-    include: { lineas: { include: palletLineaInclude } },
+    include: { lineas: { where: { eliminadoEn: null }, include: palletLineaInclude } },
     orderBy: { numeroPallet: 'asc' },
   })
   const palletLineaIds = pallets.flatMap((p) => p.lineas.map((l) => l.id))
@@ -249,7 +249,7 @@ export async function crearReclamoTransaccional(
     }
 
     const lineasDb = await tx.palletLinea.findMany({
-      where: { id: { in: palletLineaIds } },
+      where: { eliminadoEn: null, id: { in: palletLineaIds } },
       select: { id: true, cajas: true, pallet: { select: { embarqueId: true } }, articulo: { select: { kgNetoEnvase: true } } },
     })
     if (lineasDb.length !== palletLineaIds.length) {
@@ -367,7 +367,7 @@ export async function actualizarReclamoTransaccional(
       }
 
       const lineasDb = await tx.palletLinea.findMany({
-        where: { id: { in: palletLineaIds } },
+        where: { eliminadoEn: null, id: { in: palletLineaIds } },
         select: { id: true, cajas: true, pallet: { select: { embarqueId: true } }, articulo: { select: { kgNetoEnvase: true } } },
       })
       if (lineasDb.length !== palletLineaIds.length) {
@@ -699,7 +699,7 @@ export async function createDocumento(
 
 export async function getDocumentoMeta(reclamoId: number, documentoId: number) {
   return prisma.reclamoDocumento.findFirst({
-    where: { id: documentoId, reclamoId },
+    where: { id: documentoId, reclamoId, eliminadoEn: null },
     select: { id: true, nombre: true, mime: true, tamano: true },
   })
 }
@@ -711,7 +711,7 @@ export async function getDocumentoContenido(documentoId: number) {
 export async function deleteDocumento(reclamoId: number, documentoId: number, actualizadoPor: string) {
   await prisma.$transaction(async (tx) => {
     await claimReclamoNoCerrado(tx, reclamoId, actualizadoPor, { requiereAnalizable: true })
-    await tx.reclamoDocumento.delete({ where: { id: documentoId } })
+    await tx.reclamoDocumento.update({ where: { id: documentoId }, data: { eliminadoEn: new Date(), eliminadoPor: actualizadoPor } })
   })
 }
 

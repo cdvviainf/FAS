@@ -68,12 +68,12 @@ export async function findAllEmpresas(
 }
 
 export async function findEmpresaById(id: number) {
-  return prisma.empresa.findFirst({
+  const empresa = await prisma.empresa.findFirst({
     where: { id, eliminadoEn: null },
     include: {
       // Solo metadata del logo (nunca `datos`) — el binario se sirve aparte
       // vía descargarLogoEmpresa, igual que RecepcionAdjunto.
-      logo: { select: { mime: true, subidoEn: true, subidoPor: true } },
+      logo: { select: { mime: true, subidoEn: true, subidoPor: true, eliminadoEn: true } },
       // Términos del PDF de OC (2026-11-06); las notas ES/EN son escalares.
       clausulasOc: { orderBy: { orden: 'asc' } },
       direcciones: {
@@ -112,6 +112,10 @@ export async function findEmpresaById(id: number) {
       },
     },
   })
+  if (!empresa) return empresa
+  // Relación 1:1 no admite `where` en el include: un logo eliminado se expone como ausente.
+  const { logo, ...resto } = empresa
+  return { ...resto, logo: logo && !logo.eliminadoEn ? { mime: logo.mime, subidoEn: logo.subidoEn, subidoPor: logo.subidoPor } : null }
 }
 
 export async function findEmpresaByCodigo(codigo: string, excludeId?: number) {
@@ -416,16 +420,18 @@ export async function upsertLogo(
   return prisma.empresaLogo.upsert({
     where: { empresaId },
     create: { empresaId, mime: data.mime, datos: data.datos, subidoPor },
-    update: { mime: data.mime, datos: data.datos, subidoPor, subidoEn: new Date() },
+    // Subir de nuevo reactiva la fila si el logo estaba eliminado (soft delete).
+    update: { mime: data.mime, datos: data.datos, subidoPor, subidoEn: new Date(), eliminadoEn: null, eliminadoPor: null },
   })
 }
 
 export async function findLogoConDatos(empresaId: number) {
-  return prisma.empresaLogo.findUnique({ where: { empresaId } })
+  return prisma.empresaLogo.findFirst({ where: { empresaId, eliminadoEn: null } })
 }
 
-export async function deleteLogo(empresaId: number) {
-  await prisma.empresaLogo.deleteMany({ where: { empresaId } })
+// Soft delete (2026-12-04): la fila es 1:1 con la empresa; queda marcada.
+export async function deleteLogo(empresaId: number, eliminadoPor: string) {
+  await prisma.empresaLogo.updateMany({ where: { empresaId, eliminadoEn: null }, data: { eliminadoEn: new Date(), eliminadoPor } })
 }
 
 // Términos de la Orden de Compra (2026-11-06): reemplaza nota + cláusulas en una

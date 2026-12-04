@@ -70,6 +70,7 @@ export async function getFicha(entidadId: number) {
             },
           },
           adjuntos: {
+            where: { eliminadoEn: null },
             select: { id: true, nombre: true, mime: true, tamano: true, subidoEn: true, subidoPor: true },
             orderBy: { subidoEn: 'desc' },
           },

@@ -166,9 +166,9 @@ export async function descargarAdjunto(entidadId: number, contratoId: number, ad
   return { meta: { nombre: adjunto.nombre, mime: adjunto.mime }, datos: Buffer.from(contenido.datos) }
 }
 
-export async function eliminarAdjunto(entidadId: number, contratoId: number, adjuntoId: number) {
+export async function eliminarAdjunto(entidadId: number, contratoId: number, adjuntoId: number, userId: string) {
   await obtenerContrato(entidadId, contratoId)
   const adjunto = await repo.getAdjunto(contratoId, adjuntoId)
   if (!adjunto) throw new NotFoundError('Adjunto', String(adjuntoId))
-  await repo.eliminarAdjunto(adjuntoId)
+  await repo.eliminarAdjunto(adjuntoId, userId)
 }

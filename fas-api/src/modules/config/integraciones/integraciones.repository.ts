@@ -35,7 +35,7 @@ export async function getIntegracionById(id: number) {
   const integracion = await prisma.integracion.findFirst({
     where: { id, eliminadoEn: null },
     include: {
-      parametros: { orderBy: { id: 'asc' } },
+      parametros: { where: { eliminadoEn: null }, orderBy: { id: 'asc' } },
       gestorLogistico: { select: { id: true, codigo: true, descripcion: true } },
     },
   })
@@ -96,7 +96,7 @@ export async function softDeleteIntegracion(id: number, eliminadoPor: string) {
 // ─── Parámetros ──────────────────────────────────────────────────────────────
 
 export async function getParametroCrudoById(id: number) {
-  return prisma.integracionParametro.findUnique({ where: { id } })
+  return prisma.integracionParametro.findFirst({ where: { id, eliminadoEn: null } })
 }
 
 export async function addParametro(integracionId: number, data: IntegracionParametroInput) {
@@ -149,8 +149,9 @@ export async function updateParametroResuelto(
   return serializeParametro(p)
 }
 
-export async function removeParametro(id: number) {
-  await prisma.integracionParametro.delete({ where: { id } })
+// Soft delete (2026-12-04).
+export async function removeParametro(id: number, eliminadoPor: string) {
+  await prisma.integracionParametro.update({ where: { id }, data: { eliminadoEn: new Date(), eliminadoPor } })
 }
 
 // ─── Consumo interno (adapters de integración) ──────────────────────────────
@@ -178,6 +179,7 @@ export async function getValorParametro(
   const parametro = await prisma.integracionParametro.findFirst({
     where: {
       idExterno,
+      eliminadoEn: null,
       integracion: { codigo: integracionCodigo, activo: true, eliminadoEn: null },
       ...(opts.maestro ? { maestro: opts.maestro } : {}),
       ...(opts.maestroId !== undefined ? { maestroId: opts.maestroId } : {}),

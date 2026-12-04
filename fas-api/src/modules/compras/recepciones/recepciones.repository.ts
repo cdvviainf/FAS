@@ -28,6 +28,7 @@ const includeDetalle = {
   direccionPlanta: { select: direccionSelect },
   templateCarga: { select: mantenedorSelect },
   adjuntos: {
+    where: { eliminadoEn: null },
     select: { id: true, nombre: true, mime: true, tamano: true, subidoEn: true, subidoPor: true },
     orderBy: { subidoEn: 'desc' as const },
   },
@@ -466,6 +467,7 @@ export async function getOrdenCompraConLineas(id: number) {
     where: { id, eliminadoEn: null },
     include: {
       lineas: {
+        where: { eliminadoEn: null },
         include: { calibres: { select: { calibreId: true } } },
       },
     },
@@ -489,6 +491,7 @@ export async function getOrdenCompraParaFormatoBase(id: number) {
         },
       },
       lineas: {
+        where: { eliminadoEn: null },
         select: {
           especie: { select: { descripcion: true } },
           variedad: { select: { descripcion: true } },
@@ -654,7 +657,7 @@ export async function crearPalletsYValidar(
       // consideraba válida si conservaba estado EMITIDA.
       const ocFresca = await tx.ordenCompra.findFirst({
         where: { id: ordenCompraId, eliminadoEn: null },
-        include: { lineas: { include: { calibres: { select: { calibreId: true } } } } },
+        include: { lineas: { where: { eliminadoEn: null }, include: { calibres: { select: { calibreId: true } } } } },
       })
       if (!ocFresca) throw new ValidationError('La Orden de Compra de esta Recepción ya no existe')
       if (ocFresca.estado !== 'EMITIDA') {
@@ -795,15 +798,15 @@ export async function createAdjunto(
 }
 
 export async function getAdjuntoMeta(recepcionId: number, adjuntoId: number) {
-  return prisma.recepcionAdjunto.findFirst({ where: { id: adjuntoId, recepcionId } })
+  return prisma.recepcionAdjunto.findFirst({ where: { id: adjuntoId, recepcionId, eliminadoEn: null } })
 }
 
 export async function getAdjuntoContenido(adjuntoId: number) {
   return prisma.recepcionAdjuntoContenido.findUnique({ where: { adjuntoId } })
 }
 
-export async function deleteAdjunto(adjuntoId: number) {
-  return prisma.recepcionAdjunto.delete({ where: { id: adjuntoId } })
+export async function deleteAdjunto(adjuntoId: number, eliminadoPor: string) {
+  return prisma.recepcionAdjunto.update({ where: { id: adjuntoId }, data: { eliminadoEn: new Date(), eliminadoPor } })
 }
 
 // ─── Eliminar / reabrir una Recepción validada sin fruta comprometida ───────

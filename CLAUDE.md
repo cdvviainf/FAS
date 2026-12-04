@@ -389,7 +389,7 @@ La configuración vigente vive en los propios archivos (no se duplica aquí para
 5. **Siempre usar `Decimal` de Prisma** para montos — nunca `number` de JavaScript.
 6. **Los controladores son thin** — solo reciben el request, llaman al service y devuelven la respuesta. Cero lógica de negocio.
 7. **Los errores de negocio son excepciones tipadas** — crear clases `BusinessError` con código y mensaje, capturar en el error handler global de Fastify.
-8. **Soft delete en entidades principales** — nunca `DELETE` físico en tablas de negocio.
+8. **Nunca borrado físico, en ninguna tabla** (incluidas líneas, adjuntos, relaciones N:M y cuotas) — todo es soft delete: `eliminadoEn`/`eliminadoPor` y filtrar `eliminadoEn: null` en **todas** las lecturas (consultas directas, `include`/`select` anidados, agregados y vistas `QA/vista_*.sql`); un único pasa a índice parcial `WHERE "eliminadoEn" IS NULL`. Lo hacen cumplir `fas-api/src/lib/prisma-sin-borrado.ts` (rechaza `delete`/`deleteMany` en ejecución) y `fas-api/tests/sin-borrado-fisico.test.ts` (falla ante un borrado nuevo en el código). Sus listas de pendientes **solo se achican** — nunca agregar un modelo para "destrabar" un borrado. Plan: `QA/plan-eliminar-borrado-fisico-dic2026.md`.
 9. **Logs estructurados** con Pino (incluido en Fastify) — nunca `console.log` en producción.
 10. **Variables de entorno validadas al arrancar** con Zod — si falta una variable crítica, el proceso no inicia.
 11. **Los specs de `Docs/` son autoritativos** sobre modelos, rutas y permisos; ante conflicto con este archivo, mandan los specs (y `Docs/00-entorno-general.md` para lo transversal).
