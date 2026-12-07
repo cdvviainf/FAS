@@ -3,6 +3,13 @@
 --   Embarque (embarques.puertoDestinoId, migración 20261207120000 — copiado del
 --   Cierre al generar el Embarque y editable en la reserva), ya no del Cierre.
 --   Misma columna/tipo/posición: basta CREATE OR REPLACE tras la migración.
+-- 2026-12-07: nv_pais_destino sale también del País de Destino OFICIAL del
+--   Embarque (embarques.paisDestinoId, migración 20261207130000). Se conserva el
+--   nombre de la columna para no romper CREATE OR REPLACE ni los consumidores.
+-- 2026-12-07: exportador, notify, consignatario, modalidad de venta, cláusula de
+--   venta y tipo de flete salen de los campos OFICIALES del Embarque (migración
+--   20261207140000_embarque_partes_comerciales), ya no del Cierre. Mismas
+--   columnas: basta CREATE OR REPLACE tras la migración.
 -- 2026-11-17: columnas nuevas AL FINAL (CREATE OR REPLACE exige conservar el
 -- orden/tipo de las existentes; así no hace falta DROP y se mantienen los GRANT):
 --   desc_temporada  temporadas.descripcion — temporada propia del Embarque
@@ -285,17 +292,17 @@ CREATE VIEW public.th_embarques
      LEFT JOIN guia_dte gd ON gd."empresaId" = e."empresaId" AND gd.embarque_id = e.id
      LEFT JOIN guias_pallet gp ON gp."empresaId" = e."empresaId" AND gp."embarqueId" = e.id
      LEFT JOIN factura fa ON fa."empresaId" = e."empresaId" AND fa."embarqueId" = e.id
-     LEFT JOIN entidades expo ON expo."empresaId" = nv."empresaId" AND expo.id = nv."exportadorId"
+     LEFT JOIN entidades expo ON expo."empresaId" = e."empresaId" AND expo.id = e."exportadorId"
      LEFT JOIN entidad_contactos ccon ON ccon.id = nv."compradorContactoId"
-     LEFT JOIN entidades noti ON noti."empresaId" = nv."empresaId" AND noti.id = nv."notifyId"
-     LEFT JOIN entidades cons ON cons."empresaId" = nv."empresaId" AND cons.id = nv."consignatarioId"
+     LEFT JOIN entidades noti ON noti."empresaId" = e."empresaId" AND noti.id = e."notifyId"
+     LEFT JOIN entidades cons ON cons."empresaId" = e."empresaId" AND cons.id = e."consignatarioId"
      LEFT JOIN tipos_embarque tem ON tem.id = nv."tipoEmbarqueId"
      LEFT JOIN mercados mer ON mer."empresaId" = nv."empresaId" AND mer.id = nv."mercadoId"
-     LEFT JOIN paises pdes ON pdes.id = nv."paisDestinoId"
+     LEFT JOIN paises pdes ON pdes.id = e."paisDestinoId"
      LEFT JOIN entidad_direcciones ndir ON ndir.id = nv."direccionId"
-     LEFT JOIN parametros modv ON modv."empresaId" = nv."empresaId" AND modv.id = nv."modalidadVentaId"
-     LEFT JOIN clausulas_venta clv ON clv."empresaId" = nv."empresaId" AND clv.id = nv."clausulaVentaId"
-     LEFT JOIN parametros tfle ON tfle."empresaId" = nv."empresaId" AND tfle.id = nv."tipoFleteId"
+     LEFT JOIN parametros modv ON modv."empresaId" = e."empresaId" AND modv.id = e."modalidadVentaId"
+     LEFT JOIN clausulas_venta clv ON clv."empresaId" = e."empresaId" AND clv.id = e."clausulaVentaId"
+     LEFT JOIN parametros tfle ON tfle."empresaId" = e."empresaId" AND tfle.id = e."tipoFleteId"
      LEFT JOIN parametros tblnv ON tblnv."empresaId" = nv."empresaId" AND tblnv.id = nv."tipoBlId"
      LEFT JOIN condiciones_pago cpag ON cpag."empresaId" = nv."empresaId" AND cpag.id = nv."condicionPagoId"
      LEFT JOIN monedas mon ON mon.id = nv."monedaId"

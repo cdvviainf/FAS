@@ -163,7 +163,8 @@ export interface FacturaExportacion {
     id: number
     numeroInstructivo: string
     notaVentaId?: number
-    notaVenta: { clausulaVenta: ClausulaVentaFlags | null }
+    // Cláusula de Venta oficial del Embarque (2026-12-07).
+    clausulaVenta: ClausulaVentaFlags | null
   }
   proformaId: number
   proforma: { id: number; codigo: string } | null

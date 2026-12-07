@@ -177,17 +177,19 @@ export async function getEmbarqueParaDocumentoExport(embarqueId: number) {
       puertoZarpe: { select: { descripcion: true } },
       // Puerto de Destino oficial del Embarque (2026-12-07).
       puertoDestino: { select: { descripcion: true } },
+      // Partes y condiciones comerciales oficiales del Embarque (2026-12-07).
+      modalidadVenta: { select: { descripcion: true } },
+      clausulaVenta: { select: { descripcion: true } },
+      tipoFlete: { select: { descripcion: true } },
+      notify: entidadNotify,
+      consignatario: entidadNotify,
+      // Exportador (EXPORTADORA) para el bloque Exportador de la Proforma.
+      exportador: { select: { ...entidadNotify.select, telefono: true } },
       notaVenta: {
         select: {
           tipoEmbarque: { select: { descripcion: true } },
-          modalidadVenta: { select: { descripcion: true } },
-          clausulaVenta: { select: { descripcion: true } },
-          tipoFlete: { select: { descripcion: true } },
+          // Tipo de BL: se define solo en el Cierre (2026-11-26).
           tipoBl: { select: { descripcion: true } },
-          notify: entidadNotify,
-          consignatario: entidadNotify,
-          // Exportador de la NV (EXPORTADORA) para el bloque Exportador de la Proforma.
-          exportador: { select: { ...entidadNotify.select, telefono: true } },
         },
       },
     },

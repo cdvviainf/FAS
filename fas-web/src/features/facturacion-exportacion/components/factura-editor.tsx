@@ -90,7 +90,7 @@ export function FacturaEditor({ factura }: { factura: FacturaExportacion }) {
   // Sugerir hoy si la Factura aún no tiene fecha (la fecha es obligatoria).
   const [fechaDocumento, setFechaDocumento] = useState<string>(aFechaInput(factura.fechaDocumento) || hoyFecha())
 
-  const clausula = factura.embarque.notaVenta?.clausulaVenta ?? null
+  const clausula = factura.embarque.clausulaVenta ?? null
   const requiereFlete = clausula?.requiereFlete ?? false
   const requiereSeguro = clausula?.requiereSeguro ?? false
   const [montoFlete, setMontoFlete] = useState<string>(factura.montoFlete ?? '')

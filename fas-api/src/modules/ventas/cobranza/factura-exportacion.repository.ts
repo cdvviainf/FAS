@@ -31,14 +31,10 @@ const facturaInclude = {
       id: true,
       numeroInstructivo: true,
       notaVentaId: true,
-      // Flags de la cláusula de venta (Incoterm) — el editor los usa para
-      // mostrar/exigir los inputs de Flete/Seguro.
-      notaVenta: {
-        select: {
-          clausulaVenta: {
-            select: { descripcion: true, requiereFlete: true, requiereSeguro: true },
-          },
-        },
+      // Flags de la cláusula de venta (Incoterm) oficial del Embarque
+      // (2026-12-07) — el editor los usa para mostrar/exigir Flete/Seguro.
+      clausulaVenta: {
+        select: { descripcion: true, requiereFlete: true, requiereSeguro: true },
       },
     },
   },
@@ -162,6 +158,10 @@ export async function getEmbarqueParaFacturaDte(embarqueId: number) {
       puertoZarpe: { select: { codigo: true, descripcion: true, codigoAduana: true } },
       // Puerto de Desembarque = Puerto de Destino oficial del Embarque (2026-12-07).
       puertoDestino: { select: { codigo: true, descripcion: true, codigoAduana: true } },
+      // País de destino, Modalidad y Cláusula de Venta oficiales del Embarque (2026-12-07).
+      paisDestino: { select: { codigo: true, descripcion: true, codigoAduana: true } },
+      modalidadVenta: { select: { codigo: true, descripcion: true, codigoAduana: true } },
+      clausulaVenta: { select: { codigo: true, descripcion: true, codigoAduana: true, requiereFlete: true, requiereSeguro: true } },
       notaVenta: {
         select: {
           clienteId: true,
@@ -188,9 +188,6 @@ export async function getEmbarqueParaFacturaDte(embarqueId: number) {
           moneda: { select: { codigo: true, descripcion: true, descripcionExtranjera: true, esMonedaBase: true } },
           condicionPagoId: true,
           tipoEmbarque: { select: { codigo: true, descripcion: true, codigoAduana: true } },
-          paisDestino: { select: { codigo: true, descripcion: true, codigoAduana: true } },
-          modalidadVenta: { select: { codigo: true, descripcion: true, codigoAduana: true } },
-          clausulaVenta: { select: { codigo: true, descripcion: true, codigoAduana: true, requiereFlete: true, requiereSeguro: true } },
         },
       },
     },

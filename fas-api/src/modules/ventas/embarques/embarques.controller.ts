@@ -12,6 +12,7 @@ import {
   datosReservaManualSchema,
   actualizarSelloSchema,
   datosReservaBaseSchema,
+  datosComercialesSchema,
   datosInstructivoSchema,
   instructivoHijoUpdateSchema,
   instructivoHijoParamsSchema,
@@ -189,6 +190,19 @@ export async function guardarDatosReservaBase(req: FastifyRequest, reply: Fastif
   const { id } = embarqueParamsSchema.parse(req.params)
   const body = datosReservaBaseSchema.parse(req.body)
   const embarque = await service.guardarDatosReservaBase(id, body, req.fasUserId!)
+  return reply.send({ data: embarque })
+}
+
+// Partes y condiciones comerciales del Embarque (2026-12-07).
+export async function getOpcionesComerciales(req: FastifyRequest, reply: FastifyReply) {
+  const { id } = embarqueParamsSchema.parse(req.params)
+  return reply.send({ data: await service.getOpcionesComerciales(id) })
+}
+
+export async function guardarDatosComerciales(req: FastifyRequest, reply: FastifyReply) {
+  const { id } = embarqueParamsSchema.parse(req.params)
+  const body = datosComercialesSchema.parse(req.body)
+  const embarque = await service.guardarDatosComerciales(id, body, req.fasUserId!)
   return reply.send({ data: embarque })
 }
 

@@ -51,6 +51,17 @@ export async function embarquesRoutes(app: FastifyInstance) {
     { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] },
     ctrl.guardarDatosReservaBase,
   )
+  // Partes y condiciones comerciales del Embarque (2026-12-07).
+  app.get(
+    '/embarques/:id/opciones-comerciales',
+    { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] },
+    ctrl.getOpcionesComerciales,
+  )
+  app.patch(
+    '/embarques/:id/datos-comerciales',
+    { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] },
+    ctrl.guardarDatosComerciales,
+  )
 
   // ─── Instructivo de Embarque (2026-09-21, ventas.md R11) ─────────────────
   app.patch(

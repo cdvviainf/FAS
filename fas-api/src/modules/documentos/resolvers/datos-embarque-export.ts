@@ -110,14 +110,15 @@ export async function resolverDatosEmbarqueExport(embarqueId: number): Promise<D
     puertoDestino: embarque.puertoDestino?.descripcion ?? null,
     etd: etdDate ? new Date(etdDate).toISOString() : null,
     eta: embarque.fechaArribo ? new Date(embarque.fechaArribo).toISOString() : null,
-    flete: nv?.tipoFlete?.descripcion ?? null,
-    modalidadVenta: nv?.modalidadVenta?.descripcion ?? null,
-    incoterm: nv?.clausulaVenta?.descripcion ?? null,
-    exportador: nv?.exportador
-      ? { ...mapEntidad(nv.exportador)!, rutChile: nv.exportador.identificador ?? null, telefono: nv.exportador.telefono ?? null }
+    // Partes y condiciones comerciales oficiales del Embarque (2026-12-07).
+    flete: embarque.tipoFlete?.descripcion ?? null,
+    modalidadVenta: embarque.modalidadVenta?.descripcion ?? null,
+    incoterm: embarque.clausulaVenta?.descripcion ?? null,
+    exportador: embarque.exportador
+      ? { ...mapEntidad(embarque.exportador)!, rutChile: embarque.exportador.identificador ?? null, telefono: embarque.exportador.telefono ?? null }
       : null,
-    notify: mapEntidad(nv?.notify ?? null),
-    consignatario: mapEntidad(nv?.consignatario ?? null),
+    notify: mapEntidad(embarque.notify ?? null),
+    consignatario: mapEntidad(embarque.consignatario ?? null),
     pesoNeto: pesoNetoAcum > 0 ? round2(pesoNetoAcum) : null,
     pesoBruto: pesoBrutoAcum > 0 ? round2(pesoBrutoAcum) : null,
     totalPallets,

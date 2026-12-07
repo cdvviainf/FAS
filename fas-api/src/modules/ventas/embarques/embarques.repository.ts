@@ -12,7 +12,7 @@ import {
 } from '../../../shared/advisory-locks.js'
 import { palletCalzaConDetalleNV, type LineaNotaVentaParaComparar, type NotasPalletParaComparar } from './embarques.comparacion.js'
 import type { DatoPalletReconciliado } from './embarques.packing-list.motor.js'
-import type { DatosReservaManualInput, DatosReservaBaseInput, DatosInstructivoInput, InstructivoHijoUpdateInput, DatosContenedorInput } from './embarques.types.js'
+import type { DatosReservaManualInput, DatosReservaBaseInput, DatosInstructivoInput, InstructivoHijoUpdateInput, DatosContenedorInput, DatosComercialesInput } from './embarques.types.js'
 
 // 502: la integración externa (no FAS) fue la que falló — distingue este
 // caso de un 422 de validación normal para que el frontend sepa mostrar el
@@ -40,6 +40,8 @@ export interface ResultadoIntentoReserva {
 const notaVentaRefSelect = { id: true, folio: true }
 const mantenedorSelect = { id: true, codigo: true, descripcion: true }
 const entidadSelect = { id: true, codigo: true, descripcion: true }
+// Partes del Embarque (2026-12-07): con razón social para mostrarlas.
+const entidadParteSelect = { id: true, codigo: true, descripcion: true, razonSocial: true }
 
 // Metadata de la reconciliación de Packing List (compras.md §9.3) — sin el
 // blob del Excel, mismo criterio que RecepcionAdjunto/RecepcionAdjuntoContenido.
@@ -225,9 +227,12 @@ export async function getEmbarqueById(id: number) {
           id: true,
           folio: true,
           tipoEmbarque: { select: mantenedorSelect },
-          // Puerto de Destino del Cierre: solo referencia (el oficial es el del
-          // Embarque). paisDestinoId acota el selector del Puerto de Destino.
-          paisDestinoId: true,
+          // País/Puerto de Destino del Cierre: solo referencia (los oficiales
+          // son los del Embarque). clienteId/tipoVenta: para validar y elegir
+          // Notify/Consignatario del cliente en el Embarque.
+          clienteId: true,
+          tipoVenta: true,
+          paisDestino: { select: mantenedorSelect },
           puertoDestino: { select: mantenedorSelect },
           consignatario: { select: { id: true, razonSocial: true } },
           detalles: { where: { eliminadoEn: null }, select: { especie: { select: mantenedorSelect } } },
@@ -243,6 +248,14 @@ export async function getEmbarqueById(id: number) {
       naviera: { select: entidadSelect },
       tipoContenedor: { select: mantenedorSelect },
       puertoDestino: { select: mantenedorSelect },
+      paisDestino: { select: mantenedorSelect },
+      // Partes y condiciones comerciales oficiales del Embarque (2026-12-07).
+      exportador: { select: entidadParteSelect },
+      consignatario: { select: entidadParteSelect },
+      notify: { select: entidadParteSelect },
+      clausulaVenta: { select: mantenedorSelect },
+      modalidadVenta: { select: mantenedorSelect },
+      tipoFlete: { select: mantenedorSelect },
       instructivosHijos: {
         where: { eliminadoEn: null },
         include: { planta: { select: entidadSelect } },
@@ -897,12 +910,13 @@ export async function getDatosEmisionPackingList(embarqueId: number) {
       notaVenta: {
         select: {
           cliente: { select: { razonSocial: true, taxId: true, identificador: true } },
-          consignatario: { select: { razonSocial: true } },
-          // Exportador efectivo de la NV (EXPORTADORA, FAS-PLE-R2-003): si existe,
-          // manda sobre la empresa activa para la cabecera Exporter + RUT.
-          exportador: { select: { razonSocial: true, identificador: true } },
         },
       },
+      // Consignatario y Exportador oficiales del Embarque (2026-12-07). El
+      // Exportador efectivo (EXPORTADORA, FAS-PLE-R2-003), si existe, manda
+      // sobre la empresa activa para la cabecera Exporter + RUT.
+      consignatario: { select: { razonSocial: true } },
+      exportador: { select: { razonSocial: true, identificador: true } },
       pallets: {
         where: { eliminadoEn: null },
         orderBy: { numeroPallet: 'asc' },
@@ -1019,12 +1033,12 @@ export async function getNotaVentaParaReserva(id: number) {
 export async function createEmbarque(notaVentaId: number, numeroInstructivo: string, creadoPor: string) {
   // Temporada del Cierre (2026-11-16): el Embarque y todos sus hijos la copian.
   const temporadaId = await temporadaDeNotaVenta(notaVentaId)
-  const puertoDestinoId = await puertoDestinoDeNotaVenta(notaVentaId)
+  const destino = await destinoDeNotaVenta(notaVentaId)
   return prisma.embarque.create({
     // empresaId: la extensión de tenancy (prisma-tenancy.ts) sobrescribe este
     // valor con la empresa activa del contexto — se declara aquí solo para
     // satisfacer el tipo requerido por Prisma.
-    data: { empresaId: getEmpresaIdActual()!, temporadaId, notaVentaId, numeroInstructivo, creadoPor, puertoDestinoId },
+    data: { empresaId: getEmpresaIdActual()!, temporadaId, notaVentaId, numeroInstructivo, creadoPor, ...destino },
     include: { notaVenta: { select: notaVentaRefSelect } },
   })
 }
@@ -1177,9 +1191,9 @@ export async function generarEmbarqueTransaccional(
     })
     const numeroInstructivo = `${prefijo}${String(siguienteCorrelativoEmbarque(prefijo, registros)).padStart(digitos, '0')}`
     const temporadaId = await temporadaDeNotaVenta(notaVentaId, tx)
-    // Puerto de Destino (2026-12-07): se copia desde el Cierre; luego es
-    // editable en el Embarque y pasa a ser el dato oficial.
-    const puertoDestinoId = await puertoDestinoDeNotaVenta(notaVentaId, tx)
+    // País y Puerto de Destino (2026-12-07): se copian desde el Cierre; luego
+    // son editables en el Embarque y pasan a ser el dato oficial.
+    const destino = await destinoDeNotaVenta(notaVentaId, tx)
 
     // Tipo de embarque sin Solicitud de Reserva (Terrestre, 2026-10-08): se crea
     // el Embarque plano, sin llamar a AGL360 ni registrar SolicitudReserva y sin
@@ -1188,14 +1202,14 @@ export async function generarEmbarqueTransaccional(
     // despacho no depende de estadoReserva, así que no se bloquea.
     if (!requiereReserva) {
       return tx.embarque.create({
-        data: { empresaId, temporadaId, notaVentaId, numeroInstructivo, gestorLogisticoId, creadoPor, puertoDestinoId, ...datosBase },
+        data: { empresaId, temporadaId, notaVentaId, numeroInstructivo, gestorLogisticoId, creadoPor, ...destino, ...datosBase },
         include: { notaVenta: { select: notaVentaRefSelect } },
       })
     }
 
     if (!modoAutomatico) {
       return tx.embarque.create({
-        data: { empresaId, temporadaId, notaVentaId, numeroInstructivo, gestorLogisticoId, creadoPor, puertoDestinoId, reservaManual: true, ...datosBase },
+        data: { empresaId, temporadaId, notaVentaId, numeroInstructivo, gestorLogisticoId, creadoPor, ...destino, reservaManual: true, ...datosBase },
         include: { notaVenta: { select: notaVentaRefSelect } },
       })
     }
@@ -1213,7 +1227,7 @@ export async function generarEmbarqueTransaccional(
         numeroInstructivo,
         gestorLogisticoId,
         creadoPor,
-        puertoDestinoId,
+        ...destino,
         estadoReserva: resultado.ok ? 'SOLICITADA' : 'PENDIENTE',
         ...datosBase,
       },
@@ -1382,6 +1396,7 @@ export async function guardarDatosReservaBase(embarqueId: number, datos: DatosRe
       cbm: datos.cbm,
       tipoContenedorId: datos.tipoContenedorId,
       puertoDestinoId: datos.puertoDestinoId,
+      paisDestinoId: datos.paisDestinoId,
       actualizadoPor,
     },
   })
@@ -1401,11 +1416,122 @@ export async function getEntidadConTipos(id: number) {
   })
 }
 
-// Puerto de Destino del Cierre (2026-12-07) — valor inicial del Puerto de
-// Destino del Embarque (luego editable en el Embarque, que es el oficial).
-async function puertoDestinoDeNotaVenta(id: number, db: Prisma.TransactionClient | typeof prisma = prisma): Promise<number | null> {
-  const nv = await db.notaVenta.findFirst({ where: { id }, select: { puertoDestinoId: true } })
-  return nv?.puertoDestinoId ?? null
+// Datos que el Embarque hereda del Cierre al generarse (2026-12-07): destino
+// (País/Puerto) y partes/condiciones comerciales. Luego son editables en el
+// Embarque, que es el oficial para su documentación.
+const camposHeredadosNotaVenta = {
+  paisDestinoId: true,
+  puertoDestinoId: true,
+  exportadorId: true,
+  consignatarioId: true,
+  notifyId: true,
+  clausulaVentaId: true,
+  modalidadVentaId: true,
+  tipoFleteId: true,
+} satisfies Prisma.NotaVentaSelect
+
+async function destinoDeNotaVenta(id: number, db: Prisma.TransactionClient | typeof prisma = prisma) {
+  const nv = await db.notaVenta.findFirst({ where: { id }, select: camposHeredadosNotaVenta })
+  return {
+    paisDestinoId: nv?.paisDestinoId ?? null,
+    puertoDestinoId: nv?.puertoDestinoId ?? null,
+    exportadorId: nv?.exportadorId ?? null,
+    consignatarioId: nv?.consignatarioId ?? null,
+    notifyId: nv?.notifyId ?? null,
+    clausulaVentaId: nv?.clausulaVentaId ?? null,
+    modalidadVentaId: nv?.modalidadVentaId ?? null,
+    tipoFleteId: nv?.tipoFleteId ?? null,
+  }
+}
+
+// Opciones de los selectores de "Partes y condiciones comerciales" del Embarque
+// (2026-12-07) — en un solo endpoint con el permiso del Embarque, para no
+// depender de permisos sobre los mantenedores (Entidades/Parámetros/Cláusulas).
+// Notify/Consignatario: mismo criterio que el Cierre — el propio cliente si
+// tiene el tipo, luego las relaciones de su ficha en orden.
+export async function getOpcionesComerciales(clienteId: number) {
+  const entidadOpcion = { id: true, codigo: true, descripcion: true, razonSocial: true } as const
+  const [cliente, relaciones, exportadores, clausulas, parametros] = await Promise.all([
+    prisma.entidad.findFirst({ where: { id: clienteId, eliminadoEn: null }, select: { ...entidadOpcion, tipos: true } }),
+    prisma.entidadRelacionCliente.findMany({
+      where: { clienteId, entidad: { eliminadoEn: null, activo: true } },
+      orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+      select: { rol: true, entidad: { select: entidadOpcion } },
+    }),
+    prisma.entidad.findMany({
+      where: { eliminadoEn: null, activo: true, tipos: { has: 'EXPORTADORA' } },
+      orderBy: { razonSocial: 'asc' },
+      select: entidadOpcion,
+    }),
+    prisma.clausulaVenta.findMany({
+      where: { eliminadoEn: null, bloqueado: false },
+      orderBy: { codigo: 'asc' },
+      select: { id: true, codigo: true, descripcion: true },
+    }),
+    prisma.parametro.findMany({
+      where: { eliminadoEn: null, bloqueado: false, tipoParametro: { codigo: { in: ['MODALIDAD_VENTA', 'TIPO_FLETE'] } } },
+      orderBy: { codigo: 'asc' },
+      select: { id: true, codigo: true, descripcion: true, tipoParametro: { select: { codigo: true } } },
+    }),
+  ])
+  type EntidadOpcion = (typeof relaciones)[number]['entidad']
+  const delCliente = (rol: 'NOTIFY' | 'CONSIGNATARIO') => {
+    const lista: EntidadOpcion[] = []
+    if (cliente && cliente.tipos.includes(rol)) {
+      lista.push({ id: cliente.id, codigo: cliente.codigo, descripcion: cliente.descripcion, razonSocial: cliente.razonSocial })
+    }
+    for (const r of relaciones) {
+      if (r.rol === rol && !lista.some((e) => e.id === r.entidad.id)) lista.push(r.entidad)
+    }
+    return lista
+  }
+  const sinTipo = ({ tipoParametro: _tp, ...p }: (typeof parametros)[number]) => p
+  return {
+    exportadores,
+    notifies: delCliente('NOTIFY'),
+    consignatarios: delCliente('CONSIGNATARIO'),
+    clausulasVenta: clausulas,
+    modalidadesVenta: parametros.filter((p) => p.tipoParametro.codigo === 'MODALIDAD_VENTA').map(sinTipo),
+    tiposFlete: parametros.filter((p) => p.tipoParametro.codigo === 'TIPO_FLETE').map(sinTipo),
+  }
+}
+
+// ¿El Embarque tiene una Factura de Exportación ya timbrada (enviada al SII o
+// aprobada)? Sus datos de Aduana (Cláusula, Modalidad, País/Puerto de destino)
+// ya quedaron en el DTE: no se cambian en el Embarque sin anularla antes.
+export async function tieneFacturaExportacionTimbrada(embarqueId: number) {
+  const n = await prisma.facturaExportacion.count({
+    where: { embarqueId, eliminadoEn: null, estado: { in: ['ENVIADA_SII', 'APROBADA'] } },
+  })
+  return n > 0
+}
+
+// Partes y condiciones comerciales del Embarque (2026-12-07).
+export async function guardarDatosComerciales(embarqueId: number, datos: DatosComercialesInput, actualizadoPor: string) {
+  const claim = await prisma.embarque.updateMany({
+    where: { id: embarqueId, eliminadoEn: null },
+    data: {
+      exportadorId: datos.exportadorId,
+      consignatarioId: datos.consignatarioId,
+      notifyId: datos.notifyId,
+      clausulaVentaId: datos.clausulaVentaId,
+      modalidadVentaId: datos.modalidadVentaId,
+      tipoFleteId: datos.tipoFleteId,
+      actualizadoPor,
+    },
+  })
+  if (claim.count === 0) throw new ValidationError('El Embarque ya no existe')
+  return getEmbarqueById(embarqueId)
+}
+
+export async function getPaisPorId(id: number) {
+  return prisma.pais.findFirst({ where: { id, eliminadoEn: null, bloqueado: false }, select: { id: true } })
+}
+
+// Puerto + su país — para validar que el Puerto de Destino pertenezca al País
+// de Destino del Embarque.
+export async function getPuertoConPais(id: number) {
+  return prisma.puerto.findFirst({ where: { id, eliminadoEn: null, bloqueado: false }, select: { id: true, paisId: true } })
 }
 
 export async function getPuertoPorId(id: number) {
@@ -1562,7 +1688,6 @@ export async function getInstructivoHijoConDetalle(instructivoHijoId: number) {
               tipoVenta: true,
               tipoEmbarque: { select: mantenedorSelect },
               mercado: { select: mantenedorSelect },
-              paisDestino: { select: { descripcion: true } },
               // 2026-09-28: al PDF del Instructivo se agregan Tipo de Flete,
               // Modalidad de Venta e Incoterm (Cláusula de Venta), todos Parametro.
               tipoFlete: { select: mantenedorSelect },
@@ -1571,8 +1696,14 @@ export async function getInstructivoHijoConDetalle(instructivoHijoId: number) {
             },
           },
           puertoZarpe: { select: mantenedorSelect },
-          // Puerto de Destino oficial del Embarque (2026-12-07).
+          // País/Puerto de Destino y condiciones comerciales oficiales del
+          // Embarque (2026-12-07). Exportador/Notify/Consignatario se leen por id
+          // (escalares del Embarque) en el resolver.
           puertoDestino: { select: mantenedorSelect },
+          paisDestino: { select: { descripcion: true } },
+          tipoFlete: { select: mantenedorSelect },
+          modalidadVenta: { select: mantenedorSelect },
+          clausulaVenta: { select: mantenedorSelect },
           // FAS-IE-QA-006 (QA ronda 5): el booking efectivo depende del modo
           // de reserva — reservaManual=true usa los campos *Manual de acá
           // mismo, pero el camino automático lo guarda en SolicitudReserva
@@ -1729,12 +1860,13 @@ export async function getEmbarqueParaGuia(embarqueId: number) {
       // (sus codigoAduana), igual que la Factura de Exportación DTE 110 — salvo
       // el Puerto de Desembarque, que es el oficial del Embarque (2026-12-07).
       puertoDestino: { select: { codigoAduana: true, descripcion: true } },
+      paisDestino: { select: { codigoAduana: true, descripcion: true } },
+      // Modalidad/Cláusula oficiales del Embarque (2026-12-07).
+      modalidadVenta: { select: { codigoAduana: true, descripcion: true } },
+      clausulaVenta: { select: { codigoAduana: true, descripcion: true } },
       notaVenta: {
         select: {
           tipoEmbarque: { select: { codigoAduana: true, descripcion: true } },
-          paisDestino: { select: { codigoAduana: true, descripcion: true } },
-          modalidadVenta: { select: { codigoAduana: true, descripcion: true } },
-          clausulaVenta: { select: { codigoAduana: true, descripcion: true } },
         },
       },
       instructivosHijos: {

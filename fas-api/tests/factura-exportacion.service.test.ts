@@ -60,6 +60,9 @@ const embarqueDespachado = {
   solicitudReserva: null,
   puertoZarpe: { codigo: '901' },
   puertoDestino: { codigo: '999' },
+  paisDestino: { codigo: '563' },
+  modalidadVenta: { codigo: '1' },
+  clausulaVenta: { codigo: '3' },
   notaVenta: {
     clienteId: 3,
     cliente: { id: 3, razonSocial: 'Importer LLC', identificador: '99-1', giro: 'Import' },
@@ -67,9 +70,6 @@ const embarqueDespachado = {
     moneda: { codigo: 'USD', descripcion: 'DOLAR USA', descripcionExtranjera: null },
     condicionPagoId: 7,
     tipoEmbarque: { codigo: '1' },
-    paisDestino: { codigo: '563' },
-    modalidadVenta: { codigo: '1' },
-    clausulaVenta: { codigo: '3' },
   },
 }
 
@@ -152,7 +152,7 @@ describe('actualizarBorrador', () => {
     vi.mocked(repo.getFacturaActivaById).mockResolvedValue({ id: 10, estado: 'BORRADOR', embarqueId: 5 } as never)
     vi.mocked(repo.getEmbarqueParaFacturaDte).mockResolvedValue({
       ...embarqueDespachado,
-      notaVenta: { ...embarqueDespachado.notaVenta, clausulaVenta: { codigo: '9', descripcion: 'CIF', requiereFlete: true, requiereSeguro: true } },
+      clausulaVenta: { codigo: '9', descripcion: 'CIF', requiereFlete: true, requiereSeguro: true },
     } as never)
     vi.mocked(validarYCompletarLineas).mockResolvedValue([
       { descripcion: 'x', especieId: 1, variedadId: null, articuloId: null, calibreId: null, categoriaId: null, etiquetaId: null, cantidadCajas: 10, precioUnitario: 5, montoLinea: 50 },
@@ -277,13 +277,13 @@ describe('enviarBorradorSii → payload DTE 110 (valor FOB + Aduana)', () => {
       ...embarqueDespachado.notaVenta,
       moneda: { codigo: 'USD', descripcion: 'DOLAR USA', descripcionExtranjera: null, esMonedaBase: false },
       cliente: { id: 3, razonSocial: 'Importer LLC', identificador: '99-1', taxId: '99-1', giro: 'Import', direcciones: [{ direccion: 'Main St 1' }] },
-      clausulaVenta: { codigo: '3', descripcion: 'CIF', codigoAduana: '3', requiereFlete: true, requiereSeguro: true },
-      modalidadVenta: { codigo: '1', descripcion: 'A firme', codigoAduana: '1' },
       tipoEmbarque: { codigo: '1', descripcion: 'Marítimo', codigoAduana: '1' },
-      paisDestino: { codigo: '563', descripcion: 'China', codigoAduana: '563' },
     },
     puertoZarpe: { codigo: '901', descripcion: 'Valparaíso', codigoAduana: '901' },
     puertoDestino: { codigo: '999', descripcion: 'Shanghai', codigoAduana: '999' },
+    paisDestino: { codigo: '563', descripcion: 'China', codigoAduana: '563' },
+    clausulaVenta: { codigo: '3', descripcion: 'CIF', codigoAduana: '3', requiereFlete: true, requiereSeguro: true },
+    modalidadVenta: { codigo: '1', descripcion: 'A firme', codigoAduana: '1' },
   }
 
   it('timbra el detalle a valor FOB y manda Flete/Seguro en el bloque Aduana', async () => {

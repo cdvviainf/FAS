@@ -648,6 +648,7 @@ model Pais {
   entidadDirecciones        EntidadDireccion[]        @relation("DireccionPais")
   empresaDirecciones        EmpresaDireccion[]        @relation("EmpresaDireccionPais")
   notasVenta                NotaVenta[]
+  embarquesDestino          Embarque[]                @relation("EmbarquePaisDestino")
   solicitudesInspeccionPais SolicitudInspeccionPais[]
 
   @@map("paises")
@@ -1519,6 +1520,8 @@ model Parametro {
 
   notasVentaModalidad NotaVenta[] @relation("NotaVentaModalidadVenta")
   notasVentaTipoFlete NotaVenta[] @relation("NotaVentaTipoFlete")
+  embarquesModalidad  Embarque[]  @relation("EmbarqueModalidadVenta")
+  embarquesTipoFlete  Embarque[]  @relation("EmbarqueTipoFlete")
   notasVentaTipoBl    NotaVenta[] @relation("NotaVentaTipoBl")
 
   @@unique([empresaId, id])
@@ -1556,6 +1559,7 @@ model ClausulaVenta {
   eliminadoPor          String?
 
   notasVenta    NotaVenta[]   @relation("NotaVentaClausulaVenta")
+  embarques     Embarque[]    @relation("EmbarqueClausulaVenta")
   ordenesCompra OrdenCompra[] @relation("OrdenCompraIncoterm")
 
   @@unique([empresaId, id])
@@ -1909,6 +1913,9 @@ model Entidad {
   notasVentaExportador           NotaVenta[]                 @relation("NotaVentaExportador")
   notasVentaNotify               NotaVenta[]                 @relation("NotaVentaNotify")
   notasVentaConsignatario        NotaVenta[]                 @relation("NotaVentaConsignatario")
+  embarquesExportador            Embarque[]                  @relation("EmbarqueExportador")
+  embarquesNotify                Embarque[]                  @relation("EmbarqueNotify")
+  embarquesConsignatario         Embarque[]                  @relation("EmbarqueConsignatario")
   ordenesCompraProductor         OrdenCompra[]               @relation("OrdenCompraProductor")
   solicitudesPago                SolicitudPago[]             @relation("SolicitudPagoProductor")
   ordenesCompraMaterialProveedor OrdenCompraMaterial[]       @relation("OrdenCompraMaterialProveedor")
@@ -3906,6 +3913,33 @@ model Embarque {
   // vista th_embarques. Puerto es global: FK simple por id.
   puertoDestinoId  Int?
   puertoDestino    Puerto?         @relation("EmbarquePuertoDestino", fields: [puertoDestinoId], references: [id])
+  // País de Destino del Embarque (2026-12-07): mismo criterio que el Puerto —
+  // copiado del Cierre al generar, editable en la reserva, oficial para la
+  // documentación (Instructivo, DTE 110, Guía 52) y th_embarques. Acota los
+  // puertos de destino seleccionables. País es global: FK simple por id.
+  paisDestinoId    Int?
+  paisDestino      Pais?           @relation("EmbarquePaisDestino", fields: [paisDestinoId], references: [id])
+
+  // Partes y condiciones comerciales del Embarque (2026-12-07, decisión de
+  // negocio Christian): se copian desde el Cierre al generar el Embarque y se
+  // editan acá — en el Cierre pueden quedar "A la orden"/"Por definir" y luego
+  // bloquearse (R4 / Cierre cerrado). Los del Embarque son los OFICIALES para su
+  // documentación (Instructivo, Packing List, Proforma, Factura DTE 110, Guía 52,
+  // reserva AGL360) y th_embarques. El Tipo de BL NO se trae (decisión
+  // 2026-11-26: se define solo en el Cierre). Condición/Forma de Pago tampoco:
+  // la Proforma ya lleva su propia Condición de Pago.
+  exportadorId     Int? // Entidad tipo EXPORTADORA
+  exportador       Entidad?       @relation("EmbarqueExportador", fields: [empresaId, exportadorId], references: [empresaId, id])
+  consignatarioId  Int? // Entidad tipo CONSIGNATARIO (del cliente)
+  consignatario    Entidad?       @relation("EmbarqueConsignatario", fields: [empresaId, consignatarioId], references: [empresaId, id])
+  notifyId         Int? // Entidad tipo NOTIFY (del cliente)
+  notify           Entidad?       @relation("EmbarqueNotify", fields: [empresaId, notifyId], references: [empresaId, id])
+  clausulaVentaId  Int?
+  clausulaVenta    ClausulaVenta? @relation("EmbarqueClausulaVenta", fields: [empresaId, clausulaVentaId], references: [empresaId, id])
+  modalidadVentaId Int? // Parametro MODALIDAD_VENTA
+  modalidadVenta   Parametro?     @relation("EmbarqueModalidadVenta", fields: [empresaId, modalidadVentaId], references: [empresaId, id])
+  tipoFleteId      Int? // Parametro TIPO_FLETE
+  tipoFlete        Parametro?     @relation("EmbarqueTipoFlete", fields: [empresaId, tipoFleteId], references: [empresaId, id])
 
   instructivosHijos InstructivoHijo[]
 
@@ -3967,6 +4001,13 @@ model Embarque {
   @@index([guiaTransporteId])
   @@index([tipoContenedorId])
   @@index([puertoDestinoId])
+  @@index([paisDestinoId])
+  @@index([exportadorId])
+  @@index([consignatarioId])
+  @@index([notifyId])
+  @@index([clausulaVentaId])
+  @@index([modalidadVentaId])
+  @@index([tipoFleteId])
   @@map("embarques")
 }
 

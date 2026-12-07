@@ -79,9 +79,26 @@ export const datosReservaBaseSchema = z
     cbm: z.number().int().min(0).max(1_000_000).optional().nullable(),
     tipoContenedorId: z.number().int().positive().optional().nullable(),
     puertoDestinoId: z.number().int().positive().optional().nullable(),
+    // País de Destino oficial (2026-12-07). No se puede dejar vacío (el Cierre lo exige).
+    paisDestinoId: z.number().int().positive().optional(),
   })
   .refine((d) => Object.values(d).some((v) => v !== undefined), {
     message: 'Debes ingresar al menos un dato de la reserva',
+  })
+
+// Partes y condiciones comerciales del Embarque (2026-12-07) — heredadas del
+// Cierre, editables acá aunque el Cierre esté cerrado o bloqueado por R4.
+export const datosComercialesSchema = z
+  .object({
+    exportadorId: z.number().int().positive().optional().nullable(),
+    consignatarioId: z.number().int().positive().optional().nullable(),
+    notifyId: z.number().int().positive().optional().nullable(),
+    clausulaVentaId: z.number().int().positive().optional().nullable(),
+    modalidadVentaId: z.number().int().positive().optional().nullable(),
+    tipoFleteId: z.number().int().positive().optional().nullable(),
+  })
+  .refine((d) => Object.values(d).some((v) => v !== undefined), {
+    message: 'Debes indicar al menos un dato comercial',
   })
 
 // Un rango de stacking (ventas.md R11, 2026-09-22) — el conjunto completo se

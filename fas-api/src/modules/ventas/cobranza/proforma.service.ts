@@ -153,7 +153,7 @@ export async function sugerirLineas(embarqueId: number, dimensiones: DimensionPr
 export async function obtenerContextoEmbarque(embarqueId: number) {
   const embarque = await repo.getEmbarqueParaProforma(embarqueId)
   if (!embarque) throw new NotFoundError('Embarque', String(embarqueId))
-  const c = embarque.notaVenta.clausulaVenta
+  const c = embarque.clausulaVenta
   return {
     notaVentaId: embarque.notaVentaId,
     // N° de Instructivo del Embarque — para "Incluir LOTE" en Observaciones.
@@ -295,7 +295,7 @@ export async function emitirProforma(embarqueId: number, body: ProformaEmitirInp
   // si la cláusula lo indica. Modo resta (default): monto cerrado dentro de
   // `montoTotal`. Modo suma (`fleteSumaAlPrecio`): se suman al precio de venta.
   const fleteSumaAlPrecio = body.fleteSumaAlPrecio ?? false
-  const { montoFlete, montoSeguro } = resolverFleteSeguro(embarque.notaVenta.clausulaVenta, montoTotal, {
+  const { montoFlete, montoSeguro } = resolverFleteSeguro(embarque.clausulaVenta, montoTotal, {
     montoFlete: body.montoFlete,
     montoSeguro: body.montoSeguro,
   }, fleteSumaAlPrecio)

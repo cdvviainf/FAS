@@ -33,21 +33,21 @@ export async function getEmbarqueParaProforma(embarqueId: number) {
       fechaArribo: true,
       fechaEnvioDocumentos: true,
       solicitudReserva: { select: { fechaZarpe: true } },
+      // Exportador y Cláusula de Venta (Incoterm) oficiales del Embarque
+      // (2026-12-07). Los flags de la cláusula determinan si se exige
+      // Flete/Seguro al proformar/facturar.
+      exportadorId: true,
+      clausulaVenta: {
+        select: { descripcion: true, requiereFlete: true, requiereSeguro: true },
+      },
       notaVenta: {
         select: {
           clienteId: true,
           tipoVenta: true,
-          exportadorId: true,
           cliente: { select: mantenedorSelect },
           monedaId: true,
           moneda: { select: mantenedorSelect },
           condicionPagoId: true,
-          // Cláusula de venta (Incoterm) + flags que determinan si se exige
-          // Flete/Seguro al proformar/facturar (ver Parametro.requiereFlete/
-          // requiereSeguro).
-          clausulaVenta: {
-            select: { descripcion: true, requiereFlete: true, requiereSeguro: true },
-          },
         },
       },
     },

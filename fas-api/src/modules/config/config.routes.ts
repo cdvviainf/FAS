@@ -23,7 +23,8 @@ import { clientesApiRoutes } from './clientes-api/clientes-api.routes.js'
 // Un permiso (ItemMenu) por mantenedor (2026-10-07): `itemCodigo` reemplaza al
 // genérico CONFIG_MANTENEDORES. Los códigos coinciden con el seed de ItemMenu.
 const MANTENEDORES: MantenedorConfig[] = [
-  { modelo: 'pais', prefixRuta: 'paises', label: 'País', itemCodigo: 'CONFIG_PAISES', tienePaisOrigen: true, schemaKey: 'pais' },
+  // Lectura también para Ventas (2026-12-07): País de Destino en Cierre y Embarque.
+  { modelo: 'pais', prefixRuta: 'paises', label: 'País', itemCodigo: 'CONFIG_PAISES', tienePaisOrigen: true, schemaKey: 'pais', lecturaItemsAdicionales: ['VENTAS_EMBARQUES', 'VENTAS_NV'] },
   { modelo: 'zona', prefixRuta: 'zonas', label: 'Zona', itemCodigo: 'CONFIG_ZONAS' },
   { modelo: 'grupoMercado', prefixRuta: 'grupos-mercado', label: 'Grupo de Mercado', itemCodigo: 'CONFIG_GRUPOS_MERCADO' },
   { modelo: 'tipoEmbarque', prefixRuta: 'tipos-embarque', label: 'Tipo de Embarque', itemCodigo: 'CONFIG_TIPOS_EMBARQUE', schemaKey: 'tipoEmbarque' },
@@ -62,7 +63,9 @@ const MANTENEDORES: MantenedorConfig[] = [
   { modelo: 'tipoReclamo', prefixRuta: 'tipos-reclamo', label: 'Tipo de Reclamo', itemCodigo: 'CONFIG_TIPOS_RECLAMO', schemaKey: 'tipoReclamo' },
   { modelo: 'mercado', prefixRuta: 'mercados', label: 'Mercado', itemCodigo: 'CONFIG_MERCADOS', schemaKey: 'mercado' },
   // Lote 3
-  { modelo: 'puerto', prefixRuta: 'puertos', label: 'Puerto', itemCodigo: 'CONFIG_PUERTOS', schemaKey: 'puerto' },
+  // Lectura también para Ventas (2026-12-07): el Cierre (Puerto de Destino) y el
+  // Embarque (Puerto de Destino oficial + Puerto de Embarque) eligen puertos.
+  { modelo: 'puerto', prefixRuta: 'puertos', label: 'Puerto', itemCodigo: 'CONFIG_PUERTOS', schemaKey: 'puerto', lecturaItemsAdicionales: ['VENTAS_EMBARQUES', 'VENTAS_NV'] },
   { modelo: 'moneda', prefixRuta: 'monedas', label: 'Moneda', itemCodigo: 'CONFIG_MONEDAS', schemaKey: 'moneda', lecturaItemsAdicionales: ['GENERADOR_DTE'] },
   { modelo: 'conceptoCtaCte', prefixRuta: 'conceptos-cta-cte', label: 'Concepto Cta. Cte.', itemCodigo: 'CONFIG_CONCEPTOS_CTA_CTE', schemaKey: 'conceptoCtaCte', lecturaItemsAdicionales: ['PROD_SOLICITUD_PAGO_CONFIRMAR'] },
   // Lote 4

@@ -144,7 +144,7 @@ export async function crearBorradorDesdeProforma(proformaId: number, userId: str
   // total cambiaron entre la emisión de la Proforma y la creación de la Factura.
   // El modo del flete (resta/suma) se hereda de la Proforma.
   const fleteSumaAlPrecio = proforma.fleteSumaAlPrecio
-  const { montoFlete, montoSeguro } = resolverFleteSeguro(embarque.notaVenta.clausulaVenta, montoTotal, {
+  const { montoFlete, montoSeguro } = resolverFleteSeguro(embarque.clausulaVenta, montoTotal, {
     montoFlete: proforma.montoFlete == null ? null : Number(proforma.montoFlete),
     montoSeguro: proforma.montoSeguro == null ? null : Number(proforma.montoSeguro),
   }, fleteSumaAlPrecio)
@@ -223,7 +223,7 @@ export async function actualizarBorrador(id: number, body: FacturaExportacionAct
   // Modo del flete (resta/suma): editable en BORRADOR; si el body no lo trae,
   // se conserva el de la factura.
   const fleteSumaAlPrecio = body.fleteSumaAlPrecio ?? factura.fleteSumaAlPrecio
-  const { montoFlete, montoSeguro } = resolverFleteSeguro(embarque.notaVenta.clausulaVenta, montoTotal, {
+  const { montoFlete, montoSeguro } = resolverFleteSeguro(embarque.clausulaVenta, montoTotal, {
     montoFlete: body.montoFlete,
     montoSeguro: body.montoSeguro,
   }, fleteSumaAlPrecio)
@@ -371,12 +371,12 @@ function requeridosAduana(embarque: EmbarqueFacturaDte): Array<{
 }> {
   const nv = embarque.notaVenta
   return [
-    { etiqueta: 'Cláusula de Venta (Incoterm)', registro: nv.clausulaVenta, donde: 'el Cierre Comercial / Nota de Venta' },
-    { etiqueta: 'Modalidad de Venta', registro: nv.modalidadVenta, donde: 'el Cierre Comercial / Nota de Venta' },
+    { etiqueta: 'Cláusula de Venta (Incoterm)', registro: embarque.clausulaVenta, donde: 'el Embarque, "Partes y condiciones comerciales"' },
+    { etiqueta: 'Modalidad de Venta', registro: embarque.modalidadVenta, donde: 'el Embarque, "Partes y condiciones comerciales"' },
     { etiqueta: 'Vía de transporte (Tipo de Embarque)', registro: nv.tipoEmbarque, donde: 'el Cierre Comercial / Nota de Venta' },
     { etiqueta: 'Puerto de Embarque (zarpe)', registro: embarque.puertoZarpe, donde: 'el Embarque, pestaña "Solicitud de Reserva" → "Puerto Embarque"' },
     { etiqueta: 'Puerto de Desembarque (destino)', registro: embarque.puertoDestino, donde: 'el Embarque, pestaña "Solicitud de Reserva" → "Puerto de Destino"' },
-    { etiqueta: 'País de destino', registro: nv.paisDestino, donde: 'el Cierre Comercial / Nota de Venta' },
+    { etiqueta: 'País de destino', registro: embarque.paisDestino, donde: 'el Embarque, pestaña "Solicitud de Reserva" → "País de Destino"' },
   ]
 }
 
@@ -684,7 +684,7 @@ export async function construirPayloadDte(
   // En una NC parcial por reclamo no hay flete/seguro y el total = monto del crédito.
   const { montoFlete, montoSeguro } = parcial
     ? { montoFlete: null, montoSeguro: null }
-    : resolverFleteSeguro(nv.clausulaVenta, montoTotalNum, {
+    : resolverFleteSeguro(embarque.clausulaVenta, montoTotalNum, {
         montoFlete: factura.montoFlete == null ? null : Number(factura.montoFlete),
         montoSeguro: factura.montoSeguro == null ? null : Number(factura.montoSeguro),
       }, fleteSumado)
@@ -820,22 +820,22 @@ export async function construirPayloadDte(
       // SII espera el código de país de SU tabla de Aduana (no "COL"). Es el
       // país de DESTINO del Cierre (Nacionalidad = CodPaisRecep = CodPaisDestin,
       // decisión de negocio reconfirmada 2026-11-13).
-      nacionalidadCodigo: nv.paisDestino?.codigoAduana ?? null,
+      nacionalidadCodigo: embarque.paisDestino?.codigoAduana ?? null,
     },
     lineas: itemsDte,
     // Se mandan los códigos de la tabla de Aduana del SII (codigoAduana), no el
     // `codigo` de negocio — LibreDTE descarta los que no son de su tabla. El
     // service valida que estén presentes antes de enviar (validarCodigosAduana).
     aduana: {
-      codModVenta: nv.modalidadVenta?.codigoAduana ?? null,
-      codClauVenta: nv.clausulaVenta?.codigoAduana ?? null,
+      codModVenta: embarque.modalidadVenta?.codigoAduana ?? null,
+      codClauVenta: embarque.clausulaVenta?.codigoAduana ?? null,
       totalClausulaVenta: totalCif,
       montoFlete,
       montoSeguro,
       codViaTransp: nv.tipoEmbarque?.codigoAduana ?? null,
       codPtoEmbarque: embarque.puertoZarpe?.codigoAduana ?? null,
       codPtoDesembarque: embarque.puertoDestino?.codigoAduana ?? null,
-      paisDestinoCodigo: nv.paisDestino?.codigoAduana ?? null,
+      paisDestinoCodigo: embarque.paisDestino?.codigoAduana ?? null,
       // Transporte. RUTCiaTransp se omite: la naviera suele ser extranjera (sin
       // RUT chileno) y un RUT inválido haría rechazar el DTE.
       nombreCiaTransp: embarque.naviera?.razonSocial ?? null,
@@ -891,12 +891,12 @@ async function armarPreviewPayloadDte(id: number) {
   const nv = embarque.notaVenta
   // Resumen rápido: qué dato va con qué código de Aduana (null = falta).
   const aduanaResumen = {
-    clausulaVenta: { descripcion: nv.clausulaVenta?.descripcion ?? null, codigoAduana: nv.clausulaVenta?.codigoAduana ?? null },
-    modalidadVenta: { descripcion: nv.modalidadVenta?.descripcion ?? null, codigoAduana: nv.modalidadVenta?.codigoAduana ?? null },
+    clausulaVenta: { descripcion: embarque.clausulaVenta?.descripcion ?? null, codigoAduana: embarque.clausulaVenta?.codigoAduana ?? null },
+    modalidadVenta: { descripcion: embarque.modalidadVenta?.descripcion ?? null, codigoAduana: embarque.modalidadVenta?.codigoAduana ?? null },
     viaTransporte: { descripcion: nv.tipoEmbarque?.descripcion ?? null, codigoAduana: nv.tipoEmbarque?.codigoAduana ?? null },
     puertoEmbarque: { descripcion: embarque.puertoZarpe?.descripcion ?? null, codigoAduana: embarque.puertoZarpe?.codigoAduana ?? null },
     puertoDesembarque: { descripcion: embarque.puertoDestino?.descripcion ?? null, codigoAduana: embarque.puertoDestino?.codigoAduana ?? null },
-    paisDestino: { descripcion: nv.paisDestino?.descripcion ?? null, codigoAduana: nv.paisDestino?.codigoAduana ?? null },
+    paisDestino: { descripcion: embarque.paisDestino?.descripcion ?? null, codigoAduana: embarque.paisDestino?.codigoAduana ?? null },
     moneda: nv.moneda?.descripcionExtranjera || nv.moneda?.descripcion || nv.moneda?.codigo || null,
     tipoCambio: factura.tipoCambio == null ? null : Number(factura.tipoCambio),
   }

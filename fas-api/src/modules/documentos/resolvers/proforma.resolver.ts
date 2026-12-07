@@ -28,7 +28,8 @@ export async function resolverProforma(id: number, empresaId: number): Promise<P
   const embarque = await getEmbarqueParaProforma(proforma.embarqueId)
   if (!embarque) throw new NotFoundError('Embarque', String(proforma.embarqueId))
 
-  const exportadorId = embarque.notaVenta.exportadorId
+  // Exportador oficial del Embarque (2026-12-07).
+  const exportadorId = embarque.exportadorId
   const [empresa, cliente, cuotasPago, datosEmbarque, exportadora] = await Promise.all([
     getEmpresaParaDocumento(empresaId),
     getEntidadParaDocumento(proforma.clienteId),

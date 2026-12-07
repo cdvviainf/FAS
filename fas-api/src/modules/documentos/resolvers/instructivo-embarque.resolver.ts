@@ -54,15 +54,16 @@ export async function resolverInstructivoEmbarque(id: number, empresaId: number,
     getEmpresaParaDocumento(empresaId),
     getEntidadParaDocumento(instructivo.plantaId),
     getEntidadParaDocumento(nv.clienteId),
-    nv.consignatarioId ? getEntidadParaDocumento(nv.consignatarioId) : Promise.resolve(null),
-    nv.notifyId ? getEntidadParaDocumento(nv.notifyId) : Promise.resolve(null),
+    // Partes oficiales del Embarque (2026-12-07), no las del Cierre.
+    embarque.consignatarioId ? getEntidadParaDocumento(embarque.consignatarioId) : Promise.resolve(null),
+    embarque.notifyId ? getEntidadParaDocumento(embarque.notifyId) : Promise.resolve(null),
     embarque.agenteAduanaId ? getEntidadParaDocumento(embarque.agenteAduanaId) : Promise.resolve(null),
     embarque.embarcadorId ? getEntidadParaDocumento(embarque.embarcadorId) : Promise.resolve(null),
     embarque.navieraId ? getEntidadParaDocumento(embarque.navieraId) : Promise.resolve(null),
     getNotifiesCliente(nv.clienteId),
     // Exportador (v4): en exportación la Entidad EXPORTADORA de la NV; en venta
     // NACIONAL exporta el cliente (2026-10-17).
-    !esVentaNacional && nv.exportadorId ? getEntidadParaDocumento(nv.exportadorId) : Promise.resolve(null),
+    !esVentaNacional && embarque.exportadorId ? getEntidadParaDocumento(embarque.exportadorId) : Promise.resolve(null),
   ])
 
   const lineas = pallets.flatMap((p) =>
@@ -141,17 +142,17 @@ export async function resolverInstructivoEmbarque(id: number, empresaId: number,
     // Notify y Consignatario (AGA): sólo se emiten con sus datos completos
     // cuando difieren del Cliente (2026-10-12). Si coinciden con el Cliente (o
     // no hay uno asignado) el bloque queda null y no se repite en el PDF.
-    consignatario: nv.consignatarioId != null && nv.consignatarioId !== nv.clienteId ? actorCompleto(consignatario, idioma) : null,
-    notify: nv.notifyId != null && nv.notifyId !== nv.clienteId ? actorCompleto(notify, idioma) : null,
+    consignatario: embarque.consignatarioId != null && embarque.consignatarioId !== nv.clienteId ? actorCompleto(consignatario, idioma) : null,
+    notify: embarque.notifyId != null && embarque.notifyId !== nv.clienteId ? actorCompleto(notify, idioma) : null,
     // v3 (2026-11-10): todos los Notify asociados al Cliente en su ficha.
     clienteEsNotify: notifiesCliente.clienteEsNotify,
     notifies: notifiesCliente.notifies.map((n) => actorCompleto(n, idioma)!).filter(Boolean),
     tipoEmbarque: nv.tipoEmbarque?.descripcion ?? null,
-    tipoFlete: nv.tipoFlete?.descripcion ?? null,
-    modalidadVenta: nv.modalidadVenta?.descripcion ?? null,
-    incoterm: nv.clausulaVenta?.descripcion ?? null,
+    tipoFlete: embarque.tipoFlete?.descripcion ?? null,
+    modalidadVenta: embarque.modalidadVenta?.descripcion ?? null,
+    incoterm: embarque.clausulaVenta?.descripcion ?? null,
     mercado: nv.mercado?.descripcion ?? null,
-    paisDestino: nv.paisDestino?.descripcion ?? null,
+    paisDestino: embarque.paisDestino?.descripcion ?? null,
     // Puerto de Destino oficial del Embarque (2026-12-07), no el del Cierre.
     puertoDestino: embarque.puertoDestino?.descripcion ?? null,
     puertoZarpe: embarque.puertoZarpe?.descripcion ?? null,

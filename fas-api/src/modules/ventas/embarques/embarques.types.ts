@@ -42,6 +42,20 @@ export interface DatosReservaBaseInput {
   tipoContenedorId?: number | null
   // Puerto de Destino oficial del Embarque (2026-12-07) — inicial = el del Cierre.
   puertoDestinoId?: number | null
+  // País de Destino oficial del Embarque (2026-12-07) — inicial = el del Cierre.
+  paisDestinoId?: number
+}
+
+// Partes y condiciones comerciales del Embarque (2026-12-07) — heredadas del
+// Cierre al generar el Embarque, editables acá (oficiales para su documentación).
+// `undefined` = no se toca; `null` = se limpia.
+export interface DatosComercialesInput {
+  exportadorId?: number | null
+  consignatarioId?: number | null
+  notifyId?: number | null
+  clausulaVentaId?: number | null
+  modalidadVentaId?: number | null
+  tipoFleteId?: number | null
 }
 
 // Datos del Instructivo de Embarque compartidos por todo el Embarque

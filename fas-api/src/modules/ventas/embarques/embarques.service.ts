@@ -22,7 +22,8 @@ import * as dteRepo from '../../finanzas/facturacion/dte-emitidos.repository.js'
 import { mapEmbarqueAGuiaDespacho, type EmbarqueGuiaLineaMapeo } from '../../finanzas/facturacion/mappers/embarque-guia-despacho.mapper.js'
 import type { EmitirGuiaDespachoInput } from './embarques.schema.js'
 import type { ResultadoIntentoReserva } from './embarques.repository.js'
-import type { DatosReservaManualInput, DatosReservaBaseInput, DatosInstructivoInput, InstructivoHijoUpdateInput, EmbarqueCreateInput, DatosContenedorInput } from './embarques.types.js'
+import type { DatosReservaManualInput, DatosReservaBaseInput, DatosInstructivoInput, InstructivoHijoUpdateInput, EmbarqueCreateInput, DatosContenedorInput, DatosComercialesInput } from './embarques.types.js'
+import * as nvRepo from '../notas-venta/notas-venta.repository.js'
 import type { AglWebhookConfirmarBody } from './embarques.schema.js'
 import type { SolicitudAglPayload } from './agl360.adapter.js'
 
@@ -89,10 +90,10 @@ async function intentarReservaAgl(
   notaVentaId: number,
   referenciaFas: string,
   datosContenedor?: DatosContenedorInput,
-  // Puerto de Destino oficial del Embarque (2026-12-07). `undefined` = el
-  // Embarque aún no existe (generación inicial) → se usa el del Cierre, que es
-  // justamente el valor que el Embarque copiará al crearse.
-  puertoDestinoEmbarqueId?: number | null,
+  // Destino/consignatario oficiales del Embarque (2026-12-07). `undefined` = el
+  // Embarque aún no existe (generación inicial) → se usan los del Cierre, que
+  // son justamente los valores que el Embarque copiará al crearse.
+  oficialesEmbarque?: { puertoDestinoId: number | null; consignatarioId: number | null },
 ): Promise<ResultadoIntentoReserva> {
   const nv = await repo.getNotaVentaParaReserva(notaVentaId)
   if (!nv) return { ok: false, error: 'El Cierre Comercial ya no existe' }
@@ -112,10 +113,11 @@ async function intentarReservaAgl(
     return { ok: false, error: 'El Tipo de Embarque de este Cierre Comercial no tiene un ID de AGL360 configurado (Configuración → Integraciones)' }
   }
 
-  const idConsignee = nv.consignatarioId
-    ? await integracionesRepo.getValorParametro(CODIGO_INTEGRACION_AGL, 'IdConsignee', { maestro: 'ENTIDAD', maestroId: nv.consignatarioId })
+  const consignatarioId = oficialesEmbarque ? oficialesEmbarque.consignatarioId : nv.consignatarioId
+  const idConsignee = consignatarioId
+    ? await integracionesRepo.getValorParametro(CODIGO_INTEGRACION_AGL, 'IdConsignee', { maestro: 'ENTIDAD', maestroId: consignatarioId })
     : null
-  const puertoDestinoId = puertoDestinoEmbarqueId !== undefined ? puertoDestinoEmbarqueId : nv.puertoDestinoId
+  const puertoDestinoId = oficialesEmbarque ? oficialesEmbarque.puertoDestinoId : nv.puertoDestinoId
   const idPod = puertoDestinoId
     ? await integracionesRepo.getValorParametro(CODIGO_INTEGRACION_AGL, 'IdPod', { maestro: 'PUERTO', maestroId: puertoDestinoId })
     : null
@@ -331,7 +333,7 @@ export async function solicitarReservaParaEmbarque(embarqueId: number, creadoPor
       temperatura: embarque.temperatura,
       cbm: embarque.cbm,
       tipoContenedorId: embarque.tipoContenedorId,
-    }, embarque.puertoDestinoId),
+    }, { puertoDestinoId: embarque.puertoDestinoId, consignatarioId: embarque.consignatarioId }),
   )
 }
 
@@ -356,16 +358,107 @@ export async function actualizarSelloContenedor(embarqueId: number, numeroSello:
 
 // Información base de la reserva (2026-09-28) — datos propios del Embarque.
 export async function guardarDatosReservaBase(embarqueId: number, datos: DatosReservaBaseInput, actualizadoPor: string) {
-  await obtenerEmbarque(embarqueId)
   if (datos.tipoContenedorId != null) {
     const tipoContenedor = await repo.getTipoContenedorVigente(datos.tipoContenedorId)
     if (!tipoContenedor) throw new ValidationError('El Tipo de Contenedor seleccionado no existe o está bloqueado')
   }
+  const embarque = await obtenerEmbarque(embarqueId)
+  // País/Puerto de destino van al bloque Aduana del DTE 110: con la factura ya
+  // timbrada no se cambian (habría que anularla primero).
+  const cambiaDestino =
+    (datos.paisDestinoId !== undefined && datos.paisDestinoId !== embarque.paisDestinoId) ||
+    (datos.puertoDestinoId !== undefined && datos.puertoDestinoId !== embarque.puertoDestinoId)
+  if (cambiaDestino && (await repo.tieneFacturaExportacionTimbrada(embarqueId))) {
+    throw new ValidationError(
+      'Este Embarque ya tiene una Factura de Exportación timbrada: el País y Puerto de Destino ya están en el DTE. Anula la factura para poder cambiarlos.',
+    )
+  }
+  if (datos.paisDestinoId != null) {
+    const pais = await repo.getPaisPorId(datos.paisDestinoId)
+    if (!pais) throw new ValidationError('El País de Destino seleccionado no existe o está bloqueado')
+  }
   if (datos.puertoDestinoId != null) {
-    const puerto = await repo.getPuertoPorId(datos.puertoDestinoId)
+    const puerto = await repo.getPuertoConPais(datos.puertoDestinoId)
     if (!puerto) throw new ValidationError('El Puerto de Destino seleccionado no existe o está bloqueado')
+    // El puerto debe pertenecer al país de destino vigente (el enviado o el ya guardado).
+    const paisVigente = datos.paisDestinoId ?? embarque.paisDestinoId
+    if (paisVigente != null && puerto.paisId !== paisVigente) {
+      throw new ValidationError('El Puerto de Destino no pertenece al País de Destino del Embarque')
+    }
+  } else if (datos.paisDestinoId != null && datos.puertoDestinoId === undefined && embarque.puertoDestinoId != null) {
+    // Cambió el país sin indicar puerto: el puerto vigente debe seguir siendo de ese país.
+    const puerto = await repo.getPuertoConPais(embarque.puertoDestinoId)
+    if (puerto && puerto.paisId !== datos.paisDestinoId) {
+      throw new ValidationError('El Puerto de Destino actual no pertenece al nuevo País de Destino — selecciona un puerto de ese país')
+    }
   }
   return repo.guardarDatosReservaBase(embarqueId, datos, actualizadoPor)
+}
+
+// ─── Partes y condiciones comerciales (2026-12-07) ────────────────────────
+// Heredadas del Cierre al generar el Embarque y editables acá aunque el Cierre
+// esté cerrado o bloqueado por R4 (en el Cierre pueden quedar "A la orden" /
+// "Por definir"). Mismas reglas que el Cierre: tipos de entidad, Notify/
+// Consignatario del cliente (el propio cliente con ese tipo o una relación de
+// su ficha) y maestros vigentes. Solo se valida lo que cambia, para no dejar
+// ineditables Embarques con datos previos a una regla.
+async function validarParteDelCliente(
+  clienteId: number,
+  clienteTipos: string[],
+  entidadId: number,
+  rol: 'NOTIFY' | 'CONSIGNATARIO',
+) {
+  const label = rol === 'NOTIFY' ? 'Notify' : 'Consignatario'
+  const [entidad] = await nvRepo.getEntidadTipos([entidadId])
+  if (!entidad) throw new ValidationError(`El ${label} seleccionado no existe o está inactivo`)
+  if (!entidad.tipos.includes(rol)) throw new ValidationError(`La entidad seleccionada como ${label} no tiene tipo ${label}`)
+  if (entidadId === clienteId && clienteTipos.includes(rol)) return
+  if (entidadId !== clienteId && (await nvRepo.esRelacionDeCliente(clienteId, entidadId, rol))) return
+  throw new ValidationError(`El ${label} seleccionado no está asociado al cliente del Cierre (revisa la ficha del cliente)`)
+}
+
+export async function getOpcionesComerciales(embarqueId: number) {
+  const embarque = await obtenerEmbarque(embarqueId)
+  return repo.getOpcionesComerciales(embarque.notaVenta.clienteId)
+}
+
+export async function guardarDatosComerciales(embarqueId: number, datos: DatosComercialesInput, actualizadoPor: string) {
+  const embarque = await obtenerEmbarque(embarqueId)
+  const cambia = <K extends keyof DatosComercialesInput>(k: K) =>
+    datos[k] !== undefined && datos[k] !== null && datos[k] !== (embarque as Record<string, unknown>)[k]
+
+  if (cambia('exportadorId')) {
+    const [exportador] = await nvRepo.getEntidadTipos([datos.exportadorId!])
+    if (!exportador) throw new ValidationError('El Exportador seleccionado no existe o está inactivo')
+    if (!exportador.tipos.includes('EXPORTADORA')) throw new ValidationError('La entidad seleccionada como Exportador no tiene tipo Exportador')
+  }
+  if (cambia('notifyId') || cambia('consignatarioId')) {
+    const clienteId = embarque.notaVenta.clienteId
+    const [cliente] = await nvRepo.getEntidadTipos([clienteId])
+    const tiposCliente = cliente?.tipos ?? []
+    if (cambia('notifyId')) await validarParteDelCliente(clienteId, tiposCliente, datos.notifyId!, 'NOTIFY')
+    if (cambia('consignatarioId')) await validarParteDelCliente(clienteId, tiposCliente, datos.consignatarioId!, 'CONSIGNATARIO')
+  }
+  // Cláusula y Modalidad van al bloque Aduana del DTE 110: con la factura ya
+  // timbrada no se cambian (habría que anularla primero).
+  const cambiaAduana = (['clausulaVentaId', 'modalidadVentaId'] as const).some(
+    (k) => datos[k] !== undefined && datos[k] !== (embarque as Record<string, unknown>)[k],
+  )
+  if (cambiaAduana && (await repo.tieneFacturaExportacionTimbrada(embarqueId))) {
+    throw new ValidationError(
+      'Este Embarque ya tiene una Factura de Exportación timbrada: la Cláusula y la Modalidad de Venta ya están en el DTE. Anula la factura para poder cambiarlas.',
+    )
+  }
+  if (cambia('clausulaVentaId') && !(await nvRepo.getClausulaVenta(datos.clausulaVentaId!))) {
+    throw new ValidationError('La Cláusula de Venta (Incoterm) seleccionada no existe o está bloqueada')
+  }
+  if (cambia('modalidadVentaId') && !(await nvRepo.getParametro(datos.modalidadVentaId!, 'MODALIDAD_VENTA'))) {
+    throw new ValidationError('La Modalidad de Venta seleccionada no existe o está bloqueada')
+  }
+  if (cambia('tipoFleteId') && !(await nvRepo.getParametro(datos.tipoFleteId!, 'TIPO_FLETE'))) {
+    throw new ValidationError('El Tipo de Flete seleccionado no existe o está bloqueado')
+  }
+  return repo.guardarDatosComerciales(embarqueId, datos, actualizadoPor)
 }
 
 // ─── Instructivo de Embarque (2026-09-21, ventas.md R11) ───────────────────
@@ -926,13 +1019,13 @@ function construirAduanaGuia(e: EmbarqueParaGuia, detalle: EmbarqueGuiaLineaMape
     }
   }
   return {
-    codModVenta: nv?.modalidadVenta?.codigoAduana ?? null,
-    codClauVenta: nv?.clausulaVenta?.codigoAduana ?? null,
+    codModVenta: e.modalidadVenta?.codigoAduana ?? null,
+    codClauVenta: e.clausulaVenta?.codigoAduana ?? null,
     totClauVenta: totalCajas, // nominal: $1 por caja (traslado sin venta)
     codViaTransp: nv?.tipoEmbarque?.codigoAduana ?? null,
     codPtoEmbarque: e.puertoZarpe?.codigoAduana ?? null,
     codPtoDesembarque: e.puertoDestino?.codigoAduana ?? null,
-    paisDestinoCodigo: nv?.paisDestino?.codigoAduana ?? null,
+    paisDestinoCodigo: e.paisDestino?.codigoAduana ?? null,
     pesoBruto: Math.round(pesoBruto * 100) / 100,
     pesoNeto: Math.round(pesoNeto * 100) / 100,
     totItems: detalle.length,
@@ -946,10 +1039,10 @@ function construirAduanaGuia(e: EmbarqueParaGuia, detalle: EmbarqueGuiaLineaMape
 function faltantesCodigoAduanaGuia(e: EmbarqueParaGuia): string[] {
   const nv = e.notaVenta
   const faltantes: string[] = []
-  if (!nv?.clausulaVenta?.codigoAduana) faltantes.push('Cláusula de Venta (Incoterm)')
+  if (!e.clausulaVenta?.codigoAduana) faltantes.push('Cláusula de Venta (Incoterm)')
   if (!nv?.tipoEmbarque?.codigoAduana) faltantes.push('Tipo de Embarque (vía de transporte)')
   if (!e.puertoZarpe?.codigoAduana) faltantes.push('Puerto de Zarpe')
-  if (!nv?.paisDestino?.codigoAduana) faltantes.push('País de Destino')
+  if (!e.paisDestino?.codigoAduana) faltantes.push('País de Destino')
   return faltantes
 }
 
@@ -969,12 +1062,12 @@ function construirValidacionGuia(e: EmbarqueParaGuia, dirAgente: ReturnType<type
     falta: requerido && !(codigoAduana && codigoAduana.trim()),
   })
   const bloqueAduana = [
-    item('Modalidad de Venta', nv?.modalidadVenta?.descripcion ?? null, nv?.modalidadVenta?.codigoAduana ?? null, false),
-    item('Cláusula de Venta (Incoterm)', nv?.clausulaVenta?.descripcion ?? null, nv?.clausulaVenta?.codigoAduana ?? null, true),
+    item('Modalidad de Venta', e.modalidadVenta?.descripcion ?? null, e.modalidadVenta?.codigoAduana ?? null, false),
+    item('Cláusula de Venta (Incoterm)', e.clausulaVenta?.descripcion ?? null, e.clausulaVenta?.codigoAduana ?? null, true),
     item('Vía de Transporte (Tipo de Embarque)', nv?.tipoEmbarque?.descripcion ?? null, nv?.tipoEmbarque?.codigoAduana ?? null, true),
     item('Puerto de Embarque (Zarpe)', e.puertoZarpe?.descripcion ?? null, e.puertoZarpe?.codigoAduana ?? null, true),
     item('Puerto de Desembarque', e.puertoDestino?.descripcion ?? null, e.puertoDestino?.codigoAduana ?? null, false),
-    item('País de Destino', nv?.paisDestino?.descripcion ?? null, nv?.paisDestino?.codigoAduana ?? null, true),
+    item('País de Destino', e.paisDestino?.descripcion ?? null, e.paisDestino?.codigoAduana ?? null, true),
   ]
   // Receptor = Agente de Aduana. El emit exige agente + su RUT (identificador) +
   // la dirección asociada al puerto de zarpe (ver emitirGuiaDespacho). El panel

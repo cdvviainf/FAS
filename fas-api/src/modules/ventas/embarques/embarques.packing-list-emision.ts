@@ -36,7 +36,7 @@ export async function generarPackingListExcel(
   // Exporter + RUT (FAS-PLE-R2-003): manda el exportador de la Nota de Venta
   // (EXPORTADORA, con su propio RUT = identificador). Si la NV no tiene
   // exportador ("Sin exportador"), cae a la Empresa activa (decisión 2026-10-25).
-  const exportador = datos.notaVenta.exportador
+  const exportador = datos.exportador
   const exporterNombre = exportador?.razonSocial ?? empresa.razonSocial
   const exporterRut = exportador ? exportador.identificador ?? '' : empresa.rut ?? ''
 
@@ -46,7 +46,7 @@ export async function generarPackingListExcel(
     ['Exporter RUT', exporterRut],
     ['Customer', cliente.razonSocial],
     ['S.I.I. Receptor', cliente.taxId ?? cliente.identificador ?? ''],
-    ['Consignee', datos.notaVenta.consignatario?.razonSocial ?? ''],
+    ['Consignee', datos.consignatario?.razonSocial ?? ''],
     ['Instructive', datos.numeroInstructivo],
     ['Vessel', nave ?? ''],
     ['Departure Port', datos.puertoZarpe?.descripcion ?? ''],

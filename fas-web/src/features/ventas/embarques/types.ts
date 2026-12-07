@@ -11,8 +11,10 @@ export interface EmbarqueNotaVentaRef {
 // reserva. Solo viene en el detalle del Embarque, no en el listado.
 export interface EmbarqueNotaVentaDetalleRef extends EmbarqueNotaVentaRef {
   tipoEmbarque: MantenedorRef | null
-  paisDestinoId: number
-  // Puerto del Cierre — solo referencia; el oficial es Embarque.puertoDestino.
+  clienteId: number
+  tipoVenta?: 'EXPORTACION' | 'NACIONAL'
+  // País/Puerto del Cierre — solo referencia; los oficiales son los del Embarque.
+  paisDestino: MantenedorRef | null
   puertoDestino: MantenedorRef | null
   consignatario: { id: number; razonSocial: string } | null
   detalles: { especie: MantenedorRef }[]
@@ -22,6 +24,31 @@ export interface MantenedorRef {
   id: number
   codigo: string
   descripcion: string
+}
+
+export interface EntidadParteRef {
+  id: number
+  codigo: string
+  descripcion: string
+  razonSocial: string
+}
+
+export interface OpcionesComercialesEmbarque {
+  exportadores: EntidadParteRef[]
+  notifies: EntidadParteRef[]
+  consignatarios: EntidadParteRef[]
+  clausulasVenta: MantenedorRef[]
+  modalidadesVenta: MantenedorRef[]
+  tiposFlete: MantenedorRef[]
+}
+
+export interface DatosComercialesInput {
+  exportadorId?: number | null
+  consignatarioId?: number | null
+  notifyId?: number | null
+  clausulaVentaId?: number | null
+  modalidadVentaId?: number | null
+  tipoFleteId?: number | null
 }
 
 export interface EntidadRef {
@@ -219,6 +246,23 @@ export interface Embarque extends DatosReservaManual, DatosInstructivo {
   // generarlo y se corrige en la información base de la reserva.
   puertoDestinoId: number | null
   puertoDestino: MantenedorRef | null
+  // País de Destino OFICIAL del Embarque (2026-12-07), mismo criterio que el puerto.
+  paisDestinoId: number | null
+  paisDestino: MantenedorRef | null
+  // Partes y condiciones comerciales OFICIALES del Embarque (2026-12-07):
+  // copiadas del Cierre al generarlo, editables en el Embarque.
+  exportadorId: number | null
+  exportador: EntidadParteRef | null
+  consignatarioId: number | null
+  consignatario: EntidadParteRef | null
+  notifyId: number | null
+  notify: EntidadParteRef | null
+  clausulaVentaId: number | null
+  clausulaVenta: MantenedorRef | null
+  modalidadVentaId: number | null
+  modalidadVenta: MantenedorRef | null
+  tipoFleteId: number | null
+  tipoFlete: MantenedorRef | null
   creadoEn: string
   // `reclamos` = cantidad de reclamos activos del Embarque (solo en list()) —
   // alimenta la columna "Reclamo" Sí/No.

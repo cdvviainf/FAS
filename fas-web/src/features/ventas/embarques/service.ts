@@ -1,5 +1,6 @@
 import { api } from '@/lib/api'
 import type {
+  DatosComercialesInput,
   DatosInstructivoInput,
   DatosReservaManualInput,
   DocumentoDteResumen,
@@ -11,6 +12,7 @@ import type {
   GuiaDespachoResponse,
   InstructivoHijo,
   InstructivoHijoUpdateInput,
+  OpcionesComercialesEmbarque,
   PackingListEmbarque,
   PalletResumen,
 } from './types'
@@ -154,6 +156,14 @@ export const embarquesService = {
     return api.patch(`ventas/embarques/${id}/datos-reserva`, { json: data }).json()
   },
 
+  // Partes y condiciones comerciales del Embarque (2026-12-07).
+  async opcionesComerciales(id: number): Promise<{ data: OpcionesComercialesEmbarque }> {
+    return api.get(`ventas/embarques/${id}/opciones-comerciales`).json()
+  },
+  async guardarDatosComerciales(id: number, data: DatosComercialesInput): Promise<{ data: EmbarqueDetalle }> {
+    return api.patch(`ventas/embarques/${id}/datos-comerciales`, { json: data }).json()
+  },
+
   // Información base de la reserva (2026-09-28): fecha compromiso, temperatura,
   // CBM, tipo de contenedor.
   async guardarDatosReservaBase(
@@ -164,6 +174,7 @@ export const embarquesService = {
       cbm?: number | null
       tipoContenedorId?: number | null
       puertoDestinoId?: number | null
+      paisDestinoId?: number
     },
   ): Promise<{ data: EmbarqueDetalle }> {
     return api.patch(`ventas/embarques/${id}/datos-reserva-base`, { json: data }).json()
