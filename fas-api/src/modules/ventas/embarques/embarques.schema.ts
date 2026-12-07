@@ -69,14 +69,16 @@ export const actualizarSelloSchema = z.object({
 
 // Información base de la reserva (2026-09-28): datos propios del Embarque que
 // se capturan en la pestaña de reserva. Los derivados de la NV (Tipo de
-// Embarque, Puerto Destino, Especie, Consignatario) NO se editan acá — se
-// muestran de la Nota de Venta.
+// Embarque, Especie, Consignatario) NO se editan acá — se muestran de la Nota
+// de Venta. Excepción (2026-12-07): el Puerto de Destino se copia del Cierre
+// al generar el Embarque y se corrige acá — el del Embarque es el oficial.
 export const datosReservaBaseSchema = z
   .object({
     fechaCompromiso: z.coerce.date().optional().nullable(),
     temperatura: z.number().int().min(-99).max(99).optional().nullable(),
     cbm: z.number().int().min(0).max(1_000_000).optional().nullable(),
     tipoContenedorId: z.number().int().positive().optional().nullable(),
+    puertoDestinoId: z.number().int().positive().optional().nullable(),
   })
   .refine((d) => Object.values(d).some((v) => v !== undefined), {
     message: 'Debes ingresar al menos un dato de la reserva',

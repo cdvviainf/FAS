@@ -160,6 +160,8 @@ export async function getEmbarqueParaFacturaDte(embarqueId: number) {
       naviera: { select: { razonSocial: true } },
       solicitudReserva: { select: { fechaZarpe: true, nave: true, numeroBooking: true, numeroContenedor: true, numeroSello: true } },
       puertoZarpe: { select: { codigo: true, descripcion: true, codigoAduana: true } },
+      // Puerto de Desembarque = Puerto de Destino oficial del Embarque (2026-12-07).
+      puertoDestino: { select: { codigo: true, descripcion: true, codigoAduana: true } },
       notaVenta: {
         select: {
           clienteId: true,
@@ -187,7 +189,6 @@ export async function getEmbarqueParaFacturaDte(embarqueId: number) {
           condicionPagoId: true,
           tipoEmbarque: { select: { codigo: true, descripcion: true, codigoAduana: true } },
           paisDestino: { select: { codigo: true, descripcion: true, codigoAduana: true } },
-          puertoDestino: { select: { codigo: true, descripcion: true, codigoAduana: true } },
           modalidadVenta: { select: { codigo: true, descripcion: true, codigoAduana: true } },
           clausulaVenta: { select: { codigo: true, descripcion: true, codigoAduana: true, requiereFlete: true, requiereSeguro: true } },
         },

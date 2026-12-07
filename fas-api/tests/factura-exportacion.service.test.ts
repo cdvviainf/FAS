@@ -59,6 +59,7 @@ const embarqueDespachado = {
   fechaArribo: null,
   solicitudReserva: null,
   puertoZarpe: { codigo: '901' },
+  puertoDestino: { codigo: '999' },
   notaVenta: {
     clienteId: 3,
     cliente: { id: 3, razonSocial: 'Importer LLC', identificador: '99-1', giro: 'Import' },
@@ -67,7 +68,6 @@ const embarqueDespachado = {
     condicionPagoId: 7,
     tipoEmbarque: { codigo: '1' },
     paisDestino: { codigo: '563' },
-    puertoDestino: { codigo: '999' },
     modalidadVenta: { codigo: '1' },
     clausulaVenta: { codigo: '3' },
   },
@@ -280,10 +280,10 @@ describe('enviarBorradorSii → payload DTE 110 (valor FOB + Aduana)', () => {
       clausulaVenta: { codigo: '3', descripcion: 'CIF', codigoAduana: '3', requiereFlete: true, requiereSeguro: true },
       modalidadVenta: { codigo: '1', descripcion: 'A firme', codigoAduana: '1' },
       tipoEmbarque: { codigo: '1', descripcion: 'Marítimo', codigoAduana: '1' },
-      puertoDestino: { codigo: '999', descripcion: 'Shanghai', codigoAduana: '999' },
       paisDestino: { codigo: '563', descripcion: 'China', codigoAduana: '563' },
     },
     puertoZarpe: { codigo: '901', descripcion: 'Valparaíso', codigoAduana: '901' },
+    puertoDestino: { codigo: '999', descripcion: 'Shanghai', codigoAduana: '999' },
   }
 
   it('timbra el detalle a valor FOB y manda Flete/Seguro en el bloque Aduana', async () => {

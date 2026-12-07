@@ -40,6 +40,8 @@ export interface DatosReservaBaseInput {
   temperatura?: number | null
   cbm?: number | null
   tipoContenedorId?: number | null
+  // Puerto de Destino oficial del Embarque (2026-12-07) — inicial = el del Cierre.
+  puertoDestinoId?: number | null
 }
 
 // Datos del Instructivo de Embarque compartidos por todo el Embarque

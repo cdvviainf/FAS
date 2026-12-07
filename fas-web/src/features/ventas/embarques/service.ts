@@ -158,7 +158,13 @@ export const embarquesService = {
   // CBM, tipo de contenedor.
   async guardarDatosReservaBase(
     id: number,
-    data: { fechaCompromiso?: string | null; temperatura?: number | null; cbm?: number | null; tipoContenedorId?: number | null },
+    data: {
+      fechaCompromiso?: string | null
+      temperatura?: number | null
+      cbm?: number | null
+      tipoContenedorId?: number | null
+      puertoDestinoId?: number | null
+    },
   ): Promise<{ data: EmbarqueDetalle }> {
     return api.patch(`ventas/embarques/${id}/datos-reserva-base`, { json: data }).json()
   },

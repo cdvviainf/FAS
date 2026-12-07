@@ -2,16 +2,17 @@ export interface EmbarqueNotaVentaRef {
   id: number
   folio: number
   tipoVenta?: 'EXPORTACION' | 'NACIONAL'
-  // Solo en el listado (2026-09-30) — Cliente/Mercado/Puerto destino.
+  // Solo en el listado (2026-09-30) — Cliente/Mercado.
   cliente?: { id: number; codigo: string; descripcion: string; razonSocial: string }
   mercado?: { id: number; codigo: string; descripcion: string }
-  puertoDestino?: { id: number; codigo: string; descripcion: string } | null
 }
 
 // Detalle enriquecido de la NV (2026-09-28) — para la información base de la
 // reserva. Solo viene en el detalle del Embarque, no en el listado.
 export interface EmbarqueNotaVentaDetalleRef extends EmbarqueNotaVentaRef {
   tipoEmbarque: MantenedorRef | null
+  paisDestinoId: number
+  // Puerto del Cierre — solo referencia; el oficial es Embarque.puertoDestino.
   puertoDestino: MantenedorRef | null
   consignatario: { id: number; razonSocial: string } | null
   detalles: { especie: MantenedorRef }[]
@@ -214,6 +215,10 @@ export interface Embarque extends DatosReservaManual, DatosInstructivo {
   // Tipo de Contenedor (2026-11-26) — reemplaza al Tipo de BL (que vive solo en el Cierre).
   tipoContenedorId: number | null
   tipoContenedor: MantenedorRef | null
+  // Puerto de Destino OFICIAL del Embarque (2026-12-07): se copia del Cierre al
+  // generarlo y se corrige en la información base de la reserva.
+  puertoDestinoId: number | null
+  puertoDestino: MantenedorRef | null
   creadoEn: string
   // `reclamos` = cantidad de reclamos activos del Embarque (solo en list()) —
   // alimenta la columna "Reclamo" Sí/No.

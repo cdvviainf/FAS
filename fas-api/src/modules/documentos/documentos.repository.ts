@@ -175,10 +175,11 @@ export async function getEmbarqueParaDocumentoExport(embarqueId: number) {
         select: { fechaZarpe: true, nave: true, numeroBooking: true, numeroContenedor: true, numeroSello: true },
       },
       puertoZarpe: { select: { descripcion: true } },
+      // Puerto de Destino oficial del Embarque (2026-12-07).
+      puertoDestino: { select: { descripcion: true } },
       notaVenta: {
         select: {
           tipoEmbarque: { select: { descripcion: true } },
-          puertoDestino: { select: { descripcion: true } },
           modalidadVenta: { select: { descripcion: true } },
           clausulaVenta: { select: { descripcion: true } },
           tipoFlete: { select: { descripcion: true } },

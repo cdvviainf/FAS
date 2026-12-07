@@ -107,7 +107,7 @@ export async function resolverDatosEmbarqueExport(embarqueId: number): Promise<D
     sello,
     dus: embarque.numeroDus ?? null,
     puertoEmbarque: embarque.puertoZarpe?.descripcion ?? null,
-    puertoDestino: nv?.puertoDestino?.descripcion ?? null,
+    puertoDestino: embarque.puertoDestino?.descripcion ?? null,
     etd: etdDate ? new Date(etdDate).toISOString() : null,
     eta: embarque.fechaArribo ? new Date(embarque.fechaArribo).toISOString() : null,
     flete: nv?.tipoFlete?.descripcion ?? null,

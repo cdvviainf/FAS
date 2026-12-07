@@ -89,6 +89,10 @@ async function intentarReservaAgl(
   notaVentaId: number,
   referenciaFas: string,
   datosContenedor?: DatosContenedorInput,
+  // Puerto de Destino oficial del Embarque (2026-12-07). `undefined` = el
+  // Embarque aún no existe (generación inicial) → se usa el del Cierre, que es
+  // justamente el valor que el Embarque copiará al crearse.
+  puertoDestinoEmbarqueId?: number | null,
 ): Promise<ResultadoIntentoReserva> {
   const nv = await repo.getNotaVentaParaReserva(notaVentaId)
   if (!nv) return { ok: false, error: 'El Cierre Comercial ya no existe' }
@@ -111,8 +115,9 @@ async function intentarReservaAgl(
   const idConsignee = nv.consignatarioId
     ? await integracionesRepo.getValorParametro(CODIGO_INTEGRACION_AGL, 'IdConsignee', { maestro: 'ENTIDAD', maestroId: nv.consignatarioId })
     : null
-  const idPod = nv.puertoDestinoId
-    ? await integracionesRepo.getValorParametro(CODIGO_INTEGRACION_AGL, 'IdPod', { maestro: 'PUERTO', maestroId: nv.puertoDestinoId })
+  const puertoDestinoId = puertoDestinoEmbarqueId !== undefined ? puertoDestinoEmbarqueId : nv.puertoDestinoId
+  const idPod = puertoDestinoId
+    ? await integracionesRepo.getValorParametro(CODIGO_INTEGRACION_AGL, 'IdPod', { maestro: 'PUERTO', maestroId: puertoDestinoId })
     : null
 
   // idProducto: solo si todas las líneas del Cierre comparten la misma
@@ -326,7 +331,7 @@ export async function solicitarReservaParaEmbarque(embarqueId: number, creadoPor
       temperatura: embarque.temperatura,
       cbm: embarque.cbm,
       tipoContenedorId: embarque.tipoContenedorId,
-    }),
+    }, embarque.puertoDestinoId),
   )
 }
 
@@ -355,6 +360,10 @@ export async function guardarDatosReservaBase(embarqueId: number, datos: DatosRe
   if (datos.tipoContenedorId != null) {
     const tipoContenedor = await repo.getTipoContenedorVigente(datos.tipoContenedorId)
     if (!tipoContenedor) throw new ValidationError('El Tipo de Contenedor seleccionado no existe o está bloqueado')
+  }
+  if (datos.puertoDestinoId != null) {
+    const puerto = await repo.getPuertoPorId(datos.puertoDestinoId)
+    if (!puerto) throw new ValidationError('El Puerto de Destino seleccionado no existe o está bloqueado')
   }
   return repo.guardarDatosReservaBase(embarqueId, datos, actualizadoPor)
 }
@@ -735,7 +744,7 @@ export async function descargarFormatoPackingList(embarqueId: number, templateCa
       ['Contenedor', contenedor ?? ''],
       ['Sello', sello ?? ''],
       ['Puerto de embarque', datos.puertoZarpe?.descripcion ?? ''],
-      ['Puerto de destino', datos.notaVenta?.puertoDestino?.descripcion ?? ''],
+      ['Puerto de destino', datos.puertoDestino?.descripcion ?? ''],
       ['Pallets', String(new Set(datos.pallets.map((p) => p.numeroPallet)).size)],
     ] as Array<[string, string]>,
   }
@@ -922,7 +931,7 @@ function construirAduanaGuia(e: EmbarqueParaGuia, detalle: EmbarqueGuiaLineaMape
     totClauVenta: totalCajas, // nominal: $1 por caja (traslado sin venta)
     codViaTransp: nv?.tipoEmbarque?.codigoAduana ?? null,
     codPtoEmbarque: e.puertoZarpe?.codigoAduana ?? null,
-    codPtoDesembarque: nv?.puertoDestino?.codigoAduana ?? null,
+    codPtoDesembarque: e.puertoDestino?.codigoAduana ?? null,
     paisDestinoCodigo: nv?.paisDestino?.codigoAduana ?? null,
     pesoBruto: Math.round(pesoBruto * 100) / 100,
     pesoNeto: Math.round(pesoNeto * 100) / 100,
@@ -964,7 +973,7 @@ function construirValidacionGuia(e: EmbarqueParaGuia, dirAgente: ReturnType<type
     item('Cláusula de Venta (Incoterm)', nv?.clausulaVenta?.descripcion ?? null, nv?.clausulaVenta?.codigoAduana ?? null, true),
     item('Vía de Transporte (Tipo de Embarque)', nv?.tipoEmbarque?.descripcion ?? null, nv?.tipoEmbarque?.codigoAduana ?? null, true),
     item('Puerto de Embarque (Zarpe)', e.puertoZarpe?.descripcion ?? null, e.puertoZarpe?.codigoAduana ?? null, true),
-    item('Puerto de Desembarque', nv?.puertoDestino?.descripcion ?? null, nv?.puertoDestino?.codigoAduana ?? null, false),
+    item('Puerto de Desembarque', e.puertoDestino?.descripcion ?? null, e.puertoDestino?.codigoAduana ?? null, false),
     item('País de Destino', nv?.paisDestino?.descripcion ?? null, nv?.paisDestino?.codigoAduana ?? null, true),
   ]
   // Receptor = Agente de Aduana. El emit exige agente + su RUT (identificador) +

@@ -375,7 +375,7 @@ function requeridosAduana(embarque: EmbarqueFacturaDte): Array<{
     { etiqueta: 'Modalidad de Venta', registro: nv.modalidadVenta, donde: 'el Cierre Comercial / Nota de Venta' },
     { etiqueta: 'Vía de transporte (Tipo de Embarque)', registro: nv.tipoEmbarque, donde: 'el Cierre Comercial / Nota de Venta' },
     { etiqueta: 'Puerto de Embarque (zarpe)', registro: embarque.puertoZarpe, donde: 'el Embarque, pestaña "Solicitud de Reserva" → "Puerto Embarque"' },
-    { etiqueta: 'Puerto de Desembarque (destino)', registro: nv.puertoDestino, donde: 'el Cierre Comercial / Nota de Venta' },
+    { etiqueta: 'Puerto de Desembarque (destino)', registro: embarque.puertoDestino, donde: 'el Embarque, pestaña "Solicitud de Reserva" → "Puerto de Destino"' },
     { etiqueta: 'País de destino', registro: nv.paisDestino, donde: 'el Cierre Comercial / Nota de Venta' },
   ]
 }
@@ -834,7 +834,7 @@ export async function construirPayloadDte(
       montoSeguro,
       codViaTransp: nv.tipoEmbarque?.codigoAduana ?? null,
       codPtoEmbarque: embarque.puertoZarpe?.codigoAduana ?? null,
-      codPtoDesembarque: nv.puertoDestino?.codigoAduana ?? null,
+      codPtoDesembarque: embarque.puertoDestino?.codigoAduana ?? null,
       paisDestinoCodigo: nv.paisDestino?.codigoAduana ?? null,
       // Transporte. RUTCiaTransp se omite: la naviera suele ser extranjera (sin
       // RUT chileno) y un RUT inválido haría rechazar el DTE.
@@ -895,7 +895,7 @@ async function armarPreviewPayloadDte(id: number) {
     modalidadVenta: { descripcion: nv.modalidadVenta?.descripcion ?? null, codigoAduana: nv.modalidadVenta?.codigoAduana ?? null },
     viaTransporte: { descripcion: nv.tipoEmbarque?.descripcion ?? null, codigoAduana: nv.tipoEmbarque?.codigoAduana ?? null },
     puertoEmbarque: { descripcion: embarque.puertoZarpe?.descripcion ?? null, codigoAduana: embarque.puertoZarpe?.codigoAduana ?? null },
-    puertoDesembarque: { descripcion: nv.puertoDestino?.descripcion ?? null, codigoAduana: nv.puertoDestino?.codigoAduana ?? null },
+    puertoDesembarque: { descripcion: embarque.puertoDestino?.descripcion ?? null, codigoAduana: embarque.puertoDestino?.codigoAduana ?? null },
     paisDestino: { descripcion: nv.paisDestino?.descripcion ?? null, codigoAduana: nv.paisDestino?.codigoAduana ?? null },
     moneda: nv.moneda?.descripcionExtranjera || nv.moneda?.descripcion || nv.moneda?.codigo || null,
     tipoCambio: factura.tipoCambio == null ? null : Number(factura.tipoCambio),

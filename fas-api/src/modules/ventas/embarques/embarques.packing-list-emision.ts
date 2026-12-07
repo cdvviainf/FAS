@@ -50,7 +50,7 @@ export async function generarPackingListExcel(
     ['Instructive', datos.numeroInstructivo],
     ['Vessel', nave ?? ''],
     ['Departure Port', datos.puertoZarpe?.descripcion ?? ''],
-    ['Arrival Port', datos.notaVenta.puertoDestino?.descripcion ?? ''],
+    ['Arrival Port', datos.puertoDestino?.descripcion ?? ''],
     ['ETD', fmtFecha(etd)],
     ['ETA', fmtFecha(datos.fechaArribo)],
     ['Container(s)', container ?? ''],

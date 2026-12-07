@@ -207,7 +207,7 @@ export const embarqueColumns: ColumnDef<Embarque>[] = [
   {
     id: 'puertoDestino',
     header: ({ column }) => <DataTableColumnHeader column={column} title='Puerto destino' />,
-    cell: ({ row }) => <span className='text-sm'>{row.original.notaVenta.puertoDestino?.descripcion ?? '—'}</span>,
+    cell: ({ row }) => <span className='text-sm'>{row.original.puertoDestino?.descripcion ?? '—'}</span>,
     size: 150,
   },
   {

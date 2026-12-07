@@ -1,4 +1,8 @@
 -- View: public.th_embarques
+-- 2026-12-07: desc_puerto_destino sale del Puerto de Destino OFICIAL del
+--   Embarque (embarques.puertoDestinoId, migración 20261207120000 — copiado del
+--   Cierre al generar el Embarque y editable en la reserva), ya no del Cierre.
+--   Misma columna/tipo/posición: basta CREATE OR REPLACE tras la migración.
 -- 2026-11-17: columnas nuevas AL FINAL (CREATE OR REPLACE exige conservar el
 -- orden/tipo de las existentes; así no hace falta DROP y se mantienen los GRANT):
 --   desc_temporada  temporadas.descripcion — temporada propia del Embarque
@@ -270,7 +274,7 @@ CREATE VIEW public.th_embarques
      JOIN temporadas temp ON temp."empresaId" = e."empresaId" AND temp.id = e."temporadaId"
      LEFT JOIN solicitudes_reserva sr ON sr."empresaId" = e."empresaId" AND sr."embarqueId" = e.id
      LEFT JOIN puertos pz ON pz.id = e."puertoZarpeId"
-     LEFT JOIN puertos pd ON pd.id = nv."puertoDestinoId"
+     LEFT JOIN puertos pd ON pd.id = e."puertoDestinoId"
      LEFT JOIN entidades cli ON cli."empresaId" = nv."empresaId" AND cli.id = nv."clienteId"
      LEFT JOIN entidades nav ON nav."empresaId" = e."empresaId" AND nav.id = e."navieraId"
      LEFT JOIN entidades aga ON aga."empresaId" = e."empresaId" AND aga.id = e."agenteAduanaId"

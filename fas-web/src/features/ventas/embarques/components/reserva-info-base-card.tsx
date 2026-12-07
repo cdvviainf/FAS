@@ -19,6 +19,7 @@ import type { EmbarqueDetalle } from '../types'
 const ITEM = 'VENTAS_EMBARQUES'
 const NINGUNO = '__NINGUNO__'
 const tiposContenedorService = createMantenedorService('tipos-contenedor')
+const puertosService = createMantenedorService('puertos')
 
 function especiesDistintas(embarque: EmbarqueDetalle): string {
   const set = new Set(embarque.notaVenta.detalles.map((d) => d.especie.descripcion))
@@ -35,6 +36,13 @@ export function ReservaInfoBaseCard({ embarque }: { embarque: EmbarqueDetalle })
   const [tipoContenedorId, setTipoContenedorId] = useState<string>(
     embarque.tipoContenedorId != null ? String(embarque.tipoContenedorId) : NINGUNO,
   )
+  // Puerto de Destino (2026-12-07): nace copiado del Cierre y se corrige acá;
+  // el del Embarque es el oficial para toda la documentación.
+  const [puertoDestinoId, setPuertoDestinoId] = useState<string>(
+    embarque.puertoDestinoId != null ? String(embarque.puertoDestinoId) : NINGUNO,
+  )
+  const puertoCierre = embarque.notaVenta.puertoDestino
+  const difiereDelCierre = (puertoCierre?.id ?? null) !== (puertoDestinoId !== NINGUNO ? Number(puertoDestinoId) : null)
 
   // Tipo de Contenedor (2026-11-26): reemplaza al Tipo de BL, que se define en
   // el Cierre Comercial. Para AGL360 se traduce vía Integraciones.
@@ -43,6 +51,19 @@ export function ReservaInfoBaseCard({ embarque }: { embarque: EmbarqueDetalle })
     queryFn: () => tiposContenedorService.list({ limit: 200 }),
     staleTime: 5 * 60_000,
   })
+  // Mismo criterio que el Cierre: puertos del País de Destino del Cierre.
+  const paisDestinoId = embarque.notaVenta.paisDestinoId
+  const { data: puertos } = useQuery({
+    queryKey: ['puertos-options', paisDestinoId],
+    queryFn: () => puertosService.list({ limit: 200, paisId: paisDestinoId }),
+    staleTime: 60_000,
+    enabled: !!paisDestinoId,
+  })
+  const opcionesPuerto = [...(puertos?.data ?? [])]
+  // El puerto vigente siempre debe poder mostrarse, aunque no venga en la lista.
+  if (embarque.puertoDestino && !opcionesPuerto.some((p) => p.id === embarque.puertoDestino!.id)) {
+    opcionesPuerto.unshift(embarque.puertoDestino as (typeof opcionesPuerto)[number])
+  }
 
   const guardar = useMutation({
     mutationFn: () =>
@@ -51,6 +72,7 @@ export function ReservaInfoBaseCard({ embarque }: { embarque: EmbarqueDetalle })
         temperatura: temperatura !== '' ? Math.trunc(Number(temperatura)) : null,
         cbm: cbm !== '' ? Math.trunc(Number(cbm)) : null,
         tipoContenedorId: tipoContenedorId !== NINGUNO ? Number(tipoContenedorId) : null,
+        puertoDestinoId: puertoDestinoId !== NINGUNO ? Number(puertoDestinoId) : null,
       }),
     onSuccess: () => {
       toast.success('Información de reserva guardada')
@@ -66,14 +88,10 @@ export function ReservaInfoBaseCard({ embarque }: { embarque: EmbarqueDetalle })
       <CardHeader><CardTitle className='text-sm'>Información base de la reserva</CardTitle></CardHeader>
       <CardContent className='space-y-4'>
         {/* Derivados de la Nota de Venta (solo lectura) */}
-        <div className='grid grid-cols-2 gap-3 sm:grid-cols-4'>
+        <div className='grid grid-cols-2 gap-3 sm:grid-cols-3'>
           <div>
             <p className='text-muted-foreground text-[10.5px] tracking-wide uppercase'>Tipo de Embarque</p>
             <p className='text-sm'>{embarque.notaVenta.tipoEmbarque?.descripcion ?? '—'}</p>
-          </div>
-          <div>
-            <p className='text-muted-foreground text-[10.5px] tracking-wide uppercase'>Puerto de Destino</p>
-            <p className='text-sm'>{embarque.notaVenta.puertoDestino?.descripcion ?? '—'}</p>
           </div>
           <div>
             <p className='text-muted-foreground text-[10.5px] tracking-wide uppercase'>Especie</p>
@@ -87,6 +105,23 @@ export function ReservaInfoBaseCard({ embarque }: { embarque: EmbarqueDetalle })
 
         {/* Capturables */}
         <div className='grid grid-cols-2 gap-3 sm:grid-cols-4'>
+          <div className='col-span-2 space-y-1.5 sm:col-span-4 sm:max-w-sm'>
+            <Label>Puerto de Destino</Label>
+            <Select value={puertoDestinoId} onValueChange={setPuertoDestinoId} disabled={!puedeEscribir}>
+              <SelectTrigger><SelectValue placeholder='Seleccionar...' /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NINGUNO}>—</SelectItem>
+                {opcionesPuerto.map((p) => (
+                  <SelectItem key={p.id} value={String(p.id)}>{p.descripcion}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className='text-muted-foreground text-xs'>
+              {difiereDelCierre
+                ? `En el Cierre: ${puertoCierre?.descripcion ?? 'sin puerto'}. Se usará el del Embarque en toda la documentación.`
+                : 'Copiado del Cierre Comercial. El del Embarque es el oficial para toda la documentación.'}
+            </p>
+          </div>
           <div className='space-y-1.5'>
             <Label>Fecha de compromiso</Label>
             <Input type='date' value={fechaCompromiso} onChange={(e) => setFechaCompromiso(e.target.value)} disabled={!puedeEscribir} />
