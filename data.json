@@ -1,5 +1,5 @@
 {
-  "actualizado": "2026-11-08",
+  "actualizado": "2026-12-07",
   "proyecto": {
     "nombre": "FAS — Frutera Agrosan Sistema",
     "version": "0.9"
@@ -772,7 +772,7 @@
         "duracionDias": 1,
         "horasEstimadas": 5,
         "horasUtilizadas": 5,
-        "progreso": 50
+        "progreso": 100
       },
       {
         "id": 103,
@@ -870,7 +870,7 @@
         "duracionDias": 1,
         "horasEstimadas": 5,
         "horasUtilizadas": 10,
-        "progreso": 50
+        "progreso": 100
       },
       {
         "id": 105,

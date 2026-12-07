@@ -497,6 +497,16 @@
   .gt-toolbar { display:flex; align-items:center; gap:10px; margin-top:1.5rem; margin-bottom:.75rem; }
   .gt-toolbar button { font:inherit; font-size:12px; padding:5px 11px; border-radius:7px; border:1px solid var(--border); background:white; color:var(--navy); cursor:pointer; }
   .gt-toolbar button:hover { background:var(--light); }
+  .gt-toolbar .gt-mes-filtro { display:flex; align-items:center; gap:6px; margin-left:auto; font-size:12px; color:var(--muted); }
+  .gt-toolbar select { font:inherit; font-size:12px; padding:5px 8px; border-radius:7px; border:1px solid var(--border); background:white; color:var(--navy); }
+  .gt-summary-item.gt-mes-card { cursor:pointer; }
+  .gt-summary-item.gt-mes-card:hover { background:var(--light); }
+  .gt-summary-item.gt-mes-card.gt-mes-activo { background:#EAF1FB; box-shadow:inset 0 -3px 0 var(--navy); }
+  .gt-mes-desglose { font-size:10.5px; color:var(--muted); font-weight:400; }
+  .gt-summary.gt-summary-periodo { grid-template-columns:repeat(4, 1fr); margin-top:6px; border-color:var(--navy); }
+  .gt-summary-periodo .gt-summary-item:first-child { background:var(--light); }
+  .gt-badge-curso { display:inline-block; margin-left:6px; font-size:9.5px; padding:1px 6px; border-radius:8px; background:#FFF3E0; color:#B25E00; vertical-align:middle; }
+  .gt-empty-mes { padding:1rem 0; color:var(--muted); font-size:13px; }
   .gt-wrap { border:1px solid var(--border); border-radius:12px; overflow:auto; max-height:640px; position:relative; background:white; }
   .gt-table { display:grid; width:max-content; }
   .gt-row { display:grid; grid-template-columns: var(--gt-cols); align-items:stretch; }
@@ -1037,6 +1047,9 @@
     <div class="gt-toolbar">
       <button type="button" id="gt-expand-all">Expandir todo</button>
       <button type="button" id="gt-collapse-all">Contraer todo</button>
+      <label class="gt-mes-filtro">Período facturación
+        <select id="gt-mes"><option value="">Todos los meses</option></select>
+      </label>
     </div>
     <div id="gantt-host"></div>
   </div>
@@ -1306,11 +1319,17 @@ function recalcularRollups(d){
     const hijos = porModulo.get(m.id) || [];
     const horasEstimadas = hijos.reduce((a,x)=>a+(x.horasEstimadas||0), 0);
     const horasUtilizadas = Math.round(hijos.reduce((a,x)=>a+(x.horasUtilizadas||0), 0)*10)/10;
+    // Sin horas estimadas (ej. solo tareas de horas extras): promedio simple.
     const progreso = horasEstimadas
       ? Math.round((hijos.reduce((a,x)=>a+(x.horasEstimadas||0)*(x.progreso||0), 0)/horasEstimadas)*10)/10
-      : 0;
+      : (hijos.length ? Math.round(hijos.reduce((a,x)=>a+(x.progreso||0), 0)/hijos.length*10)/10 : 0);
     m.horasEstimadas = horasEstimadas;
     m.horasUtilizadas = horasUtilizadas;
+    // Vista filtrada por mes: horas imputadas al mes (ver horasMesTarea).
+    if(hijos.some(x=>x._hEst!=null)){
+      m._hEst = hijos.reduce((a,x)=>a+(x._hEst||0), 0);
+      m._hExt = Math.round(hijos.reduce((a,x)=>a+(x._hExt||0), 0)*10)/10;
+    }
     m.progreso = progreso;
     if(hijos.length){
       m.inicioFecha = hijos.reduce((a,x)=> x.inicioFecha<a ? x.inicioFecha : a, hijos[0].inicioFecha);
@@ -1367,7 +1386,43 @@ function renderAvances(d){
     </div>`).join('');
 }
 
-function renderGanttSummary(d){
+// ===== Regla de horas por mes (facturación) =====
+// Una tarea se imputa al mes de su terminoFecha. Aporta:
+//   - Horas Estimadas: solo si está 100% completada.
+//   - Horas Extras (horasUtilizadas = cambio de alcance): siempre, esté
+//     completada o en curso (son horas ya trabajadas).
+// La usan las tarjetas mensuales del resumen Y el filtro por mes de la Gantt,
+// así lo que muestra la Gantt filtrada cuadra exacto con la suma del mes.
+const MESES_LARGO = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+function horasMesTarea(t){
+  return { est: t.progreso===100 ? (t.horasEstimadas||0) : 0, ext: t.horasUtilizadas||0 };
+}
+function mesLargo(key){ const [y,m]=key.split('-'); return MESES_LARGO[Number(m)-1]+' '+y; }
+
+// Copia de los datos dejando solo las tareas que se imputan al mes `mes`
+// (YYYY-MM), con sus horas imputadas en _hEst/_hExt, y solo los módulos que
+// tienen alguna de esas tareas. Los rollups se recalculan sobre ese subconjunto.
+function filtrarPorMes(d, mes){
+  const c = JSON.parse(JSON.stringify(d));
+  c.gantt.tareas = (c.gantt.tareas||[])
+    .filter(t=> t.terminoFecha && t.terminoFecha.slice(0,7)===mes)
+    .map(t=>{ const h=horasMesTarea(t); return { ...t, _hEst:h.est, _hExt:h.ext }; });
+  const conTareas = new Set(c.gantt.tareas.map(t=>t.moduloId));
+  c.avances = (c.avances||[]).filter(m=>conTareas.has(m.id));
+  return recalcularRollups(c);
+}
+
+let DATA_BASE = null, MES_SEL = '';
+function renderPeriodo(){
+  if(!DATA_BASE) return;
+  renderGanttSummary(DATA_BASE, MES_SEL);
+  renderGantt(MES_SEL ? filtrarPorMes(DATA_BASE, MES_SEL) : DATA_BASE, MES_SEL);
+  const sel = document.getElementById('gt-mes');
+  if(sel) sel.value = MES_SEL;
+}
+function seleccionarMes(mes){ MES_SEL = (mes===MES_SEL) ? '' : (mes||''); renderPeriodo(); }
+
+function renderGanttSummary(d, mesSel){
   const host = document.getElementById('gantt-summary');
   if(!host) return;
   const tareas = (d.gantt && d.gantt.tareas) || [];
@@ -1395,21 +1450,22 @@ function renderGanttSummary(d){
       ? `<div class="gt-summary-item"><div class="gt-summary-label">${label}</div><div class="gt-summary-value gt-summary-empty">— sin tareas</div></div>`
       : `<div class="gt-summary-item"><div class="gt-summary-label">${label}</div><div class="gt-summary-value">${value}</div></div>`);
 
-  // Horas por mes (según terminoFecha): horasEstimadas de las tareas 100%
-  // completadas + horasUtilizadas (horas extras por cambio de alcance) de
-  // CUALQUIER tarea, esté completada o en curso. Así la suma de los meses cuadra
-  // con Horas Utilizadas + Horas Extras (las horas extra de tareas en curso
-  // también son horas ya trabajadas y deben aparecer en su mes).
-  const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-  const porMes = new Map();
+  // Horas por mes (según terminoFecha) — regla en horasMesTarea: horasEstimadas
+  // de las tareas 100% completadas + horasUtilizadas (horas extras por cambio de
+  // alcance) de CUALQUIER tarea, esté completada o en curso. Así la suma de los
+  // meses cuadra con Horas Utilizadas + Horas Extras.
+  const porMes = new Map(); // key -> { est, ext }
   for(const t of tareas){
     if(!t.terminoFecha) continue;
-    const [y,m] = t.terminoFecha.split('-');
-    const key = y+'-'+m;
-    const estCompletada = t.progreso===100 ? (t.horasEstimadas||0) : 0;
-    const add = estCompletada + (t.horasUtilizadas||0);
-    if(add) porMes.set(key, (porMes.get(key)||0) + add);
+    const key = t.terminoFecha.slice(0,7);
+    const h = horasMesTarea(t);
+    if(h.est || h.ext){
+      const acc = porMes.get(key) || { est:0, ext:0 };
+      acc.est += h.est; acc.ext += h.ext;
+      porMes.set(key, acc);
+    }
   }
+  const mesesKeys = [];
   // Rango de meses = desde el inicio del proyecto hasta el MÁS TARDÍO entre: fin de
   // Etapa 1, el mes actual y el último mes con horas registradas. Así aparecen los
   // meses en curso aunque Etapa 1 ya haya terminado (ej. Noviembre) y "0h" en los
@@ -1426,7 +1482,13 @@ function renderGanttSummary(d){
     let y=y0, m=m0;
     while(y<y1 || (y===y1 && m<=m1)){
       const key = String(y)+'-'+String(m).padStart(2,'0');
-      mesesCards += item('Horas '+MESES[m-1], fmtH(porMes.get(key)||0));
+      const h = porMes.get(key) || { est:0, ext:0 };
+      mesesKeys.push(key);
+      mesesCards += `<div class="gt-summary-item gt-mes-card ${key===mesSel?'gt-mes-activo':''}" data-mes="${key}" title="Filtrar la Gantt por ${mesLargo(key)}">
+          <div class="gt-summary-label">Horas ${MESES_LARGO[m-1]}</div>
+          <div class="gt-summary-value">${fmtH(h.est+h.ext)}</div>
+          <div class="gt-mes-desglose">${fmtH(h.est)} est. + ${fmtH(h.ext)} ext.</div>
+        </div>`;
       m++; if(m>12){ m=1; y++; }
     }
   }
@@ -1442,13 +1504,36 @@ function renderGanttSummary(d){
       ${item('Horas Extras<sup>(2)</sup>', fmtH(horasExtras))}
     </div>
     <div class="gt-summary gt-summary-meses">${mesesCards}</div>
-    <div class="gt-summary-notes">Nota: (1) Horas de tareas completadas.<br>(2) Horas adicionales por cambio de alcance.</div>
+    ${mesSel ? (()=>{ const h = porMes.get(mesSel) || { est:0, ext:0 }; return `<div class="gt-summary gt-summary-periodo">
+      ${item('Período', mesLargo(mesSel))}
+      ${item('Horas Estimadas<sup>(3)</sup>', fmtH(h.est))}
+      ${item('Horas Extras<sup>(2)</sup>', fmtH(h.ext))}
+      ${item('Total facturable', fmtH(h.est+h.ext))}
+    </div>`; })() : ''}
+    <div class="gt-summary-notes">Nota: (1) Horas de tareas completadas.<br>(2) Horas adicionales por cambio de alcance.<br>(3) Cada tarea se imputa al mes de su fecha de término: sus horas estimadas solo si está 100% completada; sus horas extras siempre (aunque siga en curso). Haz clic en un mes para filtrar la Gantt.</div>
   </div>`;
+  host.querySelectorAll('[data-mes]').forEach(el=> el.addEventListener('click', ()=> seleccionarMes(el.getAttribute('data-mes'))));
+
+  // Selector de mes (toolbar) — mismos meses que las tarjetas.
+  const sel = document.getElementById('gt-mes');
+  if(sel){
+    sel.innerHTML = '<option value="">Todos los meses</option>' + mesesKeys.map(k=>`<option value="${k}">${mesLargo(k)}</option>`).join('');
+    sel.value = mesSel || '';
+    sel.onchange = ()=>{ MES_SEL = sel.value; renderPeriodo(); };
+  }
 }
 
-function renderGantt(d){
+function renderGantt(d, mes){
   const g = d.gantt||{}; const tareas = g.tareas||[]; const modulos = d.avances||[];
-  if(!tareas.length || !modulos.length){ document.getElementById('gantt-host').innerHTML=''; return; }
+  if(!tareas.length || !modulos.length){
+    document.getElementById('gantt-host').innerHTML = mes
+      ? `<div class="gt-empty-mes">No hay tareas imputadas a ${mesLargo(mes)}.</div>` : '';
+    return;
+  }
+  // Vista filtrada por mes: las columnas de horas muestran lo IMPUTADO al mes
+  // (_hEst/_hExt, ver horasMesTarea), no las horas totales de la tarea.
+  const vEst = (x)=> (mes && x._hEst!=null) ? x._hEst : (x.horasEstimadas||0);
+  const vExt = (x)=> (mes && x._hExt!=null) ? x._hExt : (x.horasUtilizadas||0);
 
   // Columnas fijas (sticky) a la izquierda + N columnas de semana a la derecha
   const COLS = [
@@ -1457,8 +1542,8 @@ function renderGantt(d){
     { key:'inicio',  label:'Inicio',       w:54  },
     { key:'termino', label:'Término',      w:58  },
     { key:'progreso',label:'Progreso',     w:68  },
-    { key:'hEst',    label:'Horas Est.',   w:64  },
-    { key:'hUt',     label:'Horas Ext.',   w:64  },
+    { key:'hEst',    label:mes?'Est. mes':'Horas Est.',   w:64  },
+    { key:'hUt',     label:mes?'Ext. mes':'Horas Ext.',   w:64  },
   ];
   const stickyOffsets = []; let acc = 0;
   for(const c of COLS){ stickyOffsets.push(acc); acc += c.w; }
@@ -1470,8 +1555,9 @@ function renderGantt(d){
   // Rango del calendario = desde la fecha más temprana hasta la más tardía entre
   // gantt.inicioFecha/terminoFecha y TODAS las tareas (antes quedaba fijo en
   // gantt.terminoFecha y cortaba la carta en septiembre).
-  const fechasIni = [g.inicioFecha, ...tareas.map(t=>t.inicioFecha)].filter(Boolean).sort();
-  const fechasFin = [g.terminoFecha, ...tareas.map(t=>t.terminoFecha)].filter(Boolean).sort();
+  // Filtrado por mes: el calendario se ajusta solo a las tareas del período.
+  const fechasIni = [mes?null:g.inicioFecha, ...tareas.map(t=>t.inicioFecha)].filter(Boolean).sort();
+  const fechasFin = [mes?null:g.terminoFecha, ...tareas.map(t=>t.terminoFecha)].filter(Boolean).sort();
   const projStart = parseD(fechasIni[0]);
   const projEnd    = parseD(fechasFin[fechasFin.length-1]);
   // alinear inicio de grilla al lunes de esa semana
@@ -1575,7 +1661,7 @@ function renderGantt(d){
     const statusCls = status ? 'gt-status-'+status : '';
     let html = `<div class="gt-row ${hasChildren?'gt-parent':'gt-child'} ${hasChildren?'gt-branch':''} ${kind==='etapa'?'gt-etapa-row':''} ${statusCls} ${extraCls||''}" data-row-id="${rowId}" ${parentRowId?`data-parent-row="${parentRowId}"`:''} style="${gridColsAttr}">`;
     html += cellSticky(0,'gt-num', dispId);
-    html += cellSticky(1,'gt-tarea', `<span class="gt-indent" style="padding-left:${indent}px" title="${nombre}">${toggle}${nombre}</span>`);
+    html += cellSticky(1,'gt-tarea', `<span class="gt-indent" style="padding-left:${indent}px" title="${String(nombre).replace(/<[^>]*>/g,'')}">${toggle}${nombre}</span>`);
     if(blank){
       html += cellSticky(2,'gt-num', '—');
       html += cellSticky(3,'gt-num', '—');
@@ -1616,9 +1702,43 @@ function renderGantt(d){
     // Si no se muestran hijos (grupos a 2 niveles como Mantenedores Transversales/Calidad),
     // esta fila se comporta como una tarea hoja: se colorea por etapa, no como agregador.
     const barCls = hijos.length>0 ? 'gt-parentbar' : etapaCls(m.etapa);
-    bodyRows += rowHtml(rowId, parentRowId, level, 'modulo', hijos.length>0, nombreMostrado, m.inicioFecha, m.terminoFecha, m.progreso, m.horasEstimadas, m.horasUtilizadas, barCls, m.modulo, '', blank);
+    // Trazabilidad por mes: un módulo que se muestra como hoja (sin desplegar sus
+    // tareas) y cuyas tareas terminan en meses distintos se abre en una línea por
+    // mes de término — la primera con el nombre del módulo, las siguientes con
+    // "<módulo> <Mes>" —, así cada hora queda en la línea del mes en que se imputa.
+    if(showChildren===false && !blank){
+      const tareasMod = hijosPorModulo.get(m.id) || [];
+      const porMes = new Map();
+      for(const t of tareasMod){
+        const k = (t.terminoFecha||'').slice(0,7);
+        if(!porMes.has(k)) porMes.set(k, []);
+        porMes.get(k).push(t);
+      }
+      if(porMes.size > 1){
+        [...porMes.keys()].sort().forEach((k, i)=>{
+          const ts = porMes.get(k);
+          const est = ts.reduce((a,t)=>a+vEst(t),0);
+          const ext = Math.round(ts.reduce((a,t)=>a+vExt(t),0)*10)/10;
+          const pesos = ts.reduce((a,t)=>a+(t.horasEstimadas||0),0);
+          const prog = pesos
+            ? Math.round(ts.reduce((a,t)=>a+(t.horasEstimadas||0)*(t.progreso||0),0)/pesos*10)/10
+            : Math.round(ts.reduce((a,t)=>a+(t.progreso||0),0)/ts.length*10)/10;
+          const ini = ts.map(t=>t.inicioFecha).sort()[0];
+          const fin = ts.map(t=>t.terminoFecha).sort().pop();
+          const nombre = i===0 ? nombreMostrado : `${nombreMostrado} ${MESES_LARGO[Number(k.slice(5,7))-1]}`;
+          const detalle = ts.map(t=>t.nombre).join(' · ');
+          bodyRows += rowHtml(rowId+':'+k, parentRowId, level, 'modulo', false, nombre, ini, fin, prog, est, ext, etapaCls(m.etapa), `${m.modulo} — ${detalle}`, '', blank);
+        });
+        return;
+      }
+    }
+    bodyRows += rowHtml(rowId, parentRowId, level, 'modulo', hijos.length>0, nombreMostrado, m.inicioFecha, m.terminoFecha, m.progreso, vEst(m), vExt(m), barCls, m.modulo, '', blank);
     hijos.forEach(t=>{
-      bodyRows += rowHtml('t'+t.id, rowId, level+1, 'tarea', false, t.nombre, t.inicioFecha, t.terminoFecha, t.progreso, t.horasEstimadas, t.horasUtilizadas, etapaCls(t.etapa), `${m.modulo} — ${t.nombre}`, '', blank);
+      // En la vista por mes, una tarea en curso solo aporta sus horas extras.
+      const nombre = (mes && (t.progreso||0)<100)
+        ? `${t.nombre}<span class="gt-badge-curso" title="En curso: sus horas estimadas se imputan al terminarla; aquí solo cuentan sus horas extras">en curso</span>`
+        : t.nombre;
+      bodyRows += rowHtml('t'+t.id, rowId, level+1, 'tarea', false, nombre, t.inicioFecha, t.terminoFecha, t.progreso, vEst(t), vExt(t), etapaCls(t.etapa), `${m.modulo} — ${t.nombre}`, '', blank);
     });
   }
 
@@ -1635,13 +1755,17 @@ function renderGantt(d){
       if(it.type==='grupo'){
         const gId = 'g:'+it.nombre+':'+(parentRowId||'top');
         const horasEstimadas = it.modulos.reduce((a,m)=>a+m.horasEstimadas,0);
-        const horasUtilizadas = Math.round(it.modulos.reduce((a,m)=>a+m.horasUtilizadas,0)*10)/10;
-        const progreso = horasEstimadas ? Math.round((it.modulos.reduce((a,m)=>a+m.horasEstimadas*m.progreso,0)/horasEstimadas)*10)/10 : 0;
+        const progreso = horasEstimadas ? Math.round((it.modulos.reduce((a,m)=>a+m.horasEstimadas*m.progreso,0)/horasEstimadas)*10)/10
+          : Math.round(it.modulos.reduce((a,m)=>a+(m.progreso||0),0)/it.modulos.length*10)/10;
+        const hEstG = it.modulos.reduce((a,m)=>a+vEst(m),0);
+        const hExtG = Math.round(it.modulos.reduce((a,m)=>a+vExt(m),0)*10)/10;
         // Fecha mínima/máxima del grupo (los módulos ya no son estrictamente secuenciales).
         const inicioFecha = it.modulos.map(m=>m.inicioFecha).filter(Boolean).sort()[0];
         const terminoFecha = it.modulos.map(m=>m.terminoFecha).filter(Boolean).sort().pop();
-        bodyRows += rowHtml(gId, parentRowId, baseLevel, 'grupo', true, it.nombre, inicioFecha, terminoFecha, progreso, horasEstimadas, horasUtilizadas, 'gt-parentbar', it.nombre, '', blank);
-        const showChildren = !GRUPOS_2_NIVELES.has(it.nombre);
+        bodyRows += rowHtml(gId, parentRowId, baseLevel, 'grupo', true, it.nombre, inicioFecha, terminoFecha, progreso, hEstG, hExtG, 'gt-parentbar', it.nombre, '', blank);
+        // En la vista por mes se despliegan siempre las tareas, para ver
+        // exactamente qué se imputó (ej. Calidad › Mantenedores).
+        const showChildren = mes ? true : !GRUPOS_2_NIVELES.has(it.nombre);
         const opts = it.nombre==='Calidad' ? { stripPrefix: /^Calidad\s*—\s*/ } : {};
         it.modulos.forEach(m=> renderModulo(m, baseLevel+1, gId, showChildren, opts, blank));
       } else {
@@ -1655,15 +1779,18 @@ function renderGantt(d){
   for(const etapaNum of [1,2,3]){
     const modulosEtapa = modulos.filter(m=>m.etapa===etapaNum);
     if(!modulosEtapa.length) continue;
-    const blankEtapa = etapaNum!==1;
+    // Por mes, las etapas 2/3 también muestran datos (solo trae tareas del mes).
+    const blankEtapa = !mes && etapaNum!==1;
     const eId = 'e:'+etapaNum;
     const horasEstimadas = modulosEtapa.reduce((a,m)=>a+m.horasEstimadas,0);
-    const horasUtilizadas = Math.round(modulosEtapa.reduce((a,m)=>a+m.horasUtilizadas,0)*10)/10;
-    const progreso = horasEstimadas ? Math.round((modulosEtapa.reduce((a,m)=>a+m.horasEstimadas*m.progreso,0)/horasEstimadas)*10)/10 : 0;
+    const hEstE = modulosEtapa.reduce((a,m)=>a+vEst(m),0);
+    const hExtE = Math.round(modulosEtapa.reduce((a,m)=>a+vExt(m),0)*10)/10;
+    const progreso = horasEstimadas ? Math.round((modulosEtapa.reduce((a,m)=>a+m.horasEstimadas*m.progreso,0)/horasEstimadas)*10)/10
+      : Math.round(modulosEtapa.reduce((a,m)=>a+(m.progreso||0),0)/modulosEtapa.length*10)/10;
     // Fecha mínima/máxima de la etapa (no la del primer/último módulo de la lista).
     const inicioFecha = modulosEtapa.map(m=>m.inicioFecha).filter(Boolean).sort()[0];
     const terminoFecha = modulosEtapa.map(m=>m.terminoFecha).filter(Boolean).sort().pop();
-    bodyRows += rowHtml(eId, null, 0, 'etapa', true, ETAPA_NOMBRE[etapaNum], inicioFecha, terminoFecha, progreso, horasEstimadas, horasUtilizadas, 'gt-parentbar', ETAPA_NOMBRE[etapaNum], '', blankEtapa);
+    bodyRows += rowHtml(eId, null, 0, 'etapa', true, ETAPA_NOMBRE[etapaNum], inicioFecha, terminoFecha, progreso, hEstE, hExtE, 'gt-parentbar', ETAPA_NOMBRE[etapaNum], '', blankEtapa);
     renderNivelModulos(modulosEtapa, 1, eId, blankEtapa);
   }
 
@@ -1681,7 +1808,8 @@ function renderGantt(d){
        <span><i style="background:#FCE9E6;border:1px solid #E8A79C"></i>Atrasada</span>
        <span><i style="background:#E4F5EC;border:1px solid #9BD6B4"></i>Adelantada</span>
      </div>
-     <p class="gt-note">"Horas Ext." = horas estimadas × % de avance (estimado, no es un registro real de horas trabajadas). Agenda en días hábiles (Lun–Vie), secuencial y sin paralelismo entre módulos. Columna de calendario: número de semana ISO 8601. Atrasada/adelantada compara el % de avance real contra el esperado según la fecha de hoy (umbral ${UMBRAL_ATRASO} puntos).</p>`;
+     ${mes ? `<p class="gt-note"><strong>Filtrado por ${mesLargo(mes)}:</strong> se muestran solo las tareas con fecha de término en el mes. "Est. mes" = horas estimadas de las tareas 100% completadas; "Ext. mes" = horas extras (cambio de alcance), aunque la tarea siga en curso. Las filas de módulo/etapa suman solo esas tareas.</p>` : ''}
+     <p class="gt-note">"Horas Ext." = horas extras por cambio de alcance (adicionales a las estimadas). Agenda en días hábiles (Lun–Vie), secuencial y sin paralelismo entre módulos. Columna de calendario: número de semana ISO 8601. Atrasada/adelantada compara el % de avance real contra el esperado según la fecha de hoy (umbral ${UMBRAL_ATRASO} puntos).</p>`;
 
   // ---- Expandir/contraer (cascada por ancestros) ----
   const wrap = document.getElementById('gantt-host');
@@ -1748,7 +1876,7 @@ function dataError(msg){
 document.addEventListener('DOMContentLoaded', ()=>{
   renderModulos();
   fetch('data.json').then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
-    .then(d=>{ recalcularRollups(d); renderAvances(d); renderGanttSummary(d); renderGantt(d); renderMockups(d); })
+    .then(d=>{ recalcularRollups(d); DATA_BASE = d; renderAvances(d); renderPeriodo(); renderMockups(d); })
     .catch(e=>dataError(e.message));
 });
 </script>
