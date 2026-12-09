@@ -59,7 +59,9 @@ export interface RecepcionListItem {
   estado: EstadoRecepcion
   plantaId: number
   planta: EntidadRef
-  ordenCompra: { id: number; numero: string } | null
+  ordenCompra: { id: number; numero: string; entidadProductor?: { id: number; descripcion: string } } | null
+  // Productor (2026-12-09): el de la OC o los de los Instructivos.
+  instructivos?: Array<{ instructivo: { id: number; entidadProductor?: { id: number; descripcion: string } } }>
   creadoEn: string
   // QA-RCV-002: el backend ya resuelve si hay pallets generados y si por lo
   // tanto sigue siendo editable — no reimplementar el criterio en la UI.

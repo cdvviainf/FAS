@@ -185,7 +185,13 @@ async function resolverContraMaestros(
     const resProductor = cacheProductor.get(keyProductor)
     const productor = resProductor?.productor
     if (resProductor?.ambiguos.length) {
-      erroresFila.push(`Fila ${cruda.fila}: el CSG "${cruda.productor}" está en Predios de varios productores (${resProductor.ambiguos.join(', ')}) — no se puede determinar a cuál corresponde`)
+      // El pallet está reservado (los ajenos se rechazan antes): si aun así es
+      // ambiguo, ninguno de los dueños del CSG es el productor del pallet.
+      erroresFila.push(
+        productorDelPallet != null
+          ? `Fila ${cruda.fila}: el CSG "${cruda.productor}" no corresponde a un predio del productor del pallet "${cruda.numeroPallet}" en Stock (el CSG está en Predios de ${resProductor.ambiguos.join(', ')})`
+          : `Fila ${cruda.fila}: el CSG "${cruda.productor}" está en Predios de varios productores (${resProductor.ambiguos.join(', ')}) — no se puede determinar a cuál corresponde`,
+      )
     } else if (!productor) erroresFila.push(`Fila ${cruda.fila}: Productor "${cruda.productor}" no existe en el maestro`)
 
     const keyEtiqueta = cruda.etiqueta.toLowerCase()
@@ -339,6 +345,34 @@ function resolverDatosPorPallet(
   return { datosPorPallet, errores }
 }
 
+// ─── Etapa 2b: N° de Pallet contra los reservados ─────────────────────────
+
+export function normalizarNumeroPallet(numero: string): string {
+  return numero.replace(/\s+/g, '').toUpperCase()
+}
+
+// Reemplaza en cada fila el N° de Pallet por el de Stock (match exacto primero;
+// si no, normalizado sin mayúsculas ni espacios, solo si es único) y devuelve
+// los errores de los que no están reservados al Embarque.
+export function canonizarNumerosPallet(filas: Array<{ numeroPallet: string }>, numerosReservados: string[]): string[] {
+  const exactos = new Set(numerosReservados)
+  const porNormalizado = new Map<string, string | null>()
+  for (const n of numerosReservados) {
+    const k = normalizarNumeroPallet(n)
+    porNormalizado.set(k, porNormalizado.has(k) && porNormalizado.get(k) !== n ? null : n)
+  }
+  const ajenos: string[] = []
+  for (const f of filas) {
+    if (exactos.has(f.numeroPallet)) continue
+    const canonico = porNormalizado.get(normalizarNumeroPallet(f.numeroPallet))
+    if (canonico) f.numeroPallet = canonico
+    else if (!ajenos.includes(f.numeroPallet)) ajenos.push(f.numeroPallet)
+  }
+  return ajenos.length > 0
+    ? [`N° de Pallet del Packing List que no están reservados a este Embarque (o no existen en Stock): ${ajenos.join(', ')}`]
+    : []
+}
+
 // ─── Entrada principal ─────────────────────────────────────────────────────
 
 export async function reconciliarPackingList(
@@ -368,6 +402,17 @@ export async function reconciliarPackingList(
   // Termógrafo(s) del archivo (2026-10-12): valores distintos no vacíos de la
   // columna (opcional; un contenedor puede llevar más de uno).
   const termografos = [...new Set(filasCrudas.map((f) => f.termografo.trim()).filter(Boolean))]
+
+  // Etapa 2b — Pallets reservados (2026-12-09): cada N° de Pallet del archivo
+  // debe estar reservado a este Embarque. Se compara sin distinguir mayúsculas
+  // ni espacios y se usa el N° tal como está en Stock. Un pallet ajeno rechaza
+  // la subida ENTERA (decisión 2026-12-09), antes de resolver maestros: así el
+  // usuario ve la causa real y no un error derivado (p. ej. "CSG ambiguo" de un
+  // pallet que no está en el Embarque).
+  const erroresReserva = canonizarNumerosPallet(filasCrudas, palletsStock.map((p) => p.numeroPallet))
+  if (erroresReserva.length > 0) {
+    throw new ValidationError('El Packing List trae pallets que no están reservados a este Embarque', { diferencias: erroresReserva })
+  }
 
   // Etapa 3 — Maestros: cada valor resuelve a un registro real.
   const productorPorPallet = new Map(palletsStock.map((p) => [p.numeroPallet, p.productorId]))

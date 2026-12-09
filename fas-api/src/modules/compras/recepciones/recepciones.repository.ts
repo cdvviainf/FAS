@@ -70,7 +70,9 @@ export async function listRecepciones(page: number, limit: number, plantaId?: nu
     prisma.recepcion.findMany({
       where,
       include: {
-        ordenCompra: { select: { id: true, numero: true } },
+        // Productor (2026-12-09): el de la OC o los de los Instructivos.
+        ordenCompra: { select: { id: true, numero: true, entidadProductor: { select: { id: true, descripcion: true } } } },
+        instructivos: { select: { instructivo: { select: { id: true, entidadProductor: { select: { id: true, descripcion: true } } } } } },
         planta: { select: entidadSelect },
         // QA-RCV-002: mismo motivo que includeDetalle — el listado también
         // debe poder bloquear el botón "Eliminar" por fila.

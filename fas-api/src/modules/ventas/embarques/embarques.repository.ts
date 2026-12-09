@@ -595,7 +595,7 @@ export async function anularDespacho(embarqueId: number, actualizadoPor: string)
 // completo del Embarque), no trae relaciones de mantenedor, solo IDs.
 export async function getPalletsReservadosParaReconciliar(embarqueId: number) {
   return prisma.pallet.findMany({
-    where: { embarqueId },
+    where: { embarqueId, eliminadoEn: null },
     select: {
       numeroPallet: true,
       productorId: true,
@@ -680,7 +680,7 @@ export async function getDatosFormatoPackingList(embarqueId: number) {
 // texto (mismo criterio que recepcionesRepo.find*ByTexto).
 export async function getEntidadesEmisorEmbarque(embarqueId: number) {
   const pallets = await prisma.pallet.findMany({
-    where: { embarqueId },
+    where: { embarqueId, eliminadoEn: null },
     select: { productorId: true, recepcion: { select: { plantaId: true } } },
   })
   const ids = new Set<number>()
@@ -1599,7 +1599,7 @@ export async function generarInstructivosHijos(embarqueId: number, actualizadoPo
     if (!embarque) throw new ValidationError('El Embarque ya no existe')
 
     const pallets = await tx.pallet.findMany({
-      where: { embarqueId },
+      where: { embarqueId, eliminadoEn: null },
       select: { recepcion: { select: { plantaId: true } } },
     })
     // FAS-IE-QA-004 (QA ronda 3): 0 plantas es un resultado válido, no un
@@ -1719,7 +1719,7 @@ export async function getInstructivoHijoConDetalle(instructivoHijoId: number) {
   if (!instructivo) return null
 
   const pallets = await prisma.pallet.findMany({
-    where: { embarqueId: instructivo.embarqueId, recepcion: { plantaId: instructivo.plantaId } },
+    where: { embarqueId: instructivo.embarqueId, eliminadoEn: null, recepcion: { plantaId: instructivo.plantaId } },
     include: {
       productor: { select: { razonSocial: true } },
       lineas: {

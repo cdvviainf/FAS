@@ -139,12 +139,20 @@ export const recepcionColumns: ColumnDef<RecepcionListItem>[] = [
   {
     id: 'planta',
     header: 'Planta',
-    cell: ({ row }) => (
-      <div>
-        <p className='font-medium'>{row.original.planta.descripcion}</p>
-        <p className='text-xs text-muted-foreground'>{row.original.planta.razonSocial}</p>
-      </div>
-    ),
+    cell: ({ row }) => <span className='font-medium'>{row.original.planta.descripcion}</span>,
+  },
+  {
+    id: 'productor',
+    header: 'Productor',
+    // El de la OC (COMPRA) o los de los Instructivos (PROCESO), sin repetir.
+    cell: ({ row }) => {
+      const r = row.original
+      const nombres = r.ordenCompra
+        ? [r.ordenCompra.entidadProductor?.descripcion]
+        : (r.instructivos ?? []).map((i) => i.instructivo.entidadProductor?.descripcion)
+      const unicos = [...new Set(nombres.filter((n): n is string => !!n))]
+      return <span className='text-sm'>{unicos.length > 0 ? unicos.join(', ') : '—'}</span>
+    },
   },
   {
     id: 'origen',
