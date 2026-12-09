@@ -128,6 +128,8 @@ export interface OrdenCompraListItem {
   notaVenta: { id: number; folio: number } | null
   // Instructivos de Embalaje de respaldo (2026-11-30): rotulan la OC en la Recepción.
   instructivos?: { instructivo: { id: number; numero: number } }[]
+  // Especies distintas de las líneas (solo el listado, 2026-12-09).
+  especies?: { id: number; descripcion: string }[]
 }
 
 // Opción del selector "Instructivo de Embalaje" de la OC (2026-11-30): del

@@ -83,6 +83,13 @@ export async function listOrdenesCompra(page: number, limit: number, entidadProd
         notaVenta: { select: { id: true, folio: true } },
         // Para rotular la OC en el selector de la Recepción (2026-11-30).
         instructivos: { select: { instructivo: { select: { id: true, numero: true } } }, orderBy: { id: 'asc' } },
+        // Columna "Especie(s)" del listado (2026-12-09): especies distintas de las líneas vigentes.
+        lineas: {
+          where: { eliminadoEn: null },
+          select: { especieId: true, especie: { select: { id: true, descripcion: true } } },
+          distinct: ['especieId'],
+          orderBy: { especieId: 'asc' },
+        },
       },
       orderBy: { id: 'desc' },
       skip: (page - 1) * limit,
@@ -91,7 +98,10 @@ export async function listOrdenesCompra(page: number, limit: number, entidadProd
     prisma.ordenCompra.count({ where }),
   ])
 
-  return { data, total }
+  return {
+    data: data.map(({ lineas, ...oc }) => ({ ...oc, especies: lineas.map((l) => l.especie) })),
+    total,
+  }
 }
 
 export async function getOrdenCompraById(id: number) {

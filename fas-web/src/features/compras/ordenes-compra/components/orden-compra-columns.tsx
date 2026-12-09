@@ -148,6 +148,14 @@ export const ordenCompraColumns: ColumnDef<OrdenCompraListItem>[] = [
     ),
   },
   {
+    id: 'especies',
+    header: 'Especie(s)',
+    cell: ({ row }) => (
+      <span className='text-sm'>{row.original.especies?.map((e) => e.descripcion).join(', ') || '—'}</span>
+    ),
+    size: 140,
+  },
+  {
     id: 'notaVenta',
     header: 'Cierre Comercial',
     cell: ({ row }) => (

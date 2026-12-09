@@ -89,6 +89,8 @@ export interface NotaVentaListItem {
   // Creador y si el usuario actual puede editar el Cierre (2026-11-09).
   creadoPorNombre?: string | null
   puedeEditar?: boolean
+  // Especies distintas de las líneas (solo el listado, 2026-12-09).
+  especies?: { id: number; descripcion: string }[]
 }
 
 // Solo el listado trae este campo calculado (2026-08-23) — el GET de un

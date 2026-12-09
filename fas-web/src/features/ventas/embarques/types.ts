@@ -215,6 +215,8 @@ export interface InstructivoHijoUpdateInput {
 }
 
 export interface Embarque extends DatosReservaManual, DatosInstructivo {
+  // Especies distintas de las líneas del Cierre (solo el listado, 2026-12-09).
+  especies?: { id: number; descripcion: string }[]
   id: number
   notaVentaId: number
   notaVenta: EmbarqueNotaVentaRef

@@ -172,7 +172,19 @@ export async function listEmbarques(
     prisma.embarque.findMany({
       where,
       include: {
-        notaVenta: { select: notaVentaListaSelect },
+        notaVenta: {
+          select: {
+            ...notaVentaListaSelect,
+            // Columna "Especie(s)" del listado (2026-12-09): el Embarque no tiene
+            // líneas propias; son las especies distintas de las líneas del Cierre.
+            detalles: {
+              where: { eliminadoEn: null },
+              select: { especieId: true, especie: { select: { id: true, descripcion: true } } },
+              distinct: ['especieId'],
+              orderBy: { especieId: 'asc' },
+            },
+          },
+        },
         // Puerto de Destino oficial del Embarque (2026-12-07).
         puertoDestino: { select: { id: true, codigo: true, descripcion: true } },
         // reclamos activos (soft-delete excluido) — solo para el flag Sí/No de la
@@ -197,10 +209,12 @@ export async function listEmbarques(
       })
     : []
   const guiaPorEmbarque = new Map(guias.map((g) => [g.origenId, g]))
-  const dataConGuia = data.map((e) => {
+  const dataConGuia = data.map(({ notaVenta: { detalles, ...notaVenta }, ...e }) => {
     const g = guiaPorEmbarque.get(e.id)
     return {
       ...e,
+      notaVenta,
+      especies: detalles.map((d) => d.especie),
       guiaDespacho: {
         pdfDisponible: !!g?.libredteCodigoTemporal,
         estado: g?.estado ?? null,

@@ -143,6 +143,13 @@ export async function listNotasVenta(page: number, limit: number, clienteId?: nu
         cliente: { select: entidadSelect },
         mercado: { select: { id: true, codigo: true, descripcion: true } },
         moneda: { select: { id: true, codigo: true, descripcion: true } },
+        // Columna "Especie(s)" del listado (2026-12-09): especies distintas de las líneas vigentes.
+        detalles: {
+          where: { eliminadoEn: null },
+          select: { especieId: true, especie: { select: { id: true, descripcion: true } } },
+          distinct: ['especieId'],
+          orderBy: { especieId: 'asc' },
+        },
       },
       orderBy: { folio: 'desc' },
       skip: (page - 1) * limit,
@@ -157,8 +164,9 @@ export async function listNotasVenta(page: number, limit: number, clienteId?: nu
     resolverResumenReserva(notaVentaIds),
     getNombresUsuarios(data.map((d) => d.creadoPor)),
   ])
-  const dataConEstadoOc = data.map((d) => ({
+  const dataConEstadoOc = data.map(({ detalles, ...d }) => ({
     ...d,
+    especies: detalles.map((l) => l.especie),
     // Columna "Creado por" (2026-11-09): solo el creador edita el Cierre abierto.
     creadoPorNombre: nombresCreador.get(d.creadoPor) ?? null,
     estadoOc: estadoOcPorNota.get(d.id) ?? 'PENDIENTE',

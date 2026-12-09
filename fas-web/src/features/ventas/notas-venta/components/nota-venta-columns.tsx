@@ -226,6 +226,14 @@ export const notaVentaColumns: ColumnDef<NotaVentaListItemConEstadoOc>[] = [
     cell: ({ row }) => <span className='text-sm text-muted-foreground'>{row.original.creadoPorNombre ?? '—'}</span>,
   },
   {
+    id: 'especies',
+    header: 'Especie(s)',
+    cell: ({ row }) => (
+      <span className='text-sm'>{row.original.especies?.map((e) => e.descripcion).join(', ') || '—'}</span>
+    ),
+    size: 140,
+  },
+  {
     id: 'mercado',
     header: 'Mercado',
     cell: ({ row }) => <span className='text-sm'>{row.original.mercado.descripcion}</span>,

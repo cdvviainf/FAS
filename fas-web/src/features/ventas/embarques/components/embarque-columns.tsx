@@ -199,6 +199,14 @@ export const embarqueColumns: ColumnDef<Embarque>[] = [
     cell: ({ row }) => <span className='text-sm'>{row.original.notaVenta.cliente?.descripcion ?? '—'}</span>,
   },
   {
+    id: 'especies',
+    header: 'Especie(s)',
+    cell: ({ row }) => (
+      <span className='text-sm'>{row.original.especies?.map((e) => e.descripcion).join(', ') || '—'}</span>
+    ),
+    size: 140,
+  },
+  {
     id: 'mercado',
     header: ({ column }) => <DataTableColumnHeader column={column} title='Mercado' />,
     cell: ({ row }) => <span className='text-sm'>{row.original.notaVenta.mercado?.descripcion ?? '—'}</span>,
