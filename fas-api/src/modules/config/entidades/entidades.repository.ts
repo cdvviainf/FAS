@@ -1,4 +1,5 @@
 import { prisma } from '../../../lib/prisma.js'
+import { ValidationError } from '../../../shared/errors.js'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import type { TipoEntidad, Prisma } from '@prisma/client'
 import type { RelacionesCliente } from './entidades.service.js'
@@ -359,74 +360,112 @@ export async function findDireccionByCodigo(
   })
 }
 
-export async function clearDireccionPorDefecto(entidadId: number, exceptDirId?: number) {
-  await prisma.entidadDireccion.updateMany({
-    where: {
-      entidadId,
-      esPorDefecto: true,
-      eliminadoEn: null,
-      ...(exceptDirId ? { id: { not: exceptDirId } } : {}),
-    },
-    data: { esPorDefecto: false },
+
+
+
+
+// ─── R4 (D11, 2026-12-08): exactamente una dirección por defecto ─────────────
+// Las tres operaciones toman un lock de la fila de la entidad para serializar
+// los cambios de "por defecto" de sus direcciones; el índice único parcial
+// entidad_direcciones_una_por_defecto es la última barrera.
+
+async function lockEntidad(tx: Prisma.TransactionClient, entidadId: number) {
+  await tx.$executeRaw`SELECT 1 FROM "entidades" WHERE "id" = ${entidadId} FOR UPDATE`
+}
+
+export async function createDireccionConDefecto(entidadId: number, data: DireccionCreateInput, creadoPor: string) {
+  return prisma.$transaction(async (tx) => {
+    await lockEntidad(tx, entidadId)
+    const vigentes = await tx.entidadDireccion.count({ where: { entidadId, eliminadoEn: null } })
+    const esPorDefecto = vigentes === 0 ? true : data.esPorDefecto === true
+    if (esPorDefecto) {
+      await tx.entidadDireccion.updateMany({
+        where: { entidadId, esPorDefecto: true, eliminadoEn: null },
+        data: { esPorDefecto: false, actualizadoPor: creadoPor },
+      })
+    }
+    return tx.entidadDireccion.create({
+      data: {
+        entidadId,
+        codigo: data.codigo,
+        descripcion: data.descripcion,
+        paisId: data.paisId,
+        comunaId: data.comunaId,
+        direccion: data.direccion,
+        esPorDefecto,
+        latitud: data.latitud,
+        longitud: data.longitud,
+        puertoId: data.puertoId ?? null,
+        creadoPor,
+      },
+      include: { pais: { select: paisSelect }, comuna: { select: comunaSelect } },
+    })
   })
 }
 
-export async function createDireccion(
+export async function updateDireccionConDefecto(
   entidadId: number,
-  data: DireccionCreateInput,
-  creadoPor: string,
-) {
-  return prisma.entidadDireccion.create({
-    data: {
-      entidadId,
-      codigo: data.codigo,
-      descripcion: data.descripcion,
-      paisId: data.paisId,
-      comunaId: data.comunaId,
-      direccion: data.direccion,
-      esPorDefecto: data.esPorDefecto,
-      latitud: data.latitud,
-      longitud: data.longitud,
-      puertoId: data.puertoId ?? null,
-      creadoPor,
-    },
-    include: {
-      pais: { select: paisSelect },
-      comuna: { select: comunaSelect },
-    },
-  })
-}
-
-export async function updateDireccion(
   id: number,
   data: DireccionUpdateInput,
   actualizadoPor: string,
 ) {
-  return prisma.entidadDireccion.update({
-    where: { id },
-    data: {
-      ...(data.codigo !== undefined ? { codigo: data.codigo } : {}),
-      ...(data.descripcion !== undefined ? { descripcion: data.descripcion } : {}),
-      ...(data.paisId !== undefined ? { paisId: data.paisId } : {}),
-      ...(data.comunaId !== undefined ? { comunaId: data.comunaId } : {}),
-      ...(data.direccion !== undefined ? { direccion: data.direccion } : {}),
-      ...(data.esPorDefecto !== undefined ? { esPorDefecto: data.esPorDefecto } : {}),
-      ...(data.latitud !== undefined ? { latitud: data.latitud } : {}),
-      ...(data.longitud !== undefined ? { longitud: data.longitud } : {}),
-      ...(data.puertoId !== undefined ? { puertoId: data.puertoId } : {}),
-      actualizadoPor,
-    },
-    include: {
-      pais: { select: paisSelect },
-      comuna: { select: comunaSelect },
-    },
+  return prisma.$transaction(async (tx) => {
+    await lockEntidad(tx, entidadId)
+    if (data.esPorDefecto === true) {
+      await tx.entidadDireccion.updateMany({
+        where: { entidadId, esPorDefecto: true, eliminadoEn: null, id: { not: id } },
+        data: { esPorDefecto: false, actualizadoPor },
+      })
+    } else if (data.esPorDefecto === false) {
+      // Revalidado bajo lock: la predeterminada no se desmarca sin otra.
+      const actual = await tx.entidadDireccion.findFirst({ where: { id, entidadId, eliminadoEn: null }, select: { esPorDefecto: true } })
+      if (actual?.esPorDefecto) {
+        throw new ValidationError(
+          'La entidad debe tener una dirección por defecto: marque otra dirección como predeterminada en vez de desmarcar esta',
+        )
+      }
+    }
+    return tx.entidadDireccion.update({
+      where: { id },
+      data: {
+        ...(data.codigo !== undefined ? { codigo: data.codigo } : {}),
+        ...(data.descripcion !== undefined ? { descripcion: data.descripcion } : {}),
+        ...(data.paisId !== undefined ? { paisId: data.paisId } : {}),
+        ...(data.comunaId !== undefined ? { comunaId: data.comunaId } : {}),
+        ...(data.direccion !== undefined ? { direccion: data.direccion } : {}),
+        ...(data.esPorDefecto !== undefined ? { esPorDefecto: data.esPorDefecto } : {}),
+        ...(data.latitud !== undefined ? { latitud: data.latitud } : {}),
+        ...(data.longitud !== undefined ? { longitud: data.longitud } : {}),
+        ...(data.puertoId !== undefined ? { puertoId: data.puertoId } : {}),
+        actualizadoPor,
+      },
+      include: { pais: { select: paisSelect }, comuna: { select: comunaSelect } },
+    })
   })
 }
 
-export async function softDeleteDireccion(id: number, eliminadoPor: string) {
-  return prisma.entidadDireccion.update({
-    where: { id },
-    data: { eliminadoEn: new Date(), eliminadoPor },
+export async function softDeleteDireccionReasignandoDefecto(entidadId: number, id: number, eliminadoPor: string) {
+  return prisma.$transaction(async (tx) => {
+    await lockEntidad(tx, entidadId)
+    const dir = await tx.entidadDireccion.update({
+      where: { id },
+      data: { eliminadoEn: new Date(), eliminadoPor, esPorDefecto: false },
+    })
+    const quedaDefecto = await tx.entidadDireccion.count({ where: { entidadId, eliminadoEn: null, esPorDefecto: true } })
+    if (quedaDefecto === 0) {
+      const masAntigua = await tx.entidadDireccion.findFirst({
+        where: { entidadId, eliminadoEn: null },
+        orderBy: { id: 'asc' },
+        select: { id: true },
+      })
+      if (masAntigua) {
+        await tx.entidadDireccion.update({
+          where: { id: masAntigua.id },
+          data: { esPorDefecto: true, actualizadoPor: eliminadoPor },
+        })
+      }
+    }
+    return dir
   })
 }
 

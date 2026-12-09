@@ -16,6 +16,7 @@ import { productoresRoutes } from './modules/productores/productores.routes.js'
 import { correosEnviadosRoutes } from './modules/correos/correos.routes.js'
 import { ventasRoutes } from './modules/ventas/ventas.routes.js'
 import { comprasRoutes } from './modules/compras/compras.routes.js'
+import { cargaAsistidaRoutes } from './modules/carga-asistida/carga-asistida.routes.js'
 import { operacionesRoutes } from './modules/operaciones/operaciones.routes.js'
 import { documentosRoutes } from './modules/documentos/documentos.routes.js'
 import { generadorDteRoutes } from './modules/finanzas/generador-dte/generador-dte.routes.js'
@@ -206,6 +207,8 @@ export async function buildApp(options: { logger?: boolean } = {}) {
   await app.register(correosEnviadosRoutes, { prefix: '/api/correos-enviados' })
   await app.register(ventasRoutes, { prefix: '/api/ventas' })
   await app.register(comprasRoutes, { prefix: '/api/compras' })
+  // Carga asistida con DataNorm (Docs/carga-asistida/fas-integracion.md).
+  await app.register(cargaAsistidaRoutes, { prefix: '/api/carga-asistida' })
   await app.register(operacionesRoutes, { prefix: '/api/operaciones' })
   await app.register(documentosRoutes, { prefix: '/api/documentos' })
   await app.register(generadorDteRoutes, { prefix: '/api/generador-dte' })

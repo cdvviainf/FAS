@@ -71,10 +71,11 @@ export interface RecepcionListItem {
 // Instructivos de Embalaje seleccionados (modo PROCESO, 2026-09-01) —
 // fijados al crear, no editables después.
 export interface RecepcionInstructivoRef {
-  instructivo: { id: number; numero: number }
+  instructivo: { id: number; numero: number; entidadProductor?: { id: number; descripcion: string } }
 }
 
-export interface RecepcionDetalle extends RecepcionListItem {
+export interface RecepcionDetalle extends Omit<RecepcionListItem, 'ordenCompra'> {
+  ordenCompra: { id: number; numero: string; entidadProductor?: { id: number; descripcion: string } } | null
   ordenCompraId: number | null
   instructivos: RecepcionInstructivoRef[]
   direccionPlantaId: number
@@ -82,6 +83,8 @@ export interface RecepcionDetalle extends RecepcionListItem {
   templateCargaId: number | null
   templateCarga: MantenedorRef | null
   observaciones: string | null
+  // D1 (2026-12-08): fecha propia de la Recepción (YYYY-MM-DD…).
+  fechaRecepcion: string
   adjuntos: RecepcionAdjunto[]
   creadoPor: string
   // Auditoría de advertencias aceptadas (modo PROCESO, 2026-09-02): la carga
@@ -108,6 +111,16 @@ export interface RecepcionCreateInput {
   direccionPlantaId: number
   templateCargaId?: number | null
   observaciones?: string | null
+  // 'YYYY-MM-DD'; default hoy (backend).
+  fechaRecepcion?: string
+}
+
+// Opciones de planta para la cabecera (D14): sugerida y plantas habituales de
+// los productores de la OC o de los Instructivos.
+export interface OpcionesPlanta {
+  productorIds: number[]
+  sugeridaId: number | null
+  asociadaIds: number[]
 }
 
 export type RecepcionUpdateInput = Partial<Omit<RecepcionCreateInput, 'ordenCompraId' | 'esProceso' | 'instructivoIds'>>

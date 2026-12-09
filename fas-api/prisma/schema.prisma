@@ -330,6 +330,9 @@ model Empresa {
 
   correosEnviados CorreoEnviado[]
 
+  productorPlantas ProductorPlanta[]
+  sesionesCarga    SesionCarga[]
+
   @@map("empresas")
 }
 
@@ -1924,6 +1927,9 @@ model Entidad {
   instructivosEmbalajeProductor  InstructivoEmbalaje[]       @relation("InstructivoEmbalajeProductor")
   instructivosEmbalajeExportador InstructivoEmbalaje[]       @relation("InstructivoEmbalajeExportador")
   recepcionesPlanta              Recepcion[]                 @relation("RecepcionPlanta")
+  // Plantas habituales del Productor (D14, carga asistida 2026-12-08).
+  plantasHabituales              ProductorPlanta[]           @relation("ProductorPlantaProductor")
+  productoresHabituales          ProductorPlanta[]           @relation("ProductorPlantaPlanta")
   palletsProductor               Pallet[]                    @relation("PalletProductor")
   palletsEmisorGuia              Pallet[]                    @relation("PalletEmisorGuia")
   palletLineasPacking            PalletLinea[]               @relation("PalletLineaPacking")
@@ -5741,8 +5747,11 @@ model Recepcion {
   // La Solicitud de Inspección opcional (2026-11-13) se movió a la Orden de
   // Compra (2026-11-16, oc_solicitudes_inspeccion): la Recepción no la guarda.
 
-  estado        EstadoRecepcion @default(CARGADA)
-  observaciones String?
+  estado         EstadoRecepcion @default(CARGADA)
+  observaciones  String?
+  // Fecha propia de la Recepción (D1, carga asistida 2026-12-08). Default hoy;
+  // los registros existentes se backfillean con la fecha de creación.
+  fechaRecepcion DateTime        @default(now()) @db.Date
 
   // Auditoría de advertencias aceptadas (modo PROCESO, 2026-09-02): si la
   // carga tuvo filas que no calzaban con el detalle de los Instructivos
@@ -5753,11 +5762,13 @@ model Recepcion {
   advertenciasAceptadasEn  DateTime?
   advertenciasAceptadasPor String?
 
-  adjuntos     RecepcionAdjunto[]
-  pallets      Pallet[]
+  adjuntos      RecepcionAdjunto[]
+  pallets       Pallet[]
   // Instructivos de Embalaje seleccionados (modo PROCESO, 2026-09-01) — se
   // fija solo al crear, igual que ordenCompraId.
-  instructivos RecepcionInstructivoEmbalaje[]
+  instructivos  RecepcionInstructivoEmbalaje[]
+  // Sesiones de carga asistida (DataNorm) de esta Recepción (carga-asistida/fas-integracion.md).
+  sesionesCarga SesionCarga[]
 
   creadoEn       DateTime  @default(now())
   creadoPor      String
@@ -6473,4 +6484,94 @@ model CorreoEnviado {
   @@index([empresaId, estado])
   @@index([lote])
   @@map("correos_enviados")
+}
+
+// ─── Plantas habituales del Productor (D14, carga-asistida/fas-integracion.md §4.2) ─
+// Relación física y editable Productor ↔ Planta (ambos son Entidad). Acota y
+// sugiere la planta en la cabecera de la Recepción. Único entre vigentes por
+// índice parcial (empresaId, productorId, plantaId) WHERE eliminadoEn IS NULL.
+model ProductorPlanta {
+  id          Int     @id @default(autoincrement())
+  empresaId   Int
+  empresa     Empresa @relation(fields: [empresaId], references: [id])
+  productorId Int
+  productor   Entidad @relation("ProductorPlantaProductor", fields: [empresaId, productorId], references: [empresaId, id])
+  plantaId    Int
+  planta      Entidad @relation("ProductorPlantaPlanta", fields: [empresaId, plantaId], references: [empresaId, id])
+
+  creadoEn     DateTime  @default(now())
+  creadoPor    String
+  eliminadoEn  DateTime?
+  eliminadoPor String?
+
+  @@index([empresaId])
+  @@index([productorId])
+  @@index([plantaId])
+  @@map("productor_plantas")
+}
+
+// ─── Carga asistida con DataNorm (carga-asistida/fas-integracion.md §4.1) ─────
+enum OrigenSesionCarga {
+  WEB
+  ASISTENTE
+}
+
+enum TipoSesionCarga {
+  RECEPCION
+  CORRECCION_STOCK
+}
+
+enum EstadoSesionCarga {
+  EN_REVISION // web: sesión de revisión de DataNorm abierta
+  PROCESANDO // Asistente (Etapa 2)
+  FALTAN_DATOS // Asistente (Etapa 2)
+  PROPUESTA // Asistente (Etapa 2)
+  CONFIRMANDO // cargando las líneas en la Recepción
+  CARGADA
+  ERROR
+  DESCARTADA
+}
+
+// Estado de negocio de una carga asistida en FAS. La grilla, el borrador y el
+// archivo original viven en DataNorm; acá queda la sesión de revisión asociada,
+// lo confirmado y el resultado del motor de Recepción.
+model SesionCarga {
+  id          Int               @id @default(autoincrement())
+  empresaId   Int
+  empresa     Empresa           @relation(fields: [empresaId], references: [id])
+  temporadaId Int // la de la Recepción
+  codigo      String // SC-{AAAA}-{NNNN}, correlativo por empresa y año — `referencia` de la sesión de revisión
+  origen      OrigenSesionCarga @default(WEB)
+  tipo        TipoSesionCarga   @default(RECEPCION)
+  estado      EstadoSesionCarga
+
+  // Web: la Recepción (cabecera ya creada) cuyas líneas se cargan. A lo sumo
+  // una sesión activa (EN_REVISION/CONFIRMANDO) por Recepción: índice parcial.
+  recepcionId Int?
+  recepcion   Recepcion? @relation(fields: [empresaId, recepcionId], references: [empresaId, id])
+
+  // Revisión en DataNorm (origen WEB). El token de la pantalla NUNCA se guarda.
+  sesionRevisionId      String? // UUID público de la sesión de revisión
+  revisionVenceEn       DateTime?
+  extraccionId          Int?
+  datosConfirmados      Json? // GET /v1/sesiones-revision/:id al confirmar (cabecera, filas)
+  advertenciasAceptadas Json? // las que el usuario aceptó en DataNorm
+  ultimaValidacion      Json? // { errores, advertencias, en } de la última validación (diagnóstico)
+  resultado             Json? // detalle del motor del último intento de carga (errores/advertencias)
+
+  usuarioId String // creador (D7): solo él retoma, descarta o reintenta
+
+  creadoEn       DateTime  @default(now())
+  creadoPor      String
+  actualizadoEn  DateTime? @updatedAt
+  actualizadoPor String?
+  eliminadoEn    DateTime?
+  eliminadoPor   String?
+
+  @@unique([empresaId, id])
+  @@index([empresaId])
+  @@index([recepcionId])
+  @@index([sesionRevisionId])
+  @@index([estado])
+  @@map("sesiones_carga")
 }

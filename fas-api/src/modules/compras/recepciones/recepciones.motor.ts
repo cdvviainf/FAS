@@ -55,7 +55,7 @@ interface FilaResuelta {
   predioId: number | null
 }
 
-interface RecepcionParaMotor {
+export interface RecepcionParaMotor {
   id: number
   origen: 'COMPRA' | 'PROCESO'
   ordenCompraId: number | null
@@ -445,18 +445,11 @@ async function compararContraInstructivo(filas: FilaResuelta[], instructivoIds: 
   return compararInstructivoConExcel(detalle, filasParaComparar)
 }
 
-// ─── Entrada principal ─────────────────────────────────────────────────────
+// ─── Etapas 1 a 3 (comunes a la carga y a la validación en seco) ──────────
 
-export async function procesarCargaExcel(
-  recepcion: RecepcionParaMotor,
-  buffer: Buffer,
-  opciones: { aceptarAdvertencias: boolean; userId: string },
-) {
-  if (!recepcion.templateCargaId || !recepcion.templateCarga) {
-    throw new ValidationError('Esta Recepción no tiene un Template de Carga asignado — selecciona uno antes de subir el Excel')
-  }
-  const template = recepcion.templateCarga
+type TemplateLectura = NonNullable<RecepcionParaMotor['templateCarga']>
 
+async function ejecutarEtapas1a3(recepcion: RecepcionParaMotor, buffer: Buffer, template: TemplateLectura) {
   const hoja = await cargarPrimeraHoja(buffer)
 
   // Etapa 1 — Template: columnas mapeadas que de verdad existen en el Excel.
@@ -488,6 +481,57 @@ export async function procesarCargaExcel(
   if (erroresAgrupacion.length > 0) {
     throw new ValidationError('Etapa 3 — Inconsistencias al agrupar los pallets', { diferencias: erroresAgrupacion })
   }
+  return { filas, pallets }
+}
+
+// Advertencias aceptables (cantidades vs OC en COMPRA; características vs
+// Instructivos en PROCESO). Los errores estructurales contra la OC abortan.
+async function advertenciasDeReferencia(recepcion: RecepcionParaMotor, filas: FilaResuelta[]): Promise<string[]> {
+  if (recepcion.origen === 'COMPRA' && recepcion.ordenCompraId) {
+    const { advertencias, errores } = await compararContraOc(recepcion.ordenCompraId, filas)
+    if (errores.length > 0) {
+      throw new ValidationError('Etapa 3 — No coincide la OC con la carga', { diferencias: errores })
+    }
+    return advertencias
+  }
+  if (recepcion.origen === 'PROCESO') return compararContraInstructivo(filas, recepcion.instructivoIds)
+  return []
+}
+
+function templateDeLaRecepcion(recepcion: RecepcionParaMotor, templateLectura?: TemplateLectura): TemplateLectura {
+  // Carga asistida (2026-12-08): el Excel lo genera FAS con el Template de
+  // sistema en memoria (fas-integracion.md §9.2); la Recepción conserva su
+  // templateCargaId (o ninguno) — no se persiste otro.
+  if (templateLectura) return templateLectura
+  if (!recepcion.templateCargaId || !recepcion.templateCarga) {
+    throw new ValidationError('Esta Recepción no tiene un Template de Carga asignado — selecciona uno antes de subir el Excel')
+  }
+  return recepcion.templateCarga
+}
+
+// ─── Validación en seco (carga asistida, fas-integracion.md §5.1/§9.2) ─────
+// Etapas 1 a 3 sin insertar nada ni cambiar el estado de la Recepción. Los
+// errores se lanzan igual que en la carga (ValidationError con `diferencias`);
+// las advertencias se devuelven para que el usuario las acepte.
+export async function validarCargaExcel(recepcion: RecepcionParaMotor, buffer: Buffer, templateLectura?: TemplateLectura) {
+  const template = templateDeLaRecepcion(recepcion, templateLectura)
+  const { filas, pallets } = await ejecutarEtapas1a3(recepcion, buffer, template)
+  const advertencias = await advertenciasDeReferencia(recepcion, filas)
+  return {
+    advertencias,
+    resumen: { pallets: pallets.length, cajas: filas.reduce((a, f) => a + f.cajas, 0) },
+  }
+}
+
+// ─── Entrada principal ─────────────────────────────────────────────────────
+
+export async function procesarCargaExcel(
+  recepcion: RecepcionParaMotor,
+  buffer: Buffer,
+  opciones: { aceptarAdvertencias: boolean; userId: string; templateLectura?: TemplateLectura },
+) {
+  const template = templateDeLaRecepcion(recepcion, opciones.templateLectura)
+  const { filas, pallets } = await ejecutarEtapas1a3(recepcion, buffer, template)
 
   // El origen se lee del valor ya persistido en la Recepción (fijado al
   // crearla, ver recepciones.repository.ts createRecepcion). COMPRA = con OC,

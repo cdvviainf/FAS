@@ -44,7 +44,7 @@ Administrar a todos los terceros del negocio (clientes, proveedores, productores
 | EN4 | RUT | Opcional (entidades extranjeras pueden no tener); si viene, validar DV chileno (módulo 11) y único entre no eliminados. |
 | EN5 | Tipos | Multiselect, **mínimo uno** (R1). |
 | EN6 | Comuna en dirección | Opcional; aplica a direcciones en Chile. País obligatorio. |
-| EN7 | Dirección por defecto | Máximo una por entidad; marcar una desmarca la anterior. |
+| EN7 | Dirección por defecto | **Exactamente una** por entidad con direcciones (2026-12-08, D11 de `carga-asistida/fas-integracion.md`); marcar una desmarca la anterior. |
 | EN8 | Códigos hijos | `codigo` de dirección/contacto único **por entidad** entre no eliminados. |
 | EN9 | Reconciliación | Supersede al enum provisional `EntidadRelacionada` de `materiales.md`. Los módulos referencian `Entidad` por FK (`Int`) y validan funciones contra `Entidad.tipos`. |
 
@@ -147,7 +147,12 @@ model EntidadContacto {
 - **R2 — Código único.** `codigo` de Entidad único entre no eliminados (regla maestro). Igual para `codigo` de dirección/contacto, pero **único por entidad** (EN8).
 - **R3 — RUT.** Opcional; si viene, formato + DV chileno válidos y único entre no eliminados → 422 si inválido/duplicado.
 - **R3b — TaxID del Cliente Extranjero (política, 2026-11-05).** El `taxId` (identificador tributario extranjero, = `NumId` del DTE 110) es **obligatorio en el alta/edición manual** de una entidad `CLIENTE_EXTRANJERO` → 422 si falta. **La Carga Masiva de Maestros lo permite vacío** (flag `permitirSinTaxId`): se crea el cliente y el `taxId` se completa después en el editor (se exige, de todos modos, antes de emitir la Factura de Exportación — ver `cobranza.md`). Decisión operativa: cargar primero el padrón de clientes y regularizar `taxId` luego; por eso el template de carga no incluye columna TaxID.
-- **R4 — Dirección por defecto.** Máximo una `esPorDefecto = true` por entidad; al marcar una, se desmarca la anterior.
+- **R4 — Dirección por defecto.** *(Supersesión 2026-12-08, D11 de `carga-asistida/fas-integracion.md`)* Toda entidad con direcciones vigentes tiene **exactamente una** `esPorDefecto = true`:
+  - la primera dirección queda por defecto aunque no venga marcada;
+  - marcar una desmarca la anterior;
+  - la predeterminada no se puede desmarcar sin marcar otra (`422`);
+  - al anular (soft delete) la predeterminada, pasa a la más antigua vigente.
+  Todo en una transacción con lock de la entidad; la base lo respalda con el índice único parcial `entidad_direcciones_una_por_defecto` (`entidadId` WHERE `esPorDefecto` AND `eliminadoEn` IS NULL). Migración `20261208120000_carga_asistida`: deja la más antigua como predeterminada donde no había ninguna.
 - **R5 — Comuna/País.** `paisId` obligatorio en dirección; `comunaId` opcional y, si viene, debe pertenecer a Chile (consistencia geográfica).
 - **R6 — Softdelete + auditoría.** En las 3 tablas; listados filtran `eliminadoEn IS NULL`.
 - **R7 — Eliminación con uso.** No se permite softdelete de una Entidad referenciada por registros operativos no eliminados → 409.
@@ -191,7 +196,7 @@ model EntidadContacto {
 - **CA1 (R1):** Crear entidad sin tipos → 422.
 - **CA2 (R1 multi):** Una entidad puede guardarse con `tipos = [PROVEEDOR, PRODUCTOR]` y aparece en filtros de ambas funciones.
 - **CA3 (R3):** RUT con DV inválido → 422; RUT duplicado entre no eliminados → 422; entidad extranjera sin RUT → OK.
-- **CA4 (R4):** Marcar una segunda dirección como por defecto desmarca la primera; nunca hay dos.
+- **CA4 (R4):** Marcar una segunda dirección como por defecto desmarca la primera; nunca hay dos ni ninguna (la primera queda por defecto; desmarcar la única predeterminada → `422`; anularla → pasa a la más antigua).
 - **CA5 (R5):** Dirección con comuna que no es de Chile → 422; dirección extranjera sin comuna → OK.
 - **CA6 (R2):** Dos contactos de la misma entidad con el mismo código → 422; mismo código en otra entidad → OK.
 - **CA7 (R7):** Eliminar una entidad usada por un movimiento no eliminado → 409.

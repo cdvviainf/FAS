@@ -42,6 +42,9 @@ export const MAESTROS_CATALOGO = [
   { codigo: 'embalajes', descripcion: 'Embalajes (Artículos)', grupo: 'Fruta', itemMenu: 'MATERIALES_ARTICULOS' },
   { codigo: 'notas-calidad', descripcion: 'Notas de Calidad', grupo: 'Fruta', itemMenu: 'CONFIG_NOTAS_CALIDAD' },
   { codigo: 'notas-condicion', descripcion: 'Notas de Condición', grupo: 'Fruta', itemMenu: 'CONFIG_NOTAS_CONDICION' },
+  // Carga asistida (DataNorm, 2026-12-08): fuente de maestros de productores y packings.
+  { codigo: 'productores', descripcion: 'Productores', grupo: 'Fruta', itemMenu: 'CONFIG_ENTIDADES' },
+  { codigo: 'packings', descripcion: 'Packings', grupo: 'Fruta', itemMenu: 'CONFIG_ENTIDADES' },
   { codigo: 'clientes', descripcion: 'Clientes', grupo: 'Comercial', itemMenu: 'CONFIG_ENTIDADES' },
   { codigo: 'consignatarios', descripcion: 'Consignatarios', grupo: 'Comercial', itemMenu: 'CONFIG_ENTIDADES' },
   { codigo: 'notifies', descripcion: 'Notifies', grupo: 'Comercial', itemMenu: 'CONFIG_ENTIDADES' },

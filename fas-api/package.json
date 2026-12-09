@@ -37,6 +37,7 @@
     "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
+    "@agtechlive/data-norm": "^0.6.0",
     "@fastify/cors": "^11.2.0",
     "@fastify/helmet": "^13.0.2",
     "@fastify/multipart": "^10.1.0",

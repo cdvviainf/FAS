@@ -396,6 +396,7 @@ model ProformaServicioDetalle {
 | GET | `/` | Lista entidades con tipo PRODUCTOR (+ resumen). |
 | GET | `/:entidadId` | Ficha: datos de entidad, representante legal, predios, contratos. |
 | GET/POST/PATCH/DELETE | `/:entidadId/predios[/:predioId]` | CRUD de predios (R1/R2). |
+| GET / PUT / POST | `/:entidadId/plantas` | **Plantas habituales** (2026-12-08, D14 de `carga-asistida/fas-integracion.md`): relación física y editable `ProductorPlanta` (tenant, soft delete). `GET` lista (`PROD_FICHA` o `COMPRAS_RECEPCION` `LECTURA`); `PUT { plantaIds }` reemplaza el conjunto (`PROD_FICHA` `TOTAL`); `POST { plantaId }` agrega una, idempotente (`PROD_FICHA` o `COMPRAS_RECEPCION` `TOTAL`, para "Agregar a las plantas habituales" al crear una Recepción). Solo entidades activas con tipo `PLANTA`. |
 | GET/POST/PATCH/DELETE | `/:entidadId/contratos[/:contratoId]` | CRUD de contratos, cabecera + líneas de características (R4/R4b). |
 | POST | `/:entidadId/contratos/:contratoId/adjuntos` | Agregar un documento adjunto (multipart, sin límite de cantidad). |
 | GET | `/:entidadId/contratos/:contratoId/adjuntos/:adjuntoId` | Descargar un adjunto. |

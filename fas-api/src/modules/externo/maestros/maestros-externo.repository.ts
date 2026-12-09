@@ -47,6 +47,18 @@ const MAESTROS: Record<MaestroExterno, DefinicionMaestro> = {
   },
   'notas-calidad': { modelo: 'notaCalidad', where: VIGENTE, select: { ...BASE, orden: true } },
   'notas-condicion': { modelo: 'notaCondicion', where: VIGENTE, select: { ...BASE, orden: true } },
+  // Carga asistida (2026-12-08, api-externa.md §4.1): productores con los CSG
+  // de sus predios vigentes; packings con su CSP.
+  productores: {
+    modelo: 'entidad',
+    where: entidadVigente(['PRODUCTOR']),
+    select: { ...ENTIDAD_SELECT, predios: { where: { eliminadoEn: null }, select: { codigoCsg: true } } },
+    mapear: ({ predios, ...resto }) => ({
+      ...resto,
+      csgs: [...new Set((predios as { codigoCsg: string | null }[]).map((p) => p.codigoCsg).filter((c): c is string => !!c))].sort(),
+    }),
+  },
+  packings: { modelo: 'entidad', where: entidadVigente(['PACKING']), select: { ...ENTIDAD_SELECT, csp: true } },
   clientes: { modelo: 'entidad', where: entidadVigente(['CLIENTE_NACIONAL', 'CLIENTE_EXTRANJERO']), select: ENTIDAD_SELECT },
   consignatarios: { modelo: 'entidad', where: entidadVigente(['CONSIGNATARIO']), select: ENTIDAD_SELECT },
   notifies: { modelo: 'entidad', where: entidadVigente(['NOTIFY']), select: ENTIDAD_SELECT },

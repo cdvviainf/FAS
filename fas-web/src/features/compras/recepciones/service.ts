@@ -7,6 +7,7 @@ import type {
   RecepcionAdjunto,
   OrigenRecepcion,
   EstadoRecepcion,
+  OpcionesPlanta,
 } from './types'
 
 export const recepcionesService = {
@@ -57,6 +58,13 @@ export const recepcionesService = {
   // 2026-09-02) — sin volver a subir el archivo.
   async confirmarAdvertencias(id: number, adjuntoId: number): Promise<{ data: RecepcionDetalle }> {
     return api.post(`compras/recepciones/${id}/adjuntos/${adjuntoId}/confirmar`).json()
+  },
+
+  async opcionesPlanta(params: { ordenCompraId?: number | null; instructivoIds?: number[] }): Promise<{ data: OpcionesPlanta }> {
+    const sp: Record<string, string> = {}
+    if (params.ordenCompraId) sp.ordenCompraId = String(params.ordenCompraId)
+    if (params.instructivoIds && params.instructivoIds.length > 0) sp.instructivoIds = params.instructivoIds.join(',')
+    return api.get('compras/recepciones/opciones-planta', { searchParams: sp }).json()
   },
 
   urlDescargaAdjunto(id: number, adjuntoId: number): string {

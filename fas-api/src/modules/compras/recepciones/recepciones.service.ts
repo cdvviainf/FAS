@@ -3,10 +3,13 @@ import { NotFoundError, ValidationError } from '../../../shared/errors.js'
 import { rechazarCambioTemporada, temporadaDelRegistro } from '../../../shared/temporada-documento.js'
 import { temporadaDeOrdenCompra } from '../../../shared/temporada-padre.repository.js'
 import * as repo from './recepciones.repository.js'
-import { procesarCargaExcel } from './recepciones.motor.js'
+import { procesarCargaExcel, type RecepcionParaMotor } from './recepciones.motor.js'
+import { getSesionActivaDeRecepcion } from '../../carga-asistida/carga-asistida.repository.js'
 import type { RecepcionCreateInput, RecepcionUpdateInput } from './recepciones.types.js'
 import * as templatesService from '../../config/templates-carga/templates-carga.service.js'
 import { generarFormatoBase, type GuiaOcCampo } from '../../config/templates-carga/templates-carga.excel.js'
+import { hoyChile } from '../../../shared/fecha-chile.js'
+import * as plantasRepo from '../../productores/plantas/plantas.repository.js'
 
 // Editable/eliminable/re-procesable mientras no haya quedado firme: CARGADA
 // (recién creada) o RECHAZADA (intento anterior no cuadró, se corrige y se
@@ -142,7 +145,7 @@ export async function crearRecepcion(body: RecepcionCreateInput, creadoPor: stri
   const temporadaId = body.ordenCompraId != null
     ? await temporadaDeOrdenCompra(body.ordenCompraId)
     : await temporadaDelRegistro(new Date(), body.temporadaId)
-  body = { ...body, temporadaId }
+  body = { ...body, temporadaId, fechaRecepcion: body.fechaRecepcion ?? hoyChile() }
   try {
     return shapeRecepcion(await repo.createRecepcion({ ...body, temporadaId }, creadoPor))
   } catch (err) {
@@ -168,6 +171,7 @@ export async function actualizarRecepcion(id: number, body: RecepcionUpdateInput
     // Dirección (dato de cabecera; Stock la lee en vivo desde la Recepción).
     const otrosCambios =
       (body.templateCargaId !== undefined && body.templateCargaId !== existente.templateCargaId) ||
+      (body.fechaRecepcion !== undefined && body.fechaRecepcion.getTime() !== existente.fechaRecepcion.getTime()) ||
       (body.observaciones !== undefined && (body.observaciones ?? null) !== (existente.observaciones ?? null))
     if (otrosCambios) {
       throw new ValidationError('La Recepción ya fue procesada: solo se puede cambiar la Planta y su Dirección')
@@ -228,6 +232,7 @@ export async function subirAdjunto(
   if (!(await puedeModificarse(recepcion))) {
     throw new ValidationError('La Recepción ya fue procesada y no admite nuevos adjuntos')
   }
+  await rechazarSiHayCargaAsistida(recepcionId)
   if (!MIMES_EXCEL_PERMITIDOS.has(archivo.mime)) {
     throw new ValidationError('Tipo de archivo no permitido. Se acepta solo Excel (.xlsx)')
   }
@@ -286,6 +291,7 @@ export async function confirmarAdvertencias(recepcionId: number, adjuntoId: numb
   if (!(await puedeModificarse(recepcion))) {
     throw new ValidationError('La Recepción ya fue procesada y no admite confirmar advertencias')
   }
+  await rechazarSiHayCargaAsistida(recepcionId)
   const meta = await repo.getAdjuntoMeta(recepcionId, adjuntoId)
   if (!meta) throw new NotFoundError('Adjunto', String(adjuntoId))
   const contenido = await repo.getAdjuntoContenido(adjuntoId)
@@ -439,3 +445,87 @@ export async function generarFormatoBaseOc(
   })
   return { buffer, codigo: template.codigo }
 }
+
+// ─── Opciones de planta para la cabecera (D14, fas-integracion.md §5.2 paso 4) ─
+// Productores de la referencia (OC o Instructivos) → planta sugerida (el propio
+// productor si también es planta) y sus plantas habituales. El frontend ordena
+// la lista con esto y ofrece "Ver todas las plantas" para no bloquear.
+export async function opcionesPlanta(ordenCompraId?: number, instructivoIds?: number[]) {
+  const productorIds = await repo.productoresEsperadosRecepcion(ordenCompraId ?? null, instructivoIds ?? [])
+  const [habituales, productores] = await Promise.all([
+    plantasRepo.listPlantaIdsDeProductores(productorIds),
+    plantasRepo.getEntidadesPlanta(productorIds),
+  ])
+  const productoresPlanta = productores.filter((p) => p.activo && p.tipos.includes('PLANTA')).map((p) => p.id)
+  return {
+    productorIds,
+    // Sugerida solo si no hay ambigüedad: un único productor que también es planta.
+    sugeridaId: productoresPlanta.length === 1 ? productoresPlanta[0] : null,
+    asociadaIds: [...new Set([...productoresPlanta, ...habituales])],
+  }
+}
+
+// ─── Carga asistida con DataNorm (Docs/carga-asistida/fas-integracion.md) ───
+
+// Mientras una carga asistida está en revisión o cargando, la carga manual
+// espera: las líneas de la Recepción tienen un solo origen a la vez.
+async function rechazarSiHayCargaAsistida(recepcionId: number) {
+  const activa = await getSesionActivaDeRecepcion(recepcionId)
+  if (activa) {
+    throw new ValidationError(
+      `La Recepción tiene una carga asistida en curso (${activa.codigo}): termínela o descártela antes de usar la carga manual`,
+    )
+  }
+}
+
+export function paraMotor(recepcion: Awaited<ReturnType<typeof obtenerRecepcion>>): RecepcionParaMotor {
+  return {
+    id: recepcion.id,
+    origen: recepcion.origen,
+    ordenCompraId: recepcion.ordenCompraId,
+    instructivoIds: recepcion.instructivos.map((i) => i.instructivo.id),
+    templateCargaId: recepcion.templateCargaId,
+    templateCarga: null,
+  }
+}
+
+// ¿La Recepción admite una carga de líneas? (CARGADA/RECHAZADA y sin pallets)
+export async function admiteCarga(recepcion: { id: number; estado: string }) {
+  return puedeModificarse(recepcion)
+}
+
+// Carga las líneas desde el Excel que FAS generó con lo confirmado en DataNorm
+// (Template de sistema en memoria), por el mismo camino que la carga manual:
+// el Excel queda como adjunto y el motor crea los pallets (todo o nada). Si el
+// motor rechaza, la Recepción queda RECHAZADA, igual que en la carga manual.
+export async function cargarExcelAsistido(
+  recepcionId: number,
+  archivo: { nombre: string; datos: Buffer },
+  templateLectura: NonNullable<RecepcionParaMotor['templateCarga']>,
+  opciones: { aceptarAdvertencias: boolean; userId: string },
+) {
+  const recepcion = await obtenerRecepcion(recepcionId)
+  if (!(await puedeModificarse(recepcion))) {
+    throw new ValidationError('La Recepción ya fue procesada y no admite una nueva carga')
+  }
+  // Evidencia única por sesión (el nombre lleva el código de la sesión): un
+  // reintento reutiliza el adjunto ya guardado en vez de crear otro. La cola
+  // nunca procesa la misma sesión en paralelo (jobId por sesión).
+  const adjunto =
+    (await repo.findAdjuntoVigentePorNombre(recepcionId, archivo.nombre)) ??
+    (await repo.createAdjunto(
+      recepcionId,
+      { nombre: archivo.nombre, mime: MIME_XLSX, tamano: archivo.datos.length },
+      archivo.datos,
+      opciones.userId,
+    ))
+  try {
+    const resultado = await procesarCargaExcel(paraMotor(recepcion), archivo.datos, { ...opciones, templateLectura })
+    return { adjunto, resumen: resultado.resumen, recepcion: shapeRecepcion(resultado.recepcion) }
+  } catch (err) {
+    await repo.marcarRechazada(recepcionId)
+    throw err
+  }
+}
+
+const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'

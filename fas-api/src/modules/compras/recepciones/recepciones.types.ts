@@ -9,6 +9,8 @@ export interface RecepcionCreateInput {
   templateCargaId?: number | null
   observaciones?: string | null
   temporadaId?: number | null
+  // D1 (2026-12-08): fecha propia de la Recepción; default hoy en Chile.
+  fechaRecepcion?: Date
 }
 
 // origen/instructivoIds (derivado de/asociado a ordenCompraId/esProceso) se

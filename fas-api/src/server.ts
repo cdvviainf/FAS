@@ -7,6 +7,8 @@ import * as facturaNacionalService from './modules/ventas/cobranza/factura-nacio
 import * as facturaExportacionService from './modules/ventas/cobranza/factura-exportacion.service.js'
 import * as monitorDteService from './modules/finanzas/monitor-dte/monitor-dte.service.js'
 import { buildApp } from './app.js'
+import { iniciarWorkerCargaAsistida, programarRespaldo } from './modules/carga-asistida/carga-asistida.queue.js'
+import * as cargaAsistidaService from './modules/carga-asistida/carga-asistida.service.js'
 
 const app = await buildApp()
 
@@ -45,5 +47,15 @@ workerSeguimientoSii.on('failed', (job, err) => {
   app.log.error({ jobId: job?.id, jobName: job?.name, err: err.message }, 'Job de seguimiento SII falló')
 })
 await reencolarSeguimientosPendientes()
+
+// Carga asistida con DataNorm: carga de líneas tras confirmar + respaldo cada 2 min.
+const workerCargaAsistida = iniciarWorkerCargaAsistida({
+  procesarSesion: (id, ultimoIntento) => cargaAsistidaService.procesarSesion(id, ultimoIntento),
+  sesionesPendientes: () => cargaAsistidaService.sesionesPendientes(),
+})
+workerCargaAsistida.on('failed', (job, err) => {
+  app.log.error({ jobId: job?.id, jobName: job?.name, err: err.message }, 'Job de carga asistida falló')
+})
+await programarRespaldo()
 
 await app.listen({ port: env.PORT, host: '0.0.0.0' })

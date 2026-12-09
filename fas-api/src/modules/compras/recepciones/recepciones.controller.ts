@@ -7,6 +7,7 @@ import {
   recepcionAdjuntoParamsSchema,
   recepcionListQuerySchema,
   formatoBaseOcQuerySchema,
+  opcionesPlantaQuerySchema,
 } from './recepciones.schema.js'
 import * as service from './recepciones.service.js'
 
@@ -99,4 +100,11 @@ export async function confirmarAdvertencias(req: FastifyRequest, reply: FastifyR
   const { id, adjuntoId } = recepcionAdjuntoParamsSchema.parse(req.params)
   const resultado = await service.confirmarAdvertencias(id, adjuntoId, req.fasUserId!)
   return reply.send({ data: resultado })
+}
+
+// GET /recepciones/opciones-planta → planta sugerida y plantas habituales de los
+// productores de la OC o de los Instructivos (D14).
+export async function opcionesPlanta(req: FastifyRequest, reply: FastifyReply) {
+  const { ordenCompraId, instructivoIds } = opcionesPlantaQuerySchema.parse(req.query)
+  return reply.send({ data: await service.opcionesPlanta(ordenCompraId, instructivoIds) })
 }

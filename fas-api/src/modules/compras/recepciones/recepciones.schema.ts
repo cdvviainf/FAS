@@ -1,4 +1,11 @@
 import { z } from 'zod'
+import { parseFechaIso } from '../../../shared/fecha-chile.js'
+
+// Fecha de la Recepción (D1, 2026-12-08): 'YYYY-MM-DD', calendario real.
+const fechaRecepcionSchema = z
+  .string()
+  .refine((v) => parseFechaIso(v) !== null, 'Fecha de recepción inválida (use AAAA-MM-DD)')
+  .transform((v) => parseFechaIso(v)!)
 
 export const recepcionCreateSchema = z
   .object({
@@ -15,6 +22,8 @@ export const recepcionCreateSchema = z
     direccionPlantaId: z.number().int().positive('La dirección de la planta es requerida'),
     templateCargaId: z.number().int().positive().optional().nullable(),
     observaciones: z.string().max(2000).trim().optional().nullable(),
+    // Default: hoy en Chile (lo fija el service).
+    fechaRecepcion: fechaRecepcionSchema.optional(),
     // Temporada (2026-11-16): no viaja en el body — con OC, la de la OC; de
     // Proceso, la del selector superior. Pallets/Stock la copian.
   })
@@ -42,7 +51,24 @@ export const recepcionUpdateSchema = z.object({
   direccionPlantaId: z.number().int().positive().optional(),
   templateCargaId: z.number().int().positive().optional().nullable(),
   observaciones: z.string().max(2000).trim().optional().nullable(),
+  fechaRecepcion: fechaRecepcionSchema.optional(),
 })
+
+// Opciones de planta para la cabecera (D14, carga-asistida/fas-integracion.md
+// §5.2 paso 4): según la OC o los Instructivos elegidos.
+export const opcionesPlantaQuerySchema = z
+  .object({
+    ordenCompraId: z.coerce.number().int().positive().optional(),
+    // Lista separada por coma: ?instructivoIds=1,2,3
+    instructivoIds: z
+      .string()
+      .regex(/^\d+(,\d+)*$/, 'instructivoIds: lista de ids separados por coma')
+      .transform((v) => [...new Set(v.split(',').map(Number))])
+      .optional(),
+  })
+  .refine((q) => q.ordenCompraId != null || (q.instructivoIds?.length ?? 0) > 0, {
+    message: 'Indique la Orden de Compra o los Instructivos',
+  })
 
 export const recepcionParamsSchema = z.object({
   id: z.coerce.number().int().positive(),

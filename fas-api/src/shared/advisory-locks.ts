@@ -193,3 +193,7 @@ export const LOCK_NAMESPACE_SALDO_TERCERO_ENTIDAD = 490263
 // concurrentes con el mismo codigoExterno se serializan para que no creen dos
 // Cierres. Clave: hashtext(empresaId:clienteApiId:codigoExterno).
 export const LOCK_NAMESPACE_CIERRE_EXTERNO = 490264
+
+// Correlativo de SesionCarga (carga asistida, 2026-12-08): SC-{AAAA}-{NNNN}
+// por empresa y año. Clave: hashtext(empresaId || ':' || anio).
+export const LOCK_NAMESPACE_SESION_CARGA_NUMERO = 490265

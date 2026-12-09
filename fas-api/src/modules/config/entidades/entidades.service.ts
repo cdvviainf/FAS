@@ -277,12 +277,10 @@ export async function crearDireccion(
     if (!puerto) throw new NotFoundError('Puerto', String(input.puertoId))
   }
 
-  // R4: esPorDefecto → desmarcar la anterior
-  if (input.esPorDefecto) {
-    await repo.clearDireccionPorDefecto(entidadId)
-  }
-
-  return repo.createDireccion(entidadId, input, userId)
+  // R4 (D11, 2026-12-08): exactamente una dirección por defecto por entidad.
+  // La primera queda por defecto aunque no venga marcada; marcar una desmarca
+  // la anterior. Todo en una transacción con lock de la entidad (repo).
+  return repo.createDireccionConDefecto(entidadId, input, userId)
 }
 
 export async function actualizarDireccion(
@@ -330,12 +328,14 @@ export async function actualizarDireccion(
     if (!puerto) throw new NotFoundError('Puerto', String(input.puertoId))
   }
 
-  // R4: esPorDefecto
-  if (input.esPorDefecto) {
-    await repo.clearDireccionPorDefecto(entidadId, dirId)
+  // R4 (D11): la predeterminada no se desmarca sin marcar otra.
+  if (input.esPorDefecto === false && dir.esPorDefecto) {
+    throw new ValidationError(
+      'La entidad debe tener una dirección por defecto: marque otra dirección como predeterminada en vez de desmarcar esta',
+    )
   }
 
-  return repo.updateDireccion(dirId, input, userId)
+  return repo.updateDireccionConDefecto(entidadId, dirId, input, userId)
 }
 
 export async function eliminarDireccion(
@@ -357,7 +357,9 @@ export async function eliminarDireccion(
     )
   }
 
-  await repo.softDeleteDireccion(dirId, userId)
+  // R4 (D11): si era la predeterminada, pasa a la más antigua vigente (repo,
+  // en la misma transacción).
+  await repo.softDeleteDireccionReasignandoDefecto(entidadId, dirId, userId)
 }
 
 // ─── Contactos ────────────────────────────────────────────────────────────────

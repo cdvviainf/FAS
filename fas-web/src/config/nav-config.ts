@@ -356,7 +356,8 @@ export const navGroups: NavGroup[] = [
           { title: 'Parámetros',            url: '/dashboard/configuracion/parametros',        icon: 'adjustments'     },
           { title: 'Prefijos de Código',    url: '/dashboard/configuracion/prefijos-codigo',   icon: 'adjustments'     },
           { title: 'Templates de Carga',    url: '/dashboard/configuracion/templates-carga',   icon: 'forms'           },
-          { title: 'Integraciones',         url: '/dashboard/configuracion/integraciones',     icon: 'externalLink'    }
+          { title: 'Integraciones',         url: '/dashboard/configuracion/integraciones',     icon: 'externalLink'    },
+          { title: 'Carga Asistida',        url: '/dashboard/configuracion/carga-asistida',    icon: 'sparkles'        }
         ]
       },
 

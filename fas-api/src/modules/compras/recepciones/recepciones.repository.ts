@@ -19,10 +19,11 @@ const direccionSelect = { id: true, codigo: true, descripcion: true, direccion: 
 const mantenedorSelect = { id: true, codigo: true, descripcion: true }
 
 const includeDetalle = {
-  ordenCompra: { select: { id: true, numero: true, estado: true } },
+  // Productor (2026-12-08): lo muestra el encabezado de la carga asistida.
+  ordenCompra: { select: { id: true, numero: true, estado: true, entidadProductor: { select: { id: true, descripcion: true } } } },
   // Instructivos de Embalaje seleccionados (modo PROCESO, 2026-09-01).
   instructivos: {
-    select: { instructivo: { select: { id: true, numero: true } } },
+    select: { instructivo: { select: { id: true, numero: true, entidadProductor: { select: { id: true, descripcion: true } } } } },
   },
   planta: { select: entidadSelect },
   direccionPlanta: { select: direccionSelect },
@@ -794,6 +795,15 @@ export async function createAdjunto(
   return prisma.recepcionAdjunto.create({
     data: { recepcionId, ...meta, subidoPor, contenido: { create: { datos } } },
     select: { id: true, nombre: true, mime: true, tamano: true, subidoEn: true, subidoPor: true },
+  })
+}
+
+// Carga asistida: el Excel generado de una sesión se guarda una sola vez.
+export async function findAdjuntoVigentePorNombre(recepcionId: number, nombre: string) {
+  return prisma.recepcionAdjunto.findFirst({
+    where: { recepcionId, nombre, eliminadoEn: null },
+    select: { id: true, nombre: true, mime: true, tamano: true, subidoEn: true, subidoPor: true },
+    orderBy: { id: 'asc' },
   })
 }
 

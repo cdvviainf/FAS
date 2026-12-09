@@ -13,6 +13,7 @@ export async function recepcionesRoutes(app: FastifyInstance) {
     { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] },
     ctrl.descargarFormatoBaseOc,
   )
+  app.get('/recepciones/opciones-planta', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.opcionesPlanta)
   app.get('/recepciones/:id', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.getById)
   app.post('/recepciones', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.create)
   app.patch('/recepciones/:id', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.update)

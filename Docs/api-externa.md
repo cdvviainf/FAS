@@ -99,7 +99,7 @@ responsable, expiración, activo, permisos), `POST /:id/regenerar-secreto`
 | `CIERRES_PUT` | `PUT /api/externo/cierres/{codigoExterno}` | `VENTAS_NV` TOTAL |
 
 Cada mantenedor de §4.1 exige LECTURA en su ítem (p. ej. `especies` →
-`CONFIG_ESPECIES`, `embalajes` → `MATERIALES_ARTICULOS`, `clientes`/`consignatarios`/`notifies`/`exportadores` → `CONFIG_ENTIDADES`).
+`CONFIG_ESPECIES`, `embalajes` → `MATERIALES_ARTICULOS`, `clientes`/`consignatarios`/`notifies`/`exportadores`/`productores`/`packings` → `CONFIG_ENTIDADES`).
 Solo se valida lo que se **agrega**: quitar permisos siempre se puede. Mantenedor
 no habilitado → `403` en el GET.
 
@@ -126,6 +126,8 @@ Campos comunes: `id`, `codigo`, `descripcion`. Adicionales por maestro:
 | `tipos-pallet` | — | `detalles[].tipoPalletId` |
 | `embalajes` | `especieId`, `etiquetaIds` (permitidas) | `detalles[].articuloId` (solo Artículos tipo EMBALAJE activos) |
 | `notas-calidad` / `notas-condicion` | `orden` | `detalles[].notaCalidadHastaId` / `notaCondicionHastaId` |
+| `productores` *(2026-12-08)* | `razonSocial`, `identificador`, `csgs` (CSG de sus predios vigentes) | — (fuente de maestros de DataNorm, `carga-asistida/fas-integracion.md` §9.7) |
+| `packings` *(2026-12-08)* | `razonSocial`, `identificador`, `csp` | — (ídem) |
 | `clientes` | `razonSocial`, `identificador` | `clienteId` (Entidades CLIENTE_NACIONAL/CLIENTE_EXTRANJERO) |
 | `consignatarios` / `notifies` | `razonSocial`, `identificador` | `consignatarioId` / `notifyId` |
 | `exportadores` | `razonSocial`, `identificador` | `exportadorId` |

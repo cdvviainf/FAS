@@ -157,6 +157,7 @@ const itemsMenu: Array<{ codigo: string; nombre: string; grupo: string; seccion:
   { codigo: 'CONFIG_PREFIJOS_CODIGO', nombre: 'Prefijos de Código', grupo: 'Configuración', seccion: 'Sistema', ruta: '/dashboard/configuracion/prefijos-codigo', tipo: 'PANTALLA', orden: 8900 },
   { codigo: 'CONFIG_TEMPLATES_CARGA', nombre: 'Templates de Carga', grupo: 'Configuración', seccion: 'Sistema', ruta: '/dashboard/configuracion/templates-carga', tipo: 'PANTALLA', orden: 8910 },
   { codigo: 'CONFIG_INTEGRACIONES', nombre: 'Integraciones', grupo: 'Configuración', seccion: 'Sistema', ruta: '/dashboard/configuracion/integraciones', tipo: 'PANTALLA', orden: 8920 },
+  { codigo: 'CONFIG_CARGA_ASISTIDA', nombre: 'Carga Asistida', grupo: 'Configuración', seccion: 'Sistema', ruta: '/dashboard/configuracion/carga-asistida', tipo: 'PANTALLA', orden: 8925 },
 ]
 
 const SISTEMA_USER = 'system'

@@ -26,6 +26,11 @@ import { Badge } from '@/components/ui/badge'
 import { Combobox } from '@/components/ui/combobox'
 import { SelectMultiple } from '@/components/shared/select-multiple'
 import { Modal } from '@/components/ui/modal'
+import { Checkbox } from '@/components/ui/checkbox'
+import { plantasHabitualesService, plantasHabitualesKeys } from '@/features/productores/plantas/service'
+import { cargaAsistidaKeys, cargaAsistidaService, ESTADO_SESION_LABELS } from '@/features/carga-asistida/service'
+import { CargaAsistidaVentana } from '@/features/carga-asistida/components/carga-asistida-ventana'
+import { ResultadoSesion } from '@/features/carga-asistida/components/resultado-sesion'
 import { usePuedeEscribir } from '@/hooks/use-item-acceso'
 import { entidadesService } from '@/features/entidades/service'
 import { entidadDetailOptions } from '@/features/entidades/queries'
@@ -91,6 +96,12 @@ interface HeaderFields {
   direccionPlantaId: number
   templateCargaId: number | null
   observaciones: string
+  fechaRecepcion: string
+}
+
+// Hoy en Chile como 'YYYY-MM-DD' (D1: default de la fecha de la Recepción).
+function hoyChileIso(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 }
 
 const HEADER_EMPTY: HeaderFields = {
@@ -101,6 +112,7 @@ const HEADER_EMPTY: HeaderFields = {
   direccionPlantaId: 0,
   templateCargaId: null,
   observaciones: '',
+  fechaRecepcion: '',
 }
 
 interface RecepcionFormProps {
@@ -114,7 +126,7 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
   const puedeEscribir = usePuedeEscribir(ITEM)
   const inputAdjuntoRef = useRef<HTMLInputElement>(null)
 
-  const [fields, setFields] = useState<HeaderFields>(HEADER_EMPTY)
+  const [fields, setFields] = useState<HeaderFields>(() => ({ ...HEADER_EMPTY, fechaRecepcion: hoyChileIso() }))
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [erroresCarga, setErroresCarga] = useState<{ mensaje: string; diferencias: string[] } | null>(null)
   const [advertencias, setAdvertencias] = useState<{ items: string[]; adjuntoId: number } | null>(null)
@@ -199,13 +211,92 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
     enabled: !!fields.plantaId,
   })
 
-  const plantas = plantasData?.data ?? []
+  // Opciones de planta según la referencia (D14, fas-integracion.md §5.2 paso 4):
+  // sugerida (el productor si también es planta) y plantas habituales.
+  const referenciaLista =
+    (fields.modo === 'OC' && !!fields.ordenCompraId) || (fields.modo === 'PROCESO' && fields.instructivoIds.length > 0)
+  const { data: opcionesPlantaData } = useQuery({
+    queryKey: ['recepciones', 'opciones-planta', fields.modo, fields.ordenCompraId, fields.instructivoIds],
+    queryFn: () =>
+      recepcionesService.opcionesPlanta(
+        fields.modo === 'OC' ? { ordenCompraId: fields.ordenCompraId } : { instructivoIds: fields.instructivoIds },
+      ),
+    enabled: referenciaLista,
+    staleTime: 30_000,
+  })
+  const opcionesPlanta = referenciaLista ? opcionesPlantaData?.data : undefined
+  const asociadaIds = opcionesPlanta?.asociadaIds ?? []
+  const [verTodasPlantas, setVerTodasPlantas] = useState(false)
+  const [asociarPlanta, setAsociarPlanta] = useState(true)
+
+  const todasLasPlantas = plantasData?.data ?? []
+  const soloHabituales = asociadaIds.length > 0 && !verTodasPlantas
+  const plantas = [...todasLasPlantas]
+    .filter((p) => !soloHabituales || asociadaIds.includes(p.id) || p.id === fields.plantaId)
+    .sort((a, b) => Number(asociadaIds.includes(b.id)) - Number(asociadaIds.includes(a.id)))
+  const plantaNoHabitual =
+    !isEdit && !!fields.plantaId && !!opcionesPlanta && opcionesPlanta.productorIds.length > 0 && !asociadaIds.includes(fields.plantaId)
+
+  // Planta sugerida: se preselecciona una vez por referencia si aún no hay planta.
+  const sugeridaId = opcionesPlanta?.sugeridaId ?? null
+  useEffect(() => {
+    if (isEdit || !sugeridaId) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFields((f) => (f.plantaId ? f : { ...f, plantaId: sugeridaId, direccionPlantaId: 0 }))
+  }, [isEdit, sugeridaId])
   const ordenesCompra = ordenesCompraData?.data ?? []
   // Temporada (2026-11-16): no se elige en el formulario — con OC, la de la OC;
   // de Proceso, la del selector superior (cabecera de cada request).
   const templatesCarga = templatesCargaData?.data ?? []
   const instructivos = instructivosData?.data ?? []
   const direccionesPlanta = plantaDetalle?.direcciones ?? []
+
+  // Dirección: siempre se preselecciona la dirección por defecto de la planta (D11).
+  useEffect(() => {
+    if (!plantaDetalle || plantaDetalle.id !== fields.plantaId || fields.direccionPlantaId) return
+    const porDefecto = plantaDetalle.direcciones.find((d) => d.esPorDefecto) ?? (plantaDetalle.direcciones.length === 1 ? plantaDetalle.direcciones[0] : undefined)
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (porDefecto) setFields((f) => (f.plantaId === plantaDetalle.id && !f.direccionPlantaId ? { ...f, direccionPlantaId: porDefecto.id } : f))
+  }, [plantaDetalle, fields.plantaId, fields.direccionPlantaId])
+
+  // ─── Carga asistida (DataNorm, fas-integracion.md §5.2 paso 5) ───
+  const { data: cargaAsistidaDisponible } = useQuery({
+    queryKey: cargaAsistidaKeys.disponible,
+    queryFn: () => cargaAsistidaService.disponible(),
+    enabled: isEdit,
+    staleTime: 60_000,
+  })
+  const { data: sesionesData } = useQuery({
+    queryKey: cargaAsistidaKeys.sesiones(recepcionId ?? 0),
+    queryFn: () => cargaAsistidaService.listarSesiones(recepcionId!),
+    enabled: isEdit && !!cargaAsistidaDisponible?.data.disponible,
+    refetchInterval: (q) => (q.state.data?.data.some((x) => x.estado === 'CONFIRMANDO') ? 3000 : false),
+  })
+  const sesiones = sesionesData?.data ?? []
+  const sesionActiva = sesiones.find((x) => x.estado === 'EN_REVISION' || x.estado === 'CONFIRMANDO')
+  const ultimaSesion = sesiones[0]
+  const [ventanaAsistidaAbierta, setVentanaAsistidaAbierta] = useState(false)
+  function cerrarVentanaAsistida() {
+    setVentanaAsistidaAbierta(false)
+    queryClient.invalidateQueries({ queryKey: cargaAsistidaKeys.sesiones(recepcionId ?? 0) })
+    queryClient.invalidateQueries({ queryKey: recepcionesKeys.detail(recepcionId ?? 0) })
+  }
+  const reintentarMutation = useMutation({
+    mutationFn: (id: number) => cargaAsistidaService.reintentar(id),
+    onSuccess: () => {
+      toast.success('Reintentando la carga de las líneas…')
+      queryClient.invalidateQueries({ queryKey: cargaAsistidaKeys.sesiones(recepcionId ?? 0) })
+    },
+    onError: (e: Error) => toast.error(e.message || 'No se pudo reintentar'),
+  })
+  const descartarMutation = useMutation({
+    mutationFn: (id: number) => cargaAsistidaService.descartar(id),
+    onSuccess: () => {
+      toast.success('Carga asistida descartada')
+      queryClient.invalidateQueries({ queryKey: cargaAsistidaKeys.sesiones(recepcionId ?? 0) })
+    },
+    onError: (e: Error) => toast.error(e.message || 'No se pudo descartar'),
+  })
 
   useEffect(() => {
     if (recepcion) {
@@ -219,6 +310,7 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
         direccionPlantaId: d.direccionPlantaId,
         templateCargaId: d.templateCargaId,
         observaciones: d.observaciones ?? '',
+        fechaRecepcion: (d.fechaRecepcion ?? '').slice(0, 10),
       })
     }
   }, [recepcion])
@@ -243,6 +335,7 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
     }
     if (!fields.plantaId) e.plantaId = 'La planta es requerida'
     if (!fields.direccionPlantaId) e.direccionPlantaId = 'La dirección de la planta es requerida'
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fields.fechaRecepcion)) e.fechaRecepcion = 'La fecha de recepción es requerida'
     setErrors(e)
     return Object.keys(e).length === 0
   }
@@ -256,13 +349,23 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
       direccionPlantaId: fields.direccionPlantaId,
       templateCargaId: fields.templateCargaId,
       observaciones: fields.observaciones.trim() || undefined,
+      fechaRecepcion: fields.fechaRecepcion,
     }
   }
 
   const createMutation = useMutation({
     mutationFn: (data: RecepcionCreateInput) => recepcionesService.create(data),
-    onSuccess: (res) => {
+    onSuccess: async (res) => {
       toast.success(`Recepción creada — ${res.data.numero}`)
+      // "Agregar a las plantas habituales" (D14): la planta elegida no estaba
+      // asociada a los productores de la referencia.
+      if (plantaNoHabitual && asociarPlanta && opcionesPlanta) {
+        const resultados = await Promise.allSettled(
+          opcionesPlanta.productorIds.map((pid) => plantasHabitualesService.add(pid, res.data.plantaId)),
+        )
+        if (resultados.some((r) => r.status === 'rejected')) toast.warning('No se pudo agregar la planta a las plantas habituales')
+        queryClient.invalidateQueries({ queryKey: plantasHabitualesKeys.all })
+      }
       queryClient.invalidateQueries({ queryKey: recepcionesKeys.all })
       router.push(`/dashboard/compras/recepciones/${res.data.id}`)
     },
@@ -410,7 +513,10 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
     }
     const payload = buildPayload()
     if (isEdit && soloPlanta) updateMutation.mutate({ plantaId: fields.plantaId, direccionPlantaId: fields.direccionPlantaId })
-    else if (isEdit) updateMutation.mutate(payload)
+    else if (isEdit) {
+      const { plantaId, direccionPlantaId, templateCargaId, observaciones, fechaRecepcion } = payload
+      updateMutation.mutate({ plantaId, direccionPlantaId, templateCargaId, observaciones, fechaRecepcion })
+    }
     else createMutation.mutate(payload)
   }
 
@@ -542,9 +648,24 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
                 onChange={(v) => setFields((f) => ({ ...f, plantaId: Number(v), direccionPlantaId: 0 }))}
                 placeholder='Seleccionar planta...'
                 searchPlaceholder='Buscar planta...'
-                options={plantas.map((p) => ({ value: String(p.id), label: p.descripcion }))}
+                options={plantas.map((p) => ({
+                  value: String(p.id),
+                  label: asociadaIds.includes(p.id) ? `${p.descripcion} · habitual` : p.descripcion,
+                }))}
                 disabled={plantaBloqueada}
               />
+              {asociadaIds.length > 0 && !plantaBloqueada && (
+                <label className='flex items-center gap-1.5 text-xs text-muted-foreground'>
+                  <Checkbox checked={verTodasPlantas} onCheckedChange={(v) => setVerTodasPlantas(v === true)} />
+                  Ver todas las plantas
+                </label>
+              )}
+              {plantaNoHabitual && (
+                <label className='flex items-center gap-1.5 text-xs text-muted-foreground'>
+                  <Checkbox checked={asociarPlanta} onCheckedChange={(v) => setAsociarPlanta(v === true)} />
+                  Agregar a las plantas habituales del productor
+                </label>
+              )}
               {errors.plantaId && <p className='text-xs text-destructive'>{errors.plantaId}</p>}
             </div>
             <div className='space-y-1.5 sm:col-span-2'>
@@ -563,6 +684,17 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
               </Select>
               {errors.direccionPlantaId && <p className='text-xs text-destructive'>{errors.direccionPlantaId}</p>}
             </div>
+          </div>
+
+          <div className='space-y-1.5 sm:max-w-xs'>
+            <Label>Fecha de Recepción <span className='text-destructive'>*</span></Label>
+            <Input
+              type='date'
+              value={fields.fechaRecepcion}
+              onChange={(e) => setFields((f) => ({ ...f, fechaRecepcion: e.target.value }))}
+              disabled={soloLectura}
+            />
+            {errors.fechaRecepcion && <p className='text-xs text-destructive'>{errors.fechaRecepcion}</p>}
           </div>
 
           <div className='space-y-1.5'>
@@ -609,8 +741,49 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
 
           {isEdit && (
             <div className='space-y-2'>
-              <Label>Archivo Excel <span className='text-muted-foreground text-xs'>(opcional por ahora)</span></Label>
-              {!soloLectura && (
+              <Label>Carga de líneas</Label>
+              {sesionActiva && (
+                <div className='flex flex-wrap items-center gap-2 rounded-md border border-sky-600/30 bg-sky-600/5 p-2 text-sm'>
+                  <span>
+                    Carga asistida {sesionActiva.codigo}: {ESTADO_SESION_LABELS[sesionActiva.estado]}
+                    {sesionActiva.estado === 'EN_REVISION' ? ' — la carga manual queda en espera hasta terminarla o descartarla.' : '…'}
+                  </span>
+                  {sesionActiva.estado === 'EN_REVISION' && !soloLectura && (
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='sm'
+                      onClick={() => descartarMutation.mutate(sesionActiva.id)}
+                      isLoading={descartarMutation.isPending}
+                    >
+                      Descartar
+                    </Button>
+                  )}
+                </div>
+              )}
+              {!sesionActiva && ultimaSesion?.estado === 'ERROR' && !soloLectura && (
+                <div className='space-y-2'>
+                  <ResultadoSesion sesion={ultimaSesion} />
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    onClick={() => reintentarMutation.mutate(ultimaSesion.id)}
+                    isLoading={reintentarMutation.isPending}
+                  >
+                    Reintentar con lo confirmado
+                  </Button>
+                </div>
+              )}
+              {!soloLectura && cargaAsistidaDisponible?.data.disponible && sesionActiva?.estado !== 'CONFIRMANDO' && (
+                <div className='flex items-center gap-2'>
+                  <Button type='button' size='sm' onClick={() => setVentanaAsistidaAbierta(true)}>
+                    <Icons.sparkles className='mr-1 h-4 w-4' /> {sesionActiva ? 'Continuar carga asistida' : 'Carga asistida'}
+                  </Button>
+                  <p className='text-xs text-muted-foreground'>Sube cualquier archivo (Excel, PDF o foto), corrige y confirma.</p>
+                </div>
+              )}
+              {!soloLectura && !sesionActiva && (
                 <>
                   <input
                     ref={inputAdjuntoRef}
@@ -677,6 +850,25 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
             <Icons.check className='mr-1 h-4 w-4' /> {isEdit ? 'Guardar cambios' : 'Crear Recepción'}
           </Button>
         </div>
+      )}
+
+      {isEdit && recepcion && (
+        <CargaAsistidaVentana
+          recepcionId={recepcionId!}
+          open={ventanaAsistidaAbierta}
+          onClose={cerrarVentanaAsistida}
+          resumenCabecera={[
+            recepcion.data.numero,
+            recepcion.data.ordenCompra ? `OC ${recepcion.data.ordenCompra.numero}` : `Instructivo(s) ${recepcion.data.instructivos.map((i) => `N° ${i.instructivo.numero}`).join(', ')}`,
+            // Productor de la OC, o los de los Instructivos (sin repetir).
+            [...new Set(
+              recepcion.data.ordenCompra
+                ? [recepcion.data.ordenCompra.entidadProductor?.descripcion]
+                : recepcion.data.instructivos.map((i) => i.instructivo.entidadProductor?.descripcion),
+            )].filter(Boolean).join(', ') || 'Productor sin informar',
+            recepcion.data.planta.descripcion,
+          ].join(' · ')}
+        />
       )}
 
       <Modal

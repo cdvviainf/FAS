@@ -62,6 +62,9 @@ const MODELOS_TENANT = new Set([
   'OrdenCompra',
   'CondicionPago',
   'Recepcion',
+  // Carga asistida (DataNorm, 2026-12-08): plantas habituales y sesiones de carga.
+  'ProductorPlanta',
+  'SesionCarga',
   'Pallet',
   'TemplateCarga',
   // Motor de Documentos (Etapa 4):

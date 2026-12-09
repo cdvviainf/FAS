@@ -1,0 +1,132 @@
+import type { FilaFeedback, MensajeValidacion } from '@agtechlive/data-norm'
+import { ValidationError } from '../../shared/errors.js'
+import { validarCargaExcel, type RecepcionParaMotor } from '../compras/recepciones/recepciones.motor.js'
+import { generarExcelSistema, textoParaMotor, TEMPLATE_SISTEMA, FILA_PRIMER_REGISTRO } from './excel-sistema.js'
+
+// Validación en seco de lo revisado en DataNorm (Docs/carga-asistida/
+// fas-integracion.md §5.1): se genera el Excel con el Template de sistema y se
+// pasa por las Etapas 1 a 3 del motor de Recepción, sin insertar. Los errores
+// del motor se traducen a mensajes por celda ({ fila, campo, mensaje }) para la
+// grilla de DataNorm; `fila` es el índice (desde 0) en `filas`.
+
+const MAX_MENSAJES = 500
+const MAX_LARGO = 500
+
+// Etiqueta del campo en los mensajes del motor → clave del campo. Gana la que
+// aparece primero en el mensaje ("Calibre "Z" no existe para la especie …" es
+// del calibre); a igual posición, la más larga.
+const ETIQUETAS_CAMPO: Array<[RegExp, string]> = [
+  [/N° de Pallet|Pallet "/i, 'NUMERO_PALLET'],
+  [/Nota de Calidad/i, 'NOTA_CALIDAD'],
+  [/Nota de Condición/i, 'NOTA_CONDICION'],
+  [/Fecha de Embalaje/i, 'FECHA_EMBALAJE'],
+  [/Completo/i, 'COMPLETO'],
+  [/Especie/i, 'ESPECIE'],
+  [/Variedad/i, 'VARIEDAD'],
+  [/Categoría/i, 'CATEGORIA'],
+  [/Calibre/i, 'CALIBRE'],
+  [/Artículo|Embalaje/i, 'ARTICULO'],
+  [/Cajas/i, 'CAJAS'],
+  [/CSG|Productor|Predio/i, 'PRODUCTOR'],
+  [/Etiqueta/i, 'ETIQUETA'],
+  [/Packing/i, 'PACKING'],
+]
+
+function recortar(m: string) {
+  return m.length > MAX_LARGO ? `${m.slice(0, MAX_LARGO - 1)}…` : m
+}
+
+// "Fila N: …" (N = fila del Excel) → índice en `filas`; "Pallet "X": …" → la
+// primera fila de ese pallet.
+export function traducirMensaje(mensaje: string, filas: FilaFeedback[]): MensajeValidacion {
+  const out: MensajeValidacion = { mensaje: recortar(mensaje) }
+  const mFila = /^Fila (\d+):\s*(.*)$/s.exec(mensaje)
+  if (mFila) {
+    const indice = Number(mFila[1]) - FILA_PRIMER_REGISTRO
+    if (indice >= 0 && indice < filas.length) out.fila = indice
+  } else {
+    const mPallet = /^Pallet "([^"]+)"/.exec(mensaje)
+    if (mPallet) {
+      const indice = filas.findIndex((f) => textoParaMotor(f.valores.NUMERO_PALLET) === mPallet[1])
+      if (indice >= 0) out.fila = indice
+    }
+  }
+  if (out.fila !== undefined) {
+    const cuerpo = mFila ? mFila[2] : mensaje
+    let mejor: { pos: number; largo: number; campo: string } | null = null
+    for (const [re, campo] of ETIQUETAS_CAMPO) {
+      const m = re.exec(cuerpo)
+      if (!m) continue
+      if (!mejor || m.index < mejor.pos || (m.index === mejor.pos && m[0].length > mejor.largo)) {
+        mejor = { pos: m.index, largo: m[0].length, campo }
+      }
+    }
+    if (mejor) out.campo = mejor.campo
+  }
+  return out
+}
+
+function textosDe(details: unknown, clave: 'diferencias' | 'advertencias'): string[] {
+  if (!details || typeof details !== 'object') return []
+  const v = (details as Record<string, unknown>)[clave]
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+}
+
+function limitar(errores: MensajeValidacion[], advertencias: MensajeValidacion[]) {
+  if (errores.length + advertencias.length <= MAX_MENSAJES) return { errores, advertencias }
+  const e = errores.slice(0, MAX_MENSAJES - 1)
+  const restantes = errores.length - e.length + advertencias.length
+  const aviso = { mensaje: `Y ${restantes} mensaje(s) más: corrija los primeros y vuelva a validar.` }
+  return e.length < errores.length || advertencias.length === 0
+    ? { errores: [...e, aviso], advertencias: [] }
+    : { errores: e, advertencias: [...advertencias.slice(0, MAX_MENSAJES - 1 - e.length), aviso] }
+}
+
+export async function validarEnSeco(
+  recepcion: RecepcionParaMotor,
+  filas: FilaFeedback[],
+  csgsEsperados: Set<string>,
+): Promise<{ errores: MensajeValidacion[]; advertencias: MensajeValidacion[] }> {
+  if (filas.length === 0) {
+    return { errores: [{ mensaje: 'No hay filas para cargar' }], advertencias: [] }
+  }
+  // El motor corta la lectura en la primera fila sin N° de Pallet (fin de
+  // tabla en un Excel real): acá eso se informa por fila en vez de perderla.
+  const sinPallet = filas
+    .map((f, i) => (textoParaMotor(f.valores.NUMERO_PALLET) === '' ? i : -1))
+    .filter((i) => i >= 0)
+  if (sinPallet.length > 0) {
+    return limitar(sinPallet.map((fila) => ({ fila, campo: 'NUMERO_PALLET', mensaje: 'Falta el N° de Pallet' })), [])
+  }
+
+  // D12: la columna del productor identifica SIEMPRE el predio (CSG) de un
+  // productor de la OC o de los Instructivos — nunca la entidad.
+  const normalizar = (v: string) => v.trim().toUpperCase()
+  const permitidos = new Set([...csgsEsperados].map(normalizar))
+  const sinPredio = filas
+    .map((f, i) => ({ i, v: textoParaMotor(f.valores.PRODUCTOR) }))
+    .filter(({ v }) => v !== '' && !permitidos.has(normalizar(v)))
+  if (sinPredio.length > 0) {
+    return limitar(
+      sinPredio.map(({ i, v }) => ({
+        fila: i,
+        campo: 'PRODUCTOR',
+        mensaje: `"${v}" no es el CSG de un predio de los productores de la OC o de los Instructivos: el archivo debe identificar el predio (CSG)`,
+      })),
+      [],
+    )
+  }
+
+  const excel = await generarExcelSistema(filas)
+  try {
+    const { advertencias } = await validarCargaExcel(recepcion, excel, TEMPLATE_SISTEMA)
+    return limitar([], advertencias.map((a) => traducirMensaje(a, filas)))
+  } catch (err) {
+    if (err instanceof ValidationError) {
+      const diferencias = textosDe(err.details, 'diferencias')
+      const errores = diferencias.length > 0 ? diferencias.map((d) => traducirMensaje(d, filas)) : [{ mensaje: recortar(err.message) }]
+      return limitar(errores, [])
+    }
+    throw err
+  }
+}

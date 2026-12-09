@@ -226,7 +226,10 @@ Módulo único, dos modos según origen. Una Recepción se valida contra **una**
 - `plantaOrigenId` / mantenedor de formato aplicado (ver §9.2)
 - `documentoOrigenUrl` (Excel u otro cargado)
 - `estado` (ver §8)
+- `fechaRecepcion` (`@db.Date`, **2026-12-08**, D1 de `carga-asistida/fas-integracion.md`) — fecha propia de la Recepción; default hoy en Chile; editable mientras la Recepción sea modificable; las existentes se backfillean con la fecha de creación
 - `createdAt`, `createdBy`
+
+> **Cabecera y carga de líneas (2026-12-08, `carga-asistida/fas-integracion.md` §5.2):** la cabecera se crea primero (modo → OC o Instructivos → planta y dirección → fecha). La **planta** se ofrece acotada: se preselecciona el productor de la referencia si también es planta, y primero aparecen sus **plantas habituales** (`ProductorPlanta`, `productores.md` §6), con "Ver todas las plantas" para no bloquear; si se elige una no asociada, se ofrece agregarla a las habituales. La **dirección** se preselecciona con la por defecto de la planta (siempre existe, `entidades.md` R4). Opciones: `GET /api/compras/recepciones/opciones-planta?ordenCompraId=|instructivoIds=1,2` → `{ productorIds, sugeridaId, asociadaIds }` (`COMPRAS_RECEPCION` `LECTURA`). Las líneas se cargan con **Carga manual** (Excel + Template, como siempre) o **Carga asistida** (DataNorm). Mientras una carga asistida está en revisión o cargando, la carga manual de esa Recepción responde `422`.
 
 > El flag **con/sin OC no es solo un modo de validación**: determina el destino de liquidación de la fruta (ver §6.3). Como la Recepción es homogénea (1 OC, Instructivo(s) de Proceso, o ninguno), el flag se propaga a todos sus pallets.
 >
