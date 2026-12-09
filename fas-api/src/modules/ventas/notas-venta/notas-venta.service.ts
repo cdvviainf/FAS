@@ -284,9 +284,9 @@ async function ejecutarConFkTraducida<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function listarNotasVenta(page: number, limit: number, userId: string, clienteId?: number, temporadaId?: number, especieId?: number) {
+export async function listarNotasVenta(page: number, limit: number, userId: string, clienteId?: number, temporadaId?: number, especieId?: number, q?: string, estadoOc?: 'PENDIENTE' | 'COMPLETA') {
   const [{ data, total }, editaAjenos] = await Promise.all([
-    repo.listNotasVenta(page, limit, clienteId, temporadaId, especieId),
+    repo.listNotasVenta(page, limit, clienteId, temporadaId, especieId, q, estadoOc),
     repo.usuarioPuedeEditarCierresAjenos(userId),
   ])
   // puedeEditar por fila (2026-11-09): la UI ofrece Editar/Cerrar/Eliminar

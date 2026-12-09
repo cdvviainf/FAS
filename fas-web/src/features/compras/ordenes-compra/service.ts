@@ -13,7 +13,7 @@ import type {
 } from './types'
 
 export const ordenesCompraService = {
-  async list(params: { page?: number; limit?: number; entidadProductorId?: number; estado?: EstadoOrdenCompra; temporadaId?: number; especieId?: number } = {}): Promise<OrdenCompraListResponse> {
+  async list(params: { page?: number; limit?: number; entidadProductorId?: number; estado?: EstadoOrdenCompra; temporadaId?: number; especieId?: number; q?: string } = {}): Promise<OrdenCompraListResponse> {
     const sp: Record<string, string> = {}
     if (params.page) sp.page = String(params.page)
     if (params.limit) sp.limit = String(params.limit)
@@ -21,6 +21,7 @@ export const ordenesCompraService = {
     if (params.estado) sp.estado = params.estado
     if (params.temporadaId) sp.temporadaId = String(params.temporadaId)
     if (params.especieId) sp.especieId = String(params.especieId)
+    if (params.q) sp.q = params.q
     return api.get('compras/ordenes-compra', { searchParams: sp }).json()
   },
 

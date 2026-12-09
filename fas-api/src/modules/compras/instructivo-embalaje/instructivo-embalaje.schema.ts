@@ -72,6 +72,8 @@ export const instructivoEmbalajeListQuerySchema = z.object({
   sinOrdenCompra: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
   // Filtro por especie del listado (2026-12-09).
   especieId: z.coerce.number().int().positive().optional(),
+  // Buscador estándar (2026-12-09): N° del documento + entidad asociada por código/nombre.
+  q: z.string().trim().min(1).max(200).optional(),
 })
 
 export type InstructivoEmbalajeCreateBody = z.infer<typeof instructivoEmbalajeCreateSchema>

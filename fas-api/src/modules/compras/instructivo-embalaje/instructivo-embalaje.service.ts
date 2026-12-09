@@ -94,8 +94,8 @@ async function validarReferenciasHeader(data: { entidadProductorId?: number; exp
   }
 }
 
-export async function listarInstructivos(page: number, limit: number, entidadProductorId?: number, temporadaId?: number, sinOrdenCompra = false, especieId?: number) {
-  const { data, total } = await repo.listInstructivos(page, limit, entidadProductorId, temporadaId, sinOrdenCompra, especieId)
+export async function listarInstructivos(page: number, limit: number, entidadProductorId?: number, temporadaId?: number, sinOrdenCompra = false, especieId?: number, q?: string) {
+  const { data, total } = await repo.listInstructivos(page, limit, entidadProductorId, temporadaId, sinOrdenCompra, especieId, q)
   return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } }
 }
 

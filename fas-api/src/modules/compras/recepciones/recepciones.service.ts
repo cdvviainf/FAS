@@ -101,8 +101,8 @@ function shapeRecepcion<T extends { estado: string; _count: { pallets: number } 
 // La Solicitud de Inspección opcional (2026-11-13) se movió a la Orden de
 // Compra (2026-11-16): la Recepción ya no la registra.
 
-export async function listarRecepciones(page: number, limit: number, plantaId?: number, origen?: string, estado?: string, temporadaId?: number, especieId?: number) {
-  const { data, total } = await repo.listRecepciones(page, limit, plantaId, origen, estado, temporadaId, especieId)
+export async function listarRecepciones(page: number, limit: number, plantaId?: number, origen?: string, estado?: string, temporadaId?: number, especieId?: number, q?: string) {
+  const { data, total } = await repo.listRecepciones(page, limit, plantaId, origen, estado, temporadaId, especieId, q)
   return { data: data.map(shapeRecepcion), meta: { total, page, limit, totalPages: Math.ceil(total / limit) } }
 }
 

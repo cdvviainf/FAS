@@ -1,5 +1,6 @@
 import { prisma } from '../../../lib/prisma.js'
 import { filtroTemporadaActiva } from '../../../shared/temporada-documento.js'
+import { buscarEntidad, enteroBuscado } from '../../../shared/busqueda-listado.js'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import { ValidationError } from '../../../shared/errors.js'
 import { lockInstructivosVinculo, revalidarProductorInstructivoConOc } from '../../../shared/instructivo-vinculo.js'
@@ -41,7 +42,8 @@ const includeDetalle = {
   },
 }
 
-export async function listInstructivos(page: number, limit: number, entidadProductorId?: number, temporadaId?: number, sinOrdenCompra = false, especieId?: number) {
+export async function listInstructivos(page: number, limit: number, entidadProductorId?: number, temporadaId?: number, sinOrdenCompra = false, especieId?: number, q?: string) {
+  const numeroBuscado = q ? enteroBuscado(q) : null
   const where = {
     eliminadoEn: null,
     ...(sinOrdenCompra ? { ordenesCompra: { none: {} } } : {}),
@@ -49,6 +51,7 @@ export async function listInstructivos(page: number, limit: number, entidadProdu
     ...filtroTemporadaActiva(temporadaId),
     ...(entidadProductorId ? { entidadProductorId } : {}),
     ...(especieId ? { detalle: { some: { especieId } } } : {}),
+    ...(q ? { OR: [...(numeroBuscado !== null ? [{ numero: numeroBuscado }] : []), { entidadProductor: buscarEntidad(q) }] } : {}),
   }
 
   const [data, total] = await Promise.all([

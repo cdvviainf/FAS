@@ -8,8 +8,8 @@ import {
 import * as service from './instructivo-embalaje.service.js'
 
 export async function list(req: FastifyRequest, reply: FastifyReply) {
-  const { page, limit, entidadProductorId, temporadaId, sinOrdenCompra, especieId } = instructivoEmbalajeListQuerySchema.parse(req.query)
-  const result = await service.listarInstructivos(page, limit, entidadProductorId, temporadaId, sinOrdenCompra, especieId)
+  const { page, limit, entidadProductorId, temporadaId, sinOrdenCompra, especieId, q } = instructivoEmbalajeListQuerySchema.parse(req.query)
+  const result = await service.listarInstructivos(page, limit, entidadProductorId, temporadaId, sinOrdenCompra, especieId, q)
   return reply.send(result)
 }
 

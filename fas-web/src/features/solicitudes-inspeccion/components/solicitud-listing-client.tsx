@@ -10,17 +10,10 @@ import { DataTable } from '@/components/ui/table/data-table'
 import { DataTableColumnHeader } from '@/components/ui/table/data-table-column-header'
 import { DataTableSkeleton } from '@/components/ui/table/data-table-skeleton'
 import { useDataTable } from '@/hooks/use-data-table'
-import { FiltroEspecie, textoEspecies } from '@/components/shared/filtro-especie'
+import { textoEspecies } from '@/components/shared/filtro-especie'
+import { BarraFiltrosListado, opcionesEstado } from '@/components/shared/barra-filtros-listado'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -289,38 +282,22 @@ export function SolicitudListingClient({ contexto = 'CALIDAD' }: SolicitudListin
 
   return (
     <div className='flex flex-1 flex-col space-y-3'>
-      <div className='flex flex-wrap items-center gap-2'>
-        <Input
-          placeholder='Buscar código, productor...'
-          value={params.q ?? ''}
-          onChange={(e) => setParams({ q: e.target.value || null, page: 1 })}
-          className='h-9 w-[260px]'
-        />
-        <Select
-          value={params.estado ?? 'all'}
-          onValueChange={(v) => setParams({ estado: v === 'all' ? null : (v as EstadoSolicitud), page: 1 })}
-        >
-          <SelectTrigger className='h-9 w-[170px]'>
-            <SelectValue placeholder='Todos los estados' />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value='all'>Todos los estados</SelectItem>
-            <SelectItem value='PENDIENTE'>Pendiente</SelectItem>
-            <SelectItem value='NOTIFICADA'>Notificada</SelectItem>
-            <SelectItem value='APROBADA'>Aprobada</SelectItem>
-            <SelectItem value='RECHAZADA'>Rechazada</SelectItem>
-            <SelectItem value='OBJETADA'>Objetada</SelectItem>
-            <SelectItem value='MIXTO'>Mixto</SelectItem>
-          </SelectContent>
-        </Select>
-        <FiltroEspecie conEtiqueta={false} value={params.especieId} onChange={(especieId) => setParams({ especieId, page: 1 })} />
-        <div className='flex-1' />
+      <BarraFiltrosListado
+        busqueda={params.q}
+        onBusqueda={(q) => setParams({ q, page: 1 })}
+        placeholder='Buscar código, productor...'
+        estados={opcionesEstado(ESTADO_LABELS)}
+        estado={params.estado}
+        onEstado={(estado) => setParams({ estado: estado as EstadoSolicitud | null, page: 1 })}
+        especieId={params.especieId}
+        onEspecie={(especieId) => setParams({ especieId, page: 1 })}
+      >
         {esCompras && puedeEscribir && (
           <Button onClick={() => router.push(`${basePath}/nueva`)} disabled={!temporada}>
             <Icons.add className='mr-1 h-4 w-4' /> Nueva solicitud
           </Button>
         )}
-      </div>
+      </BarraFiltrosListado>
 
       {!temporada && (
         <p className='text-sm text-muted-foreground'>

@@ -1,5 +1,6 @@
 import { prisma } from '../../../lib/prisma.js'
 import { filtroTemporadaActiva } from '../../../shared/temporada-documento.js'
+import { buscarEntidad } from '../../../shared/busqueda-listado.js'
 import { Prisma } from '@prisma/client'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import { ConflictError } from '../../../shared/errors.js'
@@ -164,7 +165,8 @@ function buildWhere(filters: SolicitudListFilters): Prisma.SolicitudInspeccionWh
           OR: [
             { codigo: { contains: filters.q, mode: 'insensitive' as const } },
             { observaciones: { contains: filters.q, mode: 'insensitive' as const } },
-            { entidadProductor: { descripcion: { contains: filters.q, mode: 'insensitive' as const } } },
+            // Productor por código, nombre o razón social (buscador estándar, 2026-12-09).
+            { entidadProductor: buscarEntidad(filters.q) },
           ],
         }
       : {}),

@@ -3,8 +3,8 @@
 import Link from 'next/link'
 import { useTemporada } from '@/contexts/temporada-context'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
-import { useQueryStates, parseAsInteger } from 'nuqs'
-import { FiltroEspecie } from '@/components/shared/filtro-especie'
+import { useQueryStates, parseAsInteger, parseAsString } from 'nuqs'
+import { BarraFiltrosListado } from '@/components/shared/barra-filtros-listado'
 import { DataTable } from '@/components/ui/table/data-table'
 import { DataTableToolbar } from '@/components/ui/table/data-table-toolbar'
 import { DataTableSkeleton } from '@/components/ui/table/data-table-skeleton'
@@ -15,6 +15,12 @@ import { usePuedeEscribir } from '@/hooks/use-item-acceso'
 import { notasVentaListOptions } from '../queries'
 import { notaVentaColumns } from './nota-venta-columns'
 
+// Estado OC del Cierre (calculado): si toda la fruta está cubierta por OC.
+const ESTADOS_OC_CIERRE = [
+  { value: 'PENDIENTE', label: 'OC pendiente' },
+  { value: 'COMPLETA', label: 'OC completa' },
+]
+
 const ITEM = 'VENTAS_NV'
 
 export function NotaVentaListingClient() {
@@ -23,6 +29,8 @@ export function NotaVentaListingClient() {
     page: parseAsInteger.withDefault(1),
     perPage: parseAsInteger.withDefault(20),
     especieId: parseAsInteger,
+    q: parseAsString,
+    estadoOc: parseAsString,
   })
 
   // Temporada activa (2026-11-06): filtra el listado y entra en la query key →
@@ -33,6 +41,8 @@ export function NotaVentaListingClient() {
     limit: params.perPage,
     ...(temporada ? { temporadaId: temporada.id } : {}),
     ...(params.especieId ? { especieId: params.especieId } : {}),
+    ...(params.q ? { q: params.q } : {}),
+    ...(params.estadoOc ? { estadoOc: params.estadoOc } : {}),
   }
   // keepPreviousData: evita desmontar la tabla/buscador en búsqueda y paginación.
   const { data, isPending } = useQuery({ ...notasVentaListOptions(filters), placeholderData: keepPreviousData, enabled: !temporadaCargando })
@@ -56,8 +66,16 @@ export function NotaVentaListingClient() {
 
   return (
     <div className='flex flex-1 flex-col space-y-3'>
-      <div className='flex flex-wrap items-end justify-between gap-2'>
-        <FiltroEspecie value={params.especieId} onChange={(especieId) => setParams({ especieId, page: 1 })} />
+      <BarraFiltrosListado
+        busqueda={params.q}
+        onBusqueda={(q) => setParams({ q, page: 1 })}
+        placeholder='Buscar folio, cliente...'
+        estados={ESTADOS_OC_CIERRE}
+        estado={params.estadoOc}
+        onEstado={(estadoOc) => setParams({ estadoOc, page: 1 })}
+        especieId={params.especieId}
+        onEspecie={(especieId) => setParams({ especieId, page: 1 })}
+      >
         {puedeEscribir && (
           <Button asChild>
             <Link href='/dashboard/ventas/cierre/nueva'>
@@ -66,7 +84,7 @@ export function NotaVentaListingClient() {
             </Link>
           </Button>
         )}
-      </div>
+      </BarraFiltrosListado>
       <DataTable table={table}>
         <DataTableToolbar table={table} />
       </DataTable>

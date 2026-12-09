@@ -11,8 +11,8 @@ import {
 import * as service from './notas-venta.service.js'
 
 export async function list(req: FastifyRequest, reply: FastifyReply) {
-  const { page, limit, clienteId, temporadaId, especieId } = notaVentaListQuerySchema.parse(req.query)
-  const result = await service.listarNotasVenta(page, limit, req.fasUserId!, clienteId, temporadaId, especieId)
+  const { page, limit, clienteId, temporadaId, especieId, q, estadoOc } = notaVentaListQuerySchema.parse(req.query)
+  const result = await service.listarNotasVenta(page, limit, req.fasUserId!, clienteId, temporadaId, especieId, q, estadoOc)
   return reply.send(result)
 }
 

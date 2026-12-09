@@ -100,6 +100,7 @@ export interface InstructivoEmbalajeListFilters {
   // 2026-11-30: excluir los asociados a una Orden de Compra (Recepción de Proceso).
   sinOrdenCompra?: boolean
   especieId?: number
+  q?: string
 }
 
 export interface InstructivoEmbalajeUpdateInput {

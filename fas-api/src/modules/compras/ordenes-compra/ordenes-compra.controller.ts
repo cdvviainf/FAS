@@ -13,8 +13,8 @@ import {
 import * as service from './ordenes-compra.service.js'
 
 export async function list(req: FastifyRequest, reply: FastifyReply) {
-  const { page, limit, entidadProductorId, estado, temporadaId, especieId } = ordenCompraListQuerySchema.parse(req.query)
-  const result = await service.listarOrdenesCompra(page, limit, entidadProductorId, estado, temporadaId, especieId)
+  const { page, limit, entidadProductorId, estado, temporadaId, especieId, q } = ordenCompraListQuerySchema.parse(req.query)
+  const result = await service.listarOrdenesCompra(page, limit, entidadProductorId, estado, temporadaId, especieId, q)
   return reply.send(result)
 }
 

@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../../lib/prisma.js'
 import { filtroTemporadaActiva, MENSAJE_SIN_TEMPORADA } from '../../../shared/temporada-documento.js'
+import { buscarEntidad, enteroBuscado } from '../../../shared/busqueda-listado.js'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import { ConflictError, ValidationError } from '../../../shared/errors.js'
 import { LOCK_NAMESPACE_CIERRE_EXTERNO, LOCK_NAMESPACE_NOTA_VENTA_DETALLE } from '../../../shared/advisory-locks.js'
@@ -128,13 +129,32 @@ async function resolverResumenReserva(notaVentaIds: number[]): Promise<Map<numbe
   return resumenPorNota
 }
 
-export async function listNotasVenta(page: number, limit: number, clienteId?: number, temporadaId?: number, especieId?: number) {
-  const where = {
+export async function listNotasVenta(
+  page: number,
+  limit: number,
+  clienteId?: number,
+  temporadaId?: number,
+  especieId?: number,
+  q?: string,
+  estadoOc?: 'PENDIENTE' | 'COMPLETA',
+) {
+  const folioBuscado = q ? enteroBuscado(q) : null
+  const whereBase = {
     eliminadoEn: null,
     ...(clienteId ? { clienteId } : {}),
     ...(especieId ? { detalles: { some: { eliminadoEn: null, especieId } } } : {}),
     // La cabecera X-Temporada-Id manda (2026-11-16, TEC-R1-001).
     ...filtroTemporadaActiva(temporadaId),
+    // Buscador (2026-12-09): folio o Cliente por código/nombre.
+    ...(q ? { OR: [...(folioBuscado !== null ? [{ folio: folioBuscado }] : []), { cliente: buscarEntidad(q) }] } : {}),
+  }
+  // Estado OC es calculado (no es columna): con ese filtro se resuelve sobre
+  // todos los Cierres que cumplen el resto y se pagina sobre los que calzan.
+  let where: typeof whereBase | { id: { in: number[] } } = whereBase
+  if (estadoOc) {
+    const ids = (await prisma.notaVenta.findMany({ where: whereBase, select: { id: true } })).map((n) => n.id)
+    const estados = await resolverEstadoOc(ids)
+    where = { id: { in: ids.filter((id) => estados.get(id) === estadoOc) } }
   }
 
   const [data, total] = await Promise.all([

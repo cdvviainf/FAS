@@ -3,8 +3,8 @@
 import Link from 'next/link'
 import { useTemporada } from '@/contexts/temporada-context'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
-import { useQueryStates, parseAsInteger } from 'nuqs'
-import { FiltroEspecie } from '@/components/shared/filtro-especie'
+import { useQueryStates, parseAsInteger, parseAsString } from 'nuqs'
+import { BarraFiltrosListado, opcionesEstado } from '@/components/shared/barra-filtros-listado'
 import { DataTable } from '@/components/ui/table/data-table'
 import { DataTableToolbar } from '@/components/ui/table/data-table-toolbar'
 import { DataTableSkeleton } from '@/components/ui/table/data-table-skeleton'
@@ -14,6 +14,8 @@ import { Icons } from '@/components/icons'
 import { usePuedeEscribir } from '@/hooks/use-item-acceso'
 import { recepcionesListOptions } from '../queries'
 import { recepcionColumns } from './recepcion-columns'
+import { ESTADO_RECEPCION_LABELS } from '../types'
+import type { EstadoRecepcion } from '../types'
 
 const ITEM = 'COMPRAS_RECEPCION'
 
@@ -23,6 +25,8 @@ export function RecepcionListingClient() {
     page: parseAsInteger.withDefault(1),
     perPage: parseAsInteger.withDefault(20),
     especieId: parseAsInteger,
+    q: parseAsString,
+    estado: parseAsString,
   })
 
   // Temporada activa (2026-11-06): filtra el listado y entra en la query key →
@@ -33,6 +37,8 @@ export function RecepcionListingClient() {
     limit: params.perPage,
     ...(temporada ? { temporadaId: temporada.id } : {}),
     ...(params.especieId ? { especieId: params.especieId } : {}),
+    ...(params.q ? { q: params.q } : {}),
+    ...(params.estado ? { estado: params.estado as EstadoRecepcion } : {}),
   }
   // keepPreviousData: evita desmontar la tabla/buscador en búsqueda y paginación.
   const { data, isPending } = useQuery({ ...recepcionesListOptions(filters), placeholderData: keepPreviousData, enabled: !temporadaCargando })
@@ -56,8 +62,16 @@ export function RecepcionListingClient() {
 
   return (
     <div className='flex flex-1 flex-col space-y-3'>
-      <div className='flex flex-wrap items-end justify-between gap-2'>
-        <FiltroEspecie value={params.especieId} onChange={(especieId) => setParams({ especieId, page: 1 })} />
+      <BarraFiltrosListado
+        busqueda={params.q}
+        onBusqueda={(q) => setParams({ q, page: 1 })}
+        placeholder='Buscar N°, OC, planta, productor...'
+        estados={opcionesEstado(ESTADO_RECEPCION_LABELS)}
+        estado={params.estado}
+        onEstado={(estado) => setParams({ estado, page: 1 })}
+        especieId={params.especieId}
+        onEspecie={(especieId) => setParams({ especieId, page: 1 })}
+      >
         {puedeEscribir && (
           <Button asChild>
             <Link href='/dashboard/compras/recepciones/nueva'>
@@ -66,7 +80,7 @@ export function RecepcionListingClient() {
             </Link>
           </Button>
         )}
-      </div>
+      </BarraFiltrosListado>
       <DataTable table={table}>
         <DataTableToolbar table={table} />
       </DataTable>

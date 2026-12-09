@@ -9,13 +9,15 @@ import type {
 } from './types'
 
 export const notasVentaService = {
-  async list(params: { page?: number; limit?: number; clienteId?: number; temporadaId?: number; especieId?: number } = {}): Promise<NotaVentaListResponse> {
+  async list(params: { page?: number; limit?: number; clienteId?: number; temporadaId?: number; especieId?: number; q?: string; estadoOc?: string } = {}): Promise<NotaVentaListResponse> {
     const sp: Record<string, string> = {}
     if (params.page) sp.page = String(params.page)
     if (params.limit) sp.limit = String(params.limit)
     if (params.clienteId) sp.clienteId = String(params.clienteId)
     if (params.temporadaId) sp.temporadaId = String(params.temporadaId)
     if (params.especieId) sp.especieId = String(params.especieId)
+    if (params.q) sp.q = params.q
+    if (params.estadoOc) sp.estadoOc = params.estadoOc
     return api.get('ventas/notas-venta', { searchParams: sp }).json()
   },
 

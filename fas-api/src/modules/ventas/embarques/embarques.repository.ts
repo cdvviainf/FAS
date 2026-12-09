@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../../lib/prisma.js'
 import { filtroTemporadaActiva } from '../../../shared/temporada-documento.js'
+import { buscarEntidad, contiene, enteroBuscado } from '../../../shared/busqueda-listado.js'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import { temporadaDeNotaVenta } from '../../../shared/temporada-padre.repository.js'
 import { BusinessError, ValidationError } from '../../../shared/errors.js'
@@ -160,7 +161,9 @@ export async function listEmbarques(
   sort?: string,
   temporadaId?: number,
   especieId?: number,
+  q?: string,
 ) {
+  const folioCierre = q ? enteroBuscado(q) : null
   const where: Prisma.EmbarqueWhereInput = {
     eliminadoEn: null,
     ...(notaVentaId ? { notaVentaId } : {}),
@@ -168,7 +171,19 @@ export async function listEmbarques(
     // X-Temporada-Id manda sobre ?temporadaId= (2026-11-16, TEC-R1-001).
     ...filtroTemporadaActiva(temporadaId),
     ...whereEstadoListado(estado),
-    ...(especieId ? { notaVenta: { detalles: { some: { eliminadoEn: null, especieId } } } } : {}),
+    AND: [
+      ...(especieId ? [{ notaVenta: { detalles: { some: { eliminadoEn: null, especieId } } } }] : []),
+      // Buscador (2026-12-09): N° de Instructivo, folio del Cierre o Cliente por código/nombre.
+      ...(q
+        ? [{
+            OR: [
+              { numeroInstructivo: contiene(q) },
+              ...(folioCierre !== null ? [{ notaVenta: { folio: folioCierre } }] : []),
+              { notaVenta: { cliente: buscarEntidad(q) } },
+            ],
+          }]
+        : []),
+    ],
   }
   const [data, total] = await Promise.all([
     prisma.embarque.findMany({

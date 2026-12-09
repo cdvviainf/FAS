@@ -16,6 +16,7 @@ export const instructivoEmbalajeService = {
     if (params.temporadaId) sp.temporadaId = String(params.temporadaId)
     if (params.sinOrdenCompra) sp.sinOrdenCompra = 'true'
     if (params.especieId) sp.especieId = String(params.especieId)
+    if (params.q) sp.q = params.q
     return api.get('compras/instructivos-embalaje', { searchParams: sp }).json()
   },
 

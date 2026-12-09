@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../../lib/prisma.js'
 import { filtroTemporadaActiva } from '../../../shared/temporada-documento.js'
+import { buscarEntidad, contiene } from '../../../shared/busqueda-listado.js'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import { ValidationError } from '../../../shared/errors.js'
 import { LOCK_NAMESPACE_ORDEN_COMPRA_PROCESO } from '../../../shared/advisory-locks.js'
@@ -56,7 +57,7 @@ const LOCK_NAMESPACE_RECEPCION = 490237
 // carga de Excel concurrente generaba stock.
 const LOCK_NAMESPACE_RECEPCION_PROCESO = 490238
 
-export async function listRecepciones(page: number, limit: number, plantaId?: number, origen?: string, estado?: string, temporadaId?: number, especieId?: number) {
+export async function listRecepciones(page: number, limit: number, plantaId?: number, origen?: string, estado?: string, temporadaId?: number, especieId?: number, q?: string) {
   const where = {
     eliminadoEn: null,
     // La cabecera X-Temporada-Id manda (2026-11-16, TEC-R1-001).
@@ -66,14 +67,29 @@ export async function listRecepciones(page: number, limit: number, plantaId?: nu
     ...(estado ? { estado: estado as 'CARGADA' | 'VALIDADA' | 'RECHAZADA' } : {}),
     // Especie (2026-12-09): la de los documentos de referencia — líneas de la
     // OC (COMPRA) o detalle de los Instructivos (PROCESO).
-    ...(especieId
-      ? {
-          OR: [
-            { ordenCompra: { lineas: { some: { eliminadoEn: null, especieId } } } },
-            { instructivos: { some: { instructivo: { detalle: { some: { especieId } } } } } },
-          ],
-        }
-      : {}),
+    AND: [
+      ...(especieId
+        ? [{
+            OR: [
+              { ordenCompra: { lineas: { some: { eliminadoEn: null, especieId } } } },
+              { instructivos: { some: { instructivo: { detalle: { some: { especieId } } } } } },
+            ],
+          }]
+        : []),
+      // Buscador (2026-12-09): N° de Recepción u OC, Planta o Productor
+      // (de la OC o de los Instructivos) por código/nombre.
+      ...(q
+        ? [{
+            OR: [
+              { numero: contiene(q) },
+              { planta: buscarEntidad(q) },
+              { ordenCompra: { numero: contiene(q) } },
+              { ordenCompra: { entidadProductor: buscarEntidad(q) } },
+              { instructivos: { some: { instructivo: { entidadProductor: buscarEntidad(q) } } } },
+            ],
+          }]
+        : []),
+    ],
   }
 
   const [data, total] = await Promise.all([

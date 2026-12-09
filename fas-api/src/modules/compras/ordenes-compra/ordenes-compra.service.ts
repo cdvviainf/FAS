@@ -298,8 +298,8 @@ async function validarReferenciasHeader(data: {
   }
 }
 
-export async function listarOrdenesCompra(page: number, limit: number, entidadProductorId?: number, estado?: string, temporadaId?: number, especieId?: number) {
-  const { data, total } = await repo.listOrdenesCompra(page, limit, entidadProductorId, estado, temporadaId, especieId)
+export async function listarOrdenesCompra(page: number, limit: number, entidadProductorId?: number, estado?: string, temporadaId?: number, especieId?: number, q?: string) {
+  const { data, total } = await repo.listOrdenesCompra(page, limit, entidadProductorId, estado, temporadaId, especieId, q)
   return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } }
 }
 

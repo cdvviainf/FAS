@@ -88,6 +88,8 @@ export const recepcionListQuerySchema = z.object({
   temporadaId: z.coerce.number().int().positive().optional(),
   // Filtro por especie del listado (2026-12-09).
   especieId: z.coerce.number().int().positive().optional(),
+  // Buscador estándar (2026-12-09): N° del documento + entidad asociada por código/nombre.
+  q: z.string().trim().min(1).max(200).optional(),
 })
 
 // Descarga del formato base guiado por la OC (2026-10-14): template + OC +
