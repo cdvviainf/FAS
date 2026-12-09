@@ -1,5 +1,6 @@
 'use client'
 
+import { textoEspecies } from '@/components/shared/filtro-especie'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -129,6 +130,12 @@ export const instructivoColumns: ColumnDef<InstructivoEmbalajeListItem>[] = [
       </div>
     ),
     size: 200,
+  },
+  {
+    id: 'especies',
+    header: 'Especie(s)',
+    cell: ({ row }) => <span className='text-sm'>{textoEspecies(row.original.especies)}</span>,
+    size: 140,
   },
   {
     id: 'creadoEn',

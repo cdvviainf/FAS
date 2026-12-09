@@ -81,6 +81,8 @@ export const notaVentaListQuerySchema = z.object({
   limit: z.coerce.number().int().positive().max(500).default(20),
   clienteId: z.coerce.number().int().positive().optional(),
   temporadaId: z.coerce.number().int().positive().optional(),
+  // Filtro por especie del listado (2026-12-09).
+  especieId: z.coerce.number().int().positive().optional(),
 })
 
 export type NotaVentaCreateBody = z.infer<typeof notaVentaCreateSchema>

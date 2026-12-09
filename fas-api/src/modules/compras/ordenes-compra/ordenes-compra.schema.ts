@@ -143,6 +143,8 @@ export const ordenCompraListQuerySchema = z.object({
   entidadProductorId: z.coerce.number().int().positive().optional(),
   estado: z.enum(['BORRADOR', 'EMITIDA', 'RECEPCIONADA']).optional(),
   temporadaId: z.coerce.number().int().positive().optional(),
+  // Filtro por especie del listado (2026-12-09).
+  especieId: z.coerce.number().int().positive().optional(),
 })
 
 export type OrdenCompraCreateBody = z.infer<typeof ordenCompraCreateSchema>

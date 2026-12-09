@@ -1,5 +1,6 @@
 'use client'
 
+import { textoEspecies } from '@/components/shared/filtro-especie'
 import type { ColumnDef } from '@tanstack/react-table'
 import { DataTableColumnHeader } from '@/components/ui/table/data-table-column-header'
 import { Badge } from '@/components/ui/badge'
@@ -153,6 +154,12 @@ export const recepcionColumns: ColumnDef<RecepcionListItem>[] = [
       const unicos = [...new Set(nombres.filter((n): n is string => !!n))]
       return <span className='text-sm'>{unicos.length > 0 ? unicos.join(', ') : '—'}</span>
     },
+  },
+  {
+    id: 'especies',
+    header: 'Especie(s)',
+    cell: ({ row }) => <span className='text-sm'>{textoEspecies(row.original.especies)}</span>,
+    size: 140,
   },
   {
     id: 'origen',

@@ -41,13 +41,14 @@ const includeDetalle = {
   },
 }
 
-export async function listInstructivos(page: number, limit: number, entidadProductorId?: number, temporadaId?: number, sinOrdenCompra = false) {
+export async function listInstructivos(page: number, limit: number, entidadProductorId?: number, temporadaId?: number, sinOrdenCompra = false, especieId?: number) {
   const where = {
     eliminadoEn: null,
     ...(sinOrdenCompra ? { ordenesCompra: { none: {} } } : {}),
     // La cabecera X-Temporada-Id manda (2026-11-16, TEC-R1-001).
     ...filtroTemporadaActiva(temporadaId),
     ...(entidadProductorId ? { entidadProductorId } : {}),
+    ...(especieId ? { detalle: { some: { especieId } } } : {}),
   }
 
   const [data, total] = await Promise.all([
@@ -57,6 +58,12 @@ export async function listInstructivos(page: number, limit: number, entidadProdu
         entidadProductor: { select: entidadSelect },
         exportador: { select: entidadSelect },
         ordenesCompra: { select: { ordenCompra: { select: { id: true, numero: true } } } },
+        // Columna "Especie(s)" del listado (2026-12-09): especies distintas del detalle.
+        detalle: {
+          select: { especieId: true, especie: { select: { id: true, descripcion: true } } },
+          distinct: ['especieId'],
+          orderBy: { especieId: 'asc' },
+        },
       },
       orderBy: { numero: 'desc' },
       skip: (page - 1) * limit,
@@ -65,7 +72,10 @@ export async function listInstructivos(page: number, limit: number, entidadProdu
     prisma.instructivoEmbalaje.count({ where }),
   ])
 
-  return { data, total }
+  return {
+    data: data.map(({ detalle, ...ie }) => ({ ...ie, especies: detalle.map((d) => d.especie) })),
+    total,
+  }
 }
 
 export async function getInstructivoById(id: number) {

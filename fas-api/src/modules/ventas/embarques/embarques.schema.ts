@@ -219,6 +219,8 @@ export const embarqueListQuerySchema = z.object({
   temporadaId: z.coerce.number().int().positive().optional(),
   // JSON [{ id, desc }] (formato TanStack) — mismo patrón que los mantenedores.
   sort: z.string().optional(),
+  // Filtro por especie del listado (2026-12-09).
+  especieId: z.coerce.number().int().positive().optional(),
 })
 
 // Selección de Pallets (ventas.md R8/R9) — reserva en bloque.

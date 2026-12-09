@@ -9,6 +9,7 @@ import { DataTableSkeleton } from '@/components/ui/table/data-table-skeleton'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useDataTable } from '@/hooks/use-data-table'
+import { FiltroEspecie } from '@/components/shared/filtro-especie'
 import { embarquesListOptions } from '../queries'
 import { embarqueColumns } from './embarque-columns'
 import { ESTADO_EMBARQUE_LISTADO_LABELS } from '../types'
@@ -19,6 +20,7 @@ export function EmbarqueListingClient() {
     page: parseAsInteger.withDefault(1),
     perPage: parseAsInteger.withDefault(20),
     estado: parseAsString.withDefault(''),
+    especieId: parseAsInteger,
     // Mismo nombre/formato de clave que useDataTable (SORT_KEY='sort', JSON
     // [{id,desc}]) — se lee acá como string crudo para pasárselo tal cual al
     // backend, sin duplicar el parser de sorting de la tabla.
@@ -33,6 +35,7 @@ export function EmbarqueListingClient() {
     page: params.page,
     limit: params.perPage,
     ...(params.estado ? { estado: params.estado } : {}),
+    ...(params.especieId ? { especieId: params.especieId } : {}),
     ...(params.sort ? { sort: params.sort } : {}),
   }
   // keepPreviousData: evita desmontar la tabla/buscador en búsqueda y paginación.
@@ -60,7 +63,8 @@ export function EmbarqueListingClient() {
       <p className='text-sm text-muted-foreground'>
         Los Embarques se generan desde el menú de acciones de un Cierre Comercial (&quot;Solicitar espacio&quot;).
       </p>
-      <div className='max-w-[220px] space-y-1.5'>
+      <div className='flex flex-wrap items-end gap-3'>
+      <div className='w-[220px] space-y-1.5'>
         <Label className='text-[10.5px] tracking-wide uppercase'>Estado</Label>
         <Select
           value={params.estado || 'TODOS'}
@@ -74,6 +78,8 @@ export function EmbarqueListingClient() {
             ))}
           </SelectContent>
         </Select>
+      </div>
+      <FiltroEspecie value={params.especieId} onChange={(especieId) => setParams({ especieId, page: 1 })} />
       </div>
       <DataTable table={table}>
         <DataTableToolbar table={table} />

@@ -81,6 +81,8 @@ export const solicitudListQuerySchema = z.object({
   usuarioAsignadoId: z.string().optional(),
   fechaDesde: z.string().date().optional(),
   fechaHasta: z.string().date().optional(),
+  // Filtro por especie del listado (2026-12-09).
+  especieId: z.coerce.number().int().positive().optional(),
 })
 
 // Línea de defecto del cierre (2026-10-13): grupo + defecto + valor. El rango

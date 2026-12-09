@@ -1,5 +1,6 @@
 'use client'
 
+import { textoEspecies } from '@/components/shared/filtro-especie'
 import type { ColumnDef } from '@tanstack/react-table'
 import { DataTableColumnHeader } from '@/components/ui/table/data-table-column-header'
 import { Badge } from '@/components/ui/badge'
@@ -151,7 +152,7 @@ export const ordenCompraColumns: ColumnDef<OrdenCompraListItem>[] = [
     id: 'especies',
     header: 'Especie(s)',
     cell: ({ row }) => (
-      <span className='text-sm'>{row.original.especies?.map((e) => e.descripcion).join(', ') || '—'}</span>
+      <span className='text-sm'>{textoEspecies(row.original.especies)}</span>
     ),
     size: 140,
   },

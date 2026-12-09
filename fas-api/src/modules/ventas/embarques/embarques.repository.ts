@@ -159,6 +159,7 @@ export async function listEmbarques(
   estado?: string,
   sort?: string,
   temporadaId?: number,
+  especieId?: number,
 ) {
   const where: Prisma.EmbarqueWhereInput = {
     eliminadoEn: null,
@@ -167,6 +168,7 @@ export async function listEmbarques(
     // X-Temporada-Id manda sobre ?temporadaId= (2026-11-16, TEC-R1-001).
     ...filtroTemporadaActiva(temporadaId),
     ...whereEstadoListado(estado),
+    ...(especieId ? { notaVenta: { detalles: { some: { eliminadoEn: null, especieId } } } } : {}),
   }
   const [data, total] = await Promise.all([
     prisma.embarque.findMany({

@@ -56,7 +56,7 @@ const LOCK_NAMESPACE_RECEPCION = 490237
 // carga de Excel concurrente generaba stock.
 const LOCK_NAMESPACE_RECEPCION_PROCESO = 490238
 
-export async function listRecepciones(page: number, limit: number, plantaId?: number, origen?: string, estado?: string, temporadaId?: number) {
+export async function listRecepciones(page: number, limit: number, plantaId?: number, origen?: string, estado?: string, temporadaId?: number, especieId?: number) {
   const where = {
     eliminadoEn: null,
     // La cabecera X-Temporada-Id manda (2026-11-16, TEC-R1-001).
@@ -64,6 +64,16 @@ export async function listRecepciones(page: number, limit: number, plantaId?: nu
     ...(plantaId ? { plantaId } : {}),
     ...(origen ? { origen: origen as 'COMPRA' | 'PROCESO' } : {}),
     ...(estado ? { estado: estado as 'CARGADA' | 'VALIDADA' | 'RECHAZADA' } : {}),
+    // Especie (2026-12-09): la de los documentos de referencia — líneas de la
+    // OC (COMPRA) o detalle de los Instructivos (PROCESO).
+    ...(especieId
+      ? {
+          OR: [
+            { ordenCompra: { lineas: { some: { eliminadoEn: null, especieId } } } },
+            { instructivos: { some: { instructivo: { detalle: { some: { especieId } } } } } },
+          ],
+        }
+      : {}),
   }
 
   const [data, total] = await Promise.all([
@@ -71,8 +81,26 @@ export async function listRecepciones(page: number, limit: number, plantaId?: nu
       where,
       include: {
         // Productor (2026-12-09): el de la OC o los de los Instructivos.
-        ordenCompra: { select: { id: true, numero: true, entidadProductor: { select: { id: true, descripcion: true } } } },
-        instructivos: { select: { instructivo: { select: { id: true, entidadProductor: { select: { id: true, descripcion: true } } } } } },
+        // Especies (2026-12-09): de las líneas de la OC o del detalle de los Instructivos.
+        ordenCompra: {
+          select: {
+            id: true,
+            numero: true,
+            entidadProductor: { select: { id: true, descripcion: true } },
+            lineas: { where: { eliminadoEn: null }, select: { especie: { select: { id: true, descripcion: true } } } },
+          },
+        },
+        instructivos: {
+          select: {
+            instructivo: {
+              select: {
+                id: true,
+                entidadProductor: { select: { id: true, descripcion: true } },
+                detalle: { select: { especie: { select: { id: true, descripcion: true } } } },
+              },
+            },
+          },
+        },
         planta: { select: entidadSelect },
         // QA-RCV-002: mismo motivo que includeDetalle — el listado también
         // debe poder bloquear el botón "Eliminar" por fila.
@@ -85,7 +113,20 @@ export async function listRecepciones(page: number, limit: number, plantaId?: nu
     prisma.recepcion.count({ where }),
   ])
 
-  return { data, total }
+  return {
+    data: data.map(({ ordenCompra, instructivos, ...r }) => {
+      const especies = new Map<number, { id: number; descripcion: string }>()
+      for (const l of ordenCompra?.lineas ?? []) especies.set(l.especie.id, l.especie)
+      for (const i of instructivos) for (const d of i.instructivo.detalle) especies.set(d.especie.id, d.especie)
+      return {
+        ...r,
+        ordenCompra: ordenCompra ? { id: ordenCompra.id, numero: ordenCompra.numero, entidadProductor: ordenCompra.entidadProductor } : null,
+        instructivos: instructivos.map((i) => ({ instructivo: { id: i.instructivo.id, entidadProductor: i.instructivo.entidadProductor } })),
+        especies: [...especies.values()].sort((a, b) => a.id - b.id),
+      }
+    }),
+    total,
+  }
 }
 
 export async function getRecepcionById(id: number) {

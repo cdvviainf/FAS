@@ -50,6 +50,8 @@ export interface InstructivoEmbalajeListItem {
   fechaInicioPrograma: string
   temporadaId: number | null
   creadoEn: string
+  // Especies distintas del detalle (solo el listado, 2026-12-09).
+  especies?: { id: number; descripcion: string }[]
 }
 
 export interface InstructivoEmbalajeDetalle extends InstructivoEmbalajeListItem {
@@ -97,6 +99,7 @@ export interface InstructivoEmbalajeListFilters {
   temporadaId?: number
   // 2026-11-30: excluir los asociados a una Orden de Compra (Recepción de Proceso).
   sinOrdenCompra?: boolean
+  especieId?: number
 }
 
 export interface InstructivoEmbalajeUpdateInput {

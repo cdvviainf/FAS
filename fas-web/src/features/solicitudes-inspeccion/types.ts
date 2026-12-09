@@ -260,4 +260,5 @@ export interface SolicitudListFilters {
   usuarioAsignadoId?: string
   fechaDesde?: string
   fechaHasta?: string
+  especieId?: number
 }

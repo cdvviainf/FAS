@@ -43,7 +43,8 @@ const MANTENEDORES: MantenedorConfig[] = [
   { modelo: 'grupoDefecto', prefixRuta: 'grupos-defecto', label: 'Grupo de Defecto', itemCodigo: 'CONFIG_GRUPOS_DEFECTO' },
   // Sin FK
   { modelo: 'region', prefixRuta: 'regiones', label: 'Región', itemCodigo: 'CONFIG_REGIONES' },
-  { modelo: 'especie', prefixRuta: 'especies', label: 'Especie', itemCodigo: 'CONFIG_ESPECIES', schemaKey: 'especie' },
+  // Lectura para el filtro por especie de los listados (2026-12-09).
+  { modelo: 'especie', prefixRuta: 'especies', label: 'Especie', itemCodigo: 'CONFIG_ESPECIES', schemaKey: 'especie', lecturaItemsAdicionales: ['COMPRAS_OC', 'COMPRAS_INSTRUCTIVO', 'COMPRAS_RECEPCION', 'COMPRAS_SOLICITUDES', 'CAL_SOLICITUDES', 'VENTAS_NV', 'VENTAS_EMBARQUES'] },
   // Con FK
   { modelo: 'provincia', prefixRuta: 'provincias', label: 'Provincia', itemCodigo: 'CONFIG_PROVINCIAS', schemaKey: 'provincia' },
   { modelo: 'comuna', prefixRuta: 'comunas', label: 'Comuna', itemCodigo: 'CONFIG_COMUNAS', schemaKey: 'comuna' },

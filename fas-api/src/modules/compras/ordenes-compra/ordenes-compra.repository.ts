@@ -65,13 +65,14 @@ const includeDetalle = {
   },
 }
 
-export async function listOrdenesCompra(page: number, limit: number, entidadProductorId?: number, estado?: string, temporadaId?: number) {
+export async function listOrdenesCompra(page: number, limit: number, entidadProductorId?: number, estado?: string, temporadaId?: number, especieId?: number) {
   const where = {
     eliminadoEn: null,
     // La cabecera X-Temporada-Id manda (2026-11-16, TEC-R1-001).
     ...filtroTemporadaActiva(temporadaId),
     ...(entidadProductorId ? { entidadProductorId } : {}),
     ...(estado ? { estado: estado as 'BORRADOR' | 'EMITIDA' | 'RECEPCIONADA' } : {}),
+    ...(especieId ? { lineas: { some: { eliminadoEn: null, especieId } } } : {}),
   }
 
   const [data, total] = await Promise.all([

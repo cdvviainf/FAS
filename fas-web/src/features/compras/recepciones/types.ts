@@ -68,6 +68,8 @@ export interface RecepcionListItem {
   tienePallets: boolean
   editable: boolean
   temporadaId: number | null
+  // Especies de la OC o de los Instructivos (solo el listado, 2026-12-09).
+  especies?: { id: number; descripcion: string }[]
 }
 
 // Instructivos de Embalaje seleccionados (modo PROCESO, 2026-09-01) —

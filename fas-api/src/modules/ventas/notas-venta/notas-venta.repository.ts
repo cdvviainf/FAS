@@ -128,10 +128,11 @@ async function resolverResumenReserva(notaVentaIds: number[]): Promise<Map<numbe
   return resumenPorNota
 }
 
-export async function listNotasVenta(page: number, limit: number, clienteId?: number, temporadaId?: number) {
+export async function listNotasVenta(page: number, limit: number, clienteId?: number, temporadaId?: number, especieId?: number) {
   const where = {
     eliminadoEn: null,
     ...(clienteId ? { clienteId } : {}),
+    ...(especieId ? { detalles: { some: { eliminadoEn: null, especieId } } } : {}),
     // La cabecera X-Temporada-Id manda (2026-11-16, TEC-R1-001).
     ...filtroTemporadaActiva(temporadaId),
   }

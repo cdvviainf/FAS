@@ -143,6 +143,8 @@ function buildWhere(filters: SolicitudListFilters): Prisma.SolicitudInspeccionWh
   return {
     eliminadoEn: null,
     ...(filters.estado ? { estado: filters.estado } : {}),
+    // Filtro por especie del listado (2026-12-09): alguna línea de esa especie.
+    ...(filters.especieId ? { lineas: { some: { especieId: filters.especieId } } } : {}),
     // La cabecera X-Temporada-Id manda (2026-11-16, TEC-R1-001).
     ...filtroTemporadaActiva(filters.temporadaId),
     ...(filters.entidadProductorId ? { entidadProductorId: filters.entidadProductorId } : {}),

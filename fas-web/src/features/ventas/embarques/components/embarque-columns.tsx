@@ -1,5 +1,6 @@
 'use client'
 
+import { textoEspecies } from '@/components/shared/filtro-especie'
 import Link from 'next/link'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -202,7 +203,7 @@ export const embarqueColumns: ColumnDef<Embarque>[] = [
     id: 'especies',
     header: 'Especie(s)',
     cell: ({ row }) => (
-      <span className='text-sm'>{row.original.especies?.map((e) => e.descripcion).join(', ') || '—'}</span>
+      <span className='text-sm'>{textoEspecies(row.original.especies)}</span>
     ),
     size: 140,
   },

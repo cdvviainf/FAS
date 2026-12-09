@@ -23,6 +23,7 @@ export const solicitudesService = {
     if (filters.usuarioAsignadoId) sp.usuarioAsignadoId = filters.usuarioAsignadoId
     if (filters.fechaDesde) sp.fechaDesde = filters.fechaDesde
     if (filters.fechaHasta) sp.fechaHasta = filters.fechaHasta
+    if (filters.especieId) sp.especieId = String(filters.especieId)
     return api.get('calidad/solicitudes', { searchParams: sp }).json()
   },
 

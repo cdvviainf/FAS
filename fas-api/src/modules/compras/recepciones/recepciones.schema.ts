@@ -86,6 +86,8 @@ export const recepcionListQuerySchema = z.object({
   origen: z.enum(['COMPRA', 'PROCESO']).optional(),
   estado: z.enum(['CARGADA', 'VALIDADA', 'RECHAZADA']).optional(),
   temporadaId: z.coerce.number().int().positive().optional(),
+  // Filtro por especie del listado (2026-12-09).
+  especieId: z.coerce.number().int().positive().optional(),
 })
 
 // Descarga del formato base guiado por la OC (2026-10-14): template + OC +

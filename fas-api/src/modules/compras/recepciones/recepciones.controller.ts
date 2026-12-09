@@ -24,8 +24,8 @@ export async function descargarFormatoBaseOc(req: FastifyRequest, reply: Fastify
 }
 
 export async function list(req: FastifyRequest, reply: FastifyReply) {
-  const { page, limit, plantaId, origen, estado, temporadaId } = recepcionListQuerySchema.parse(req.query)
-  const result = await service.listarRecepciones(page, limit, plantaId, origen, estado, temporadaId)
+  const { page, limit, plantaId, origen, estado, temporadaId, especieId } = recepcionListQuerySchema.parse(req.query)
+  const result = await service.listarRecepciones(page, limit, plantaId, origen, estado, temporadaId, especieId)
   return reply.send(result)
 }
 

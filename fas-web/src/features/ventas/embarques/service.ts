@@ -18,7 +18,7 @@ import type {
 } from './types'
 
 export const embarquesService = {
-  async list(params: { notaVentaId?: number; page?: number; limit?: number; estado?: string; sort?: string; temporadaId?: number } = {}): Promise<EmbarqueListResponse> {
+  async list(params: { notaVentaId?: number; page?: number; limit?: number; estado?: string; sort?: string; temporadaId?: number; especieId?: number } = {}): Promise<EmbarqueListResponse> {
     const sp: Record<string, string> = {}
     if (params.notaVentaId) sp.notaVentaId = String(params.notaVentaId)
     if (params.page) sp.page = String(params.page)
@@ -26,6 +26,7 @@ export const embarquesService = {
     if (params.estado) sp.estado = params.estado
     if (params.sort) sp.sort = params.sort
     if (params.temporadaId) sp.temporadaId = String(params.temporadaId)
+    if (params.especieId) sp.especieId = String(params.especieId)
     return api.get('ventas/embarques', { searchParams: sp }).json()
   },
 

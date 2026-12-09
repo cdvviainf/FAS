@@ -70,6 +70,8 @@ export const instructivoEmbalajeListQuerySchema = z.object({
   // 2026-11-30: true = excluir los vinculados a una Orden de Compra (selector
   // de la Recepción de Proceso). Enum explícito: z.coerce.boolean('false') = true.
   sinOrdenCompra: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
+  // Filtro por especie del listado (2026-12-09).
+  especieId: z.coerce.number().int().positive().optional(),
 })
 
 export type InstructivoEmbalajeCreateBody = z.infer<typeof instructivoEmbalajeCreateSchema>
