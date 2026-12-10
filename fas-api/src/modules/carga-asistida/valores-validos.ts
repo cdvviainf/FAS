@@ -1,17 +1,19 @@
 import type { ValoresValidosCampo, ValorValido } from '@agtechlive/data-norm'
 import * as repo from './carga-asistida.repository.js'
 
-// Valores válidos de la sesión de revisión (Docs/carga-asistida/fas-integracion.md
-// §5.2): FAS envía SIEMPRE todas las listas de los campos CODIGO, armadas desde
-// su base y para la empresa de la sesión (una sola Aplicación DataNorm para
-// todas las empresas: la fuente de maestros no distingue empresas).
+// Valores válidos de la sesión de revisión (Docs/carga-asistida/
+// fas-integracion.md §5.2): FAS envía SIEMPRE todas las listas de los campos
+// CODIGO, armadas desde su base y para la empresa de la sesión (una sola
+// Aplicación DataNorm para todas las empresas: la fuente de maestros no
+// distingue empresas).
 //
 // - PRODUCTOR: predios con CSG de los productores esperados (D12).
-// - COMPRA: lo que permite la OC (especie, variedad, categoría, calibre,
-//   embalaje, etiqueta) — fuera de la OC es error estructural del motor.
-// - PROCESO: maestros completos — la diferencia con los Instructivos es solo
-//   una advertencia, así que no se restringe.
-// - Notas, packings (y etiquetas en PROCESO): maestros completos.
+// - Fruta y embalaje (especie, variedad, categoría, calibre, embalaje,
+//   etiqueta): lo que traen las líneas de la referencia — la OC en COMPRA o los
+//   Instructivos de Embalaje en PROCESO (2026-12-09: PROCESO también se
+//   restringe). En la grilla solo se puede elegir eso, y una lista de un solo
+//   valor permite que DataNorm lo determine.
+// - Notas y packings: maestros completos.
 
 const MAX_VALORES = 5000
 
@@ -33,15 +35,50 @@ function lista(campo: string, registros: Registro[], ambito?: Record<string, str
   return { campo, ...(ambito ? { ambito } : {}), valores }
 }
 
+type LineaReferencia = repo.ReferenciaParaValores['lineas'][number]
+type Basico = { id: number; codigo: string; descripcion: string }
+
+// Etiquetas que permite una línea: la de la línea; si no la fija (OC
+// histórica), las del artículo.
+export function etiquetasDeLinea(l: LineaReferencia): Basico[] {
+  if (l.etiqueta) return [l.etiqueta]
+  const art = l.articulo
+  if (!art) return []
+  return [art.etiqueta, ...art.etiquetasAdicionales.map((a) => a.etiqueta)].filter(noNulo)
+}
+
+/** Registros que permite la referencia por campo; variedad/categoría/calibre, dentro de una especie. */
+export function permitidosDeReferencia(lineas: LineaReferencia[], campo: string, especieId?: number): Basico[] {
+  const deLaEspecie = especieId === undefined ? lineas : lineas.filter((l) => l.especie?.id === especieId)
+  switch (campo) {
+    case 'ESPECIE':
+      return dedupe(lineas.map((l) => l.especie).filter(noNulo))
+    case 'VARIEDAD':
+      return dedupe(deLaEspecie.map((l) => l.variedad).filter(noNulo))
+    case 'CATEGORIA':
+      return dedupe(deLaEspecie.map((l) => l.categoria).filter(noNulo))
+    case 'CALIBRE':
+      return dedupe(deLaEspecie.flatMap((l) => l.calibres.map((c) => c.calibre)).filter(noNulo))
+    case 'ARTICULO':
+      return dedupe(lineas.map((l) => l.articulo).filter(noNulo))
+    case 'ETIQUETA':
+      return dedupe(lineas.flatMap(etiquetasDeLinea))
+    default:
+      return []
+  }
+}
+
+export const CAMPOS_DE_REFERENCIA = ['ESPECIE', 'VARIEDAD', 'CATEGORIA', 'CALIBRE', 'ARTICULO', 'ETIQUETA'] as const
+
 export async function armarValoresValidos(ref: {
-  origen: 'COMPRA' | 'PROCESO'
   ordenCompraId: number | null
+  instructivoIds: number[]
   productorIds: number[]
 }): Promise<ValoresValidosCampo[]> {
-  const [maestros, predios, oc] = await Promise.all([
+  const [maestros, predios, referencia] = await Promise.all([
     repo.getMaestrosFruta(),
     repo.getPrediosConCsg(ref.productorIds),
-    ref.origen === 'COMPRA' && ref.ordenCompraId ? repo.getOcParaValores(ref.ordenCompraId) : Promise.resolve(null),
+    repo.getReferenciaParaValores(ref.ordenCompraId, ref.instructivoIds),
   ])
 
   const listas: (ValoresValidosCampo | null)[] = []
@@ -56,31 +93,21 @@ export async function armarValoresValidos(ref: {
   listas.push(lista('NOTA_CONDICION', maestros.notasCondicion))
   listas.push(lista('PACKING', maestros.packings))
 
-  if (oc) {
-    const lineas = oc.lineas
-    const especies = lineas.map((l) => l.especie).filter((e): e is NonNullable<typeof e> => !!e)
+  if (referencia && referencia.lineas.length > 0) {
+    const lineas = referencia.lineas
+    const especies = permitidosDeReferencia(lineas, 'ESPECIE')
     listas.push(lista('ESPECIE', especies))
-    for (const especie of dedupe(especies)) {
-      const deLaEspecie = lineas.filter((l) => l.especie?.id === especie.id)
+    for (const especie of especies) {
       const ambito = { ESPECIE: especie.codigo }
-      listas.push(lista('VARIEDAD', deLaEspecie.map((l) => l.variedad).filter(noNulo), ambito))
-      listas.push(lista('CATEGORIA', deLaEspecie.map((l) => l.categoria).filter(noNulo), ambito))
-      listas.push(lista('CALIBRE', deLaEspecie.flatMap((l) => l.calibres.map((c) => c.calibre)).filter(noNulo), ambito))
+      for (const campo of ['VARIEDAD', 'CATEGORIA', 'CALIBRE'] as const) {
+        listas.push(lista(campo, permitidosDeReferencia(lineas, campo, especie.id), ambito))
+      }
     }
-    listas.push(lista('ARTICULO', lineas.map((l) => l.articulo).filter(noNulo)))
-    // Etiqueta de la línea; si la línea no la fija (OC histórica), las del artículo.
-    listas.push(
-      lista(
-        'ETIQUETA',
-        lineas.flatMap((l) => {
-          if (l.etiqueta) return [l.etiqueta]
-          const art = l.articulo
-          if (!art) return []
-          return [art.etiqueta, ...art.etiquetasAdicionales.map((a) => a.etiqueta)].filter(noNulo)
-        }),
-      ),
-    )
+    listas.push(lista('ARTICULO', permitidosDeReferencia(lineas, 'ARTICULO')))
+    listas.push(lista('ETIQUETA', permitidosDeReferencia(lineas, 'ETIQUETA')))
   } else {
+    // Sin referencia con líneas (no debería ocurrir: la Recepción exige OC o
+    // Instructivos): maestros completos; el motor rechaza lo que no cuadre.
     listas.push(lista('ESPECIE', maestros.especies))
     for (const especie of maestros.especies) {
       const ambito = { ESPECIE: especie.codigo }

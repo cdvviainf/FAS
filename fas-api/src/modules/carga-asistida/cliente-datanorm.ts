@@ -44,6 +44,7 @@ type FabricaCliente = (config: ConfigExtraccion) => Pick<
   ClienteDataNorm,
   | 'crearSesionRevision'
   | 'obtenerSesionRevision'
+  | 'obtenerExtraccion'
   | 'cancelarSesionRevision'
   | 'listarFormatos'
   | 'cambiarEstadoFormato'

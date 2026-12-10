@@ -15,6 +15,8 @@ import { productoresEsperadosRecepcion } from '../compras/recepciones/recepcione
 import { clienteDataNorm, espacioDeEmpresa, obtenerConfigExtraccion, type ConfigExtraccion } from './cliente-datanorm.js'
 import { armarValoresValidos } from './valores-validos.js'
 import { validarEnSeco } from './validar-en-seco.js'
+import { clasificarNoReconocidos, lecturasDeResultado, type Lecturas } from './clasificar-no-reconocidos.js'
+import { logger } from '../../lib/logger.js'
 import { generarExcelSistema, TEMPLATE_SISTEMA } from './excel-sistema.js'
 import { encolarCargaLineas } from './carga-asistida.queue.js'
 
@@ -83,7 +85,7 @@ export async function crearORetomarSesion(recepcionId: number, userId: string) {
 
   const instructivoIds = recepcion.instructivos.map((i) => i.instructivo.id)
   const productorIds = await productoresEsperadosRecepcion(recepcion.ordenCompraId, instructivoIds)
-  const valoresValidos = await armarValoresValidos({ origen: recepcion.origen, ordenCompraId: recepcion.ordenCompraId, productorIds })
+  const valoresValidos = await armarValoresValidos({ ordenCompraId: recepcion.ordenCompraId, instructivoIds, productorIds })
   const predios = valoresValidos.find((v) => v.campo === 'PRODUCTOR')
   if (!predios || predios.valores.length === 0) {
     throw new ValidationError('Los productores de la OC o de los Instructivos no tienen predios con CSG: complete el CSG en la ficha del Productor')
@@ -244,6 +246,73 @@ async function verificar<T>(lector: () => Promise<T>): Promise<T> {
   }
 }
 
+// ─── Lo leído y no reconocido (§5.1.c) ──────────────────────────────────────
+// DataNorm no manda en la validación lo que leyó del archivo: se toma del
+// resultado de la extracción de la revisión (no cambia durante la revisión,
+// así que se guarda en memoria por revisión). Es una ayuda: si DataNorm no
+// responde a tiempo, la validación sigue sin ella (el webhook tiene 10 s).
+
+const LECTURAS_TTL_MS = 3 * 60 * 60_000
+const LECTURAS_MAX = 300
+const LECTURAS_TIEMPO_LIMITE_MS = 4_000
+const cacheLecturas = new Map<string, { en: number; lecturas: Lecturas }>()
+
+async function conTiempoLimite<T>(promesa: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const limite = new Promise<never>((_, rechazar) => {
+    timer = setTimeout(() => rechazar(new Error(`DataNorm no respondió en ${ms} ms`)), ms)
+  })
+  try {
+    return await Promise.race([promesa, limite])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function lecturasDeRevision(config: ConfigExtraccion, sesionRevisionId: string): Promise<Lecturas> {
+  const guardada = cacheLecturas.get(sesionRevisionId)
+  if (guardada && Date.now() - guardada.en < LECTURAS_TTL_MS) return guardada.lecturas
+  try {
+    const lecturas = await conTiempoLimite(
+      (async () => {
+        const cliente = clienteDataNorm(config)
+        const revision = await cliente.obtenerSesionRevision(sesionRevisionId)
+        if (revision.extraccionId == null) return null
+        const extraccion = await cliente.obtenerExtraccion(revision.extraccionId)
+        return extraccion.estado === 'COMPLETADA' && extraccion.resultado ? lecturasDeResultado(extraccion.resultado) : null
+      })(),
+      LECTURAS_TIEMPO_LIMITE_MS,
+    )
+    if (!lecturas) return new Map()
+    if (cacheLecturas.size >= LECTURAS_MAX) {
+      const ahora = Date.now()
+      for (const [id, v] of cacheLecturas) if (ahora - v.en >= LECTURAS_TTL_MS) cacheLecturas.delete(id)
+      if (cacheLecturas.size >= LECTURAS_MAX) cacheLecturas.delete(cacheLecturas.keys().next().value!)
+    }
+    cacheLecturas.set(sesionRevisionId, { en: Date.now(), lecturas })
+    return lecturas
+  } catch (err) {
+    logger.warn({ sesionRevisionId, err: mensajeDataNorm(err) }, 'Carga asistida: no se pudo leer la extracción para clasificar lo no reconocido')
+    return new Map()
+  }
+}
+
+async function clasificarLoNoReconocido(
+  config: ConfigExtraccion,
+  sesionRevisionId: string,
+  recepcion: Awaited<ReturnType<typeof recepcionesService.obtenerRecepcion>>,
+  filas: DatosRevisados['filas'],
+) {
+  const lecturas = await lecturasDeRevision(config, sesionRevisionId)
+  if (lecturas.size === 0) return { errores: [], advertencias: [] }
+  const instructivoIds = recepcion.instructivos.map((i) => i.instructivo.id)
+  const [referencia, productoresEsperados] = await Promise.all([
+    repo.getReferenciaParaValores(recepcion.ordenCompraId, instructivoIds),
+    productoresEsperadosRecepcion(recepcion.ordenCompraId, instructivoIds),
+  ])
+  return clasificarNoReconocidos(filas, lecturas, { referencia, productoresEsperados })
+}
+
 export async function webhookValidacion(cuerpo: Buffer, firma: string | undefined) {
   const sesionRevisionId = leerIdSinVerificar(cuerpo)
   const empresaId = await fijarEmpresaDeRevision(sesionRevisionId)
@@ -265,7 +334,8 @@ export async function webhookValidacion(cuerpo: Buffer, firma: string | undefine
   if (!(await recepcionesService.admiteCarga(recepcion))) {
     respuesta = { errores: [{ mensaje: 'La Recepción ya fue procesada: no admite una nueva carga de líneas' }], advertencias: [] }
   } else {
-    respuesta = await validarEnSeco(recepcionesService.paraMotor(recepcion), solicitud.filas, await csgsEsperados(recepcion))
+    const [csgs, previos] = await Promise.all([csgsEsperados(recepcion), clasificarLoNoReconocido(config, solicitud.id, recepcion, solicitud.filas)])
+    respuesta = await validarEnSeco(recepcionesService.paraMotor(recepcion), solicitud.filas, csgs, previos)
   }
   await repo.updateSesion(
     sesion.id,

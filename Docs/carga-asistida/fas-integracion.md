@@ -6,7 +6,7 @@
 > | **Estado del spec** | 📝 Borrador para implementación — Etapas 1 y 2 aprobadas (2026-11-29). Etapa 1 reescrita al modelo DataNorm 1.R/1.I (2026-12-08) |
 > | **Estado de implementación** | 🟡 Etapa 1 web implementada (2026-12-08, en QA). Etapa 2 (Asistente) no iniciada |
 > | **Arquitectura** | `viain-ia/Docs/00-arquitectura.md` (repositorio hermano `../viain-ia`). Los servicios se especifican en `viain-ia/Docs/servicio-extraccion.md` (DataNorm: §5.4 fuente de maestros, §5.5 revisión incrustable, §5.6 asistente de instalación) y `viain-ia/Docs/servicio-asistente.md`. **Este documento cubre solo lo que cambia en FAS.** |
-> | **Paquete** | `@agtechlive/data-norm` **0.6.0** (npm público): `ClienteDataNorm` en `fas-api`; `@agtechlive/data-norm/navegador` (`abrirRevision`) en `fas-web` |
+> | **Paquete** | `@agtechlive/data-norm` **^0.7.0** (npm público; 0.7.0 agrega la fuente de celda `DETERMINADO` y el `tipo` de los mensajes de validación): `ClienteDataNorm` en `fas-api`; `@agtechlive/data-norm/navegador` (`abrirRevision`) en `fas-web` |
 > | **Backend** | `fas-api` · nuevo módulo `src/modules/carga-asistida/` + `src/modules/oauth/` + plugin `asistente-auth` · catálogo de la API externa (`externo.catalogo.ts`) |
 > | **Frontend** | `fas-web` · `src/app/dashboard/compras/recepciones/…` y `src/app/dashboard/configuracion/carga-asistida/` (la grilla de revisión **no** vive en FAS: es la pantalla incrustable de DataNorm; la PWA tampoco: es del Servicio Asistente) |
 > | **Verificado contra código** | 2026-12-08 (commit `f248f39`) |
@@ -155,6 +155,29 @@ El Asistente no usa la pantalla de DataNorm: FAS llama directamente a la extracc
 3. Se aplica §5.1 sobre el resultado. Campos que la OC fija con un solo valor → `fuente = OC`.
 4. Los errores y advertencias se convierten en faltantes, en este orden: OC → planta/dirección → columnas faltantes completas (`COMPLETAR_COLUMNA`) → celdas con confianza `MEDIA`/`BAJA` en campos críticos (`CONFIRMAR_VALOR`) → advertencias (`ACEPTAR_ADVERTENCIAS`). Con faltantes → `FALTAN_DATOS`; sin faltantes → `PROPUESTA`.
 
+#### 5.1.c Lo leído y no reconocido (2026-12-09)
+
+Como las listas van acotadas a la referencia (§5.2), un valor que existe en el maestro pero no en la OC o los Instructivos le llega a DataNorm igual que uno inexistente: la celda queda vacía con lo leído en `textoOriginal`, y el webhook de validación solo recibe el valor vacío. Para que el usuario sepa **por qué**, el webhook de validación (no la carga, §5.4) hace antes de §5.1.2:
+
+1. **Lecturas:** con `obtenerSesionRevision` toma el `extraccionId` y con `obtenerExtraccion` las celdas `CODIGO` sin valor y con `textoOriginal` (`lecturasDeResultado`). Se guardan en memoria por sesión de revisión (3 h; la extracción no cambia durante la revisión). Es una ayuda: si DataNorm no responde en 4 s, la validación sigue sin ella (el webhook tiene 10 s).
+2. **Clasificación** (`clasificar-no-reconocidos.ts`), por cada celda que **sigue vacía** en la fila revisada (`filas[i].origen` → fila de la extracción; las filas agregadas por el usuario no se clasifican). Lo leído se busca en los **maestros completos** con las mismas `find*ByTexto` del motor (variedad, categoría y calibre dentro de la especie de la fila):
+
+| Resultado | Mensaje (prefijo estable) |
+|---|---|
+| Existe en el maestro pero la referencia no lo permite | `No coincide con la OC OC-2026-0012: …` / `No coincide con los Instructivos 15, 16: …`, con los valores permitidos |
+| No existe en el maestro | `No existe en el maestro: …` |
+| Existe y está permitido (p. ej. por un código equivalente que DataNorm no conoce) | `Revisar: … corresponde a «X» (código): elíjalo en la celda.` |
+| Predio de otro productor / CSG compartido | `No coincide con …: «CSG» es de <productor>, que no es productor de …` |
+
+3. Campos **obligatorios** → errores; **opcionales** (notas, etiqueta) → advertencias ("si la deja vacía, se carga sin este dato"). Un error clasificado **reemplaza** el error del motor sobre la misma celda (que solo diría "falta"); nunca se descarta un error del motor por una advertencia.
+4. Los errores del motor también llevan prefijo: los estructurales contra la OC (Etapa 3c) `No coincide con la OC: …`; los de maestros inexistentes (3a) `No existe en el maestro: …`.
+
+5. **Tipo del mensaje** (0.7.0): `validarEnSeco` agrega a cada mensaje el `tipo` deducido de su prefijo (`tipoMensaje`): `No existe en el maestro` → `NO_EXISTE`; `No coincide con` → `NO_COINCIDE_REFERENCIA`; `Revisar` → `REVISAR`. Un mensaje sin prefijo conocido (p. ej. "Falta el N° de Pallet") va sin `tipo` (genérico). DataNorm usa el tipo para el color, la leyenda y el texto bajo la celda. Las advertencias aceptadas se siguen comparando solo por `mensaje`.
+
+Celdas con `fuente: 'DETERMINADO'` (0.7.0): DataNorm completa una celda `CODIGO` sin dato cuando la lista de su ámbito tiene una sola opción (`confianza: 'ALTA'`). FAS no distingue por fuente: el valor se valida y se carga como cualquier otro.
+
+Los colores distintos por tipo de mensaje, y que el usuario vea el porqué al abrir la grilla y no solo al validar, son de DataNorm: ver `requerimientos-datanorm.md`.
+
 ### 5.2 Etapa 1 — Pantalla web de Recepción
 
 **Pasos 1 a 4: cabecera, en FAS (común a carga manual y asistida).** Es el formulario de Nueva Recepción de hoy, con la mejora de planta del paso 4:
@@ -181,9 +204,9 @@ El Asistente no usa la pantalla de DataNorm: FAS llama directamente a la extracc
      - `contexto = { ambito: { ESPECIE: <código> }, usuarioRef: <usuarioId> }`: el ámbito solo si las líneas de la OC (o el detalle de los Instructivos) tienen **una sola** especie; con varias, solo `usuarioRef`. La clave `ESPECIE` es la misma del ámbito de las listas;
      - `valoresValidos` **solo** para lo que no sale de la fuente de maestros o debe acotarse por la referencia (la lista de la sesión tiene prioridad sobre la fuente):
        - `PRODUCTOR` (predio de la fila): los **predios con CSG de los productores esperados**, uno por CSG distinto, con `codigo = CSG` y `descripcion = nombre CSG`. La grilla solo ofrece predios válidos, y un CSG de otro productor queda sin reconocer;
-       - COMPRA: los valores que permite la OC para especie, variedad, calibre, categoría y embalaje (mismo cálculo que `GET /recepciones/formato-base-oc`);
-       - PROCESO: **los maestros completos** — en PROCESO la diferencia con los Instructivos es solo una advertencia, así que no se restringe.
-       - Notas de calidad/condición, packings (y etiquetas en PROCESO): maestros completos de la empresa.
+       - COMPRA: los valores que permite la OC para especie, variedad, calibre, categoría, embalaje y etiqueta (mismo cálculo que `GET /recepciones/formato-base-oc`);
+       - PROCESO: los valores que traen **los Instructivos de Embalaje** de la Recepción (especie, variedad, categoría, calibres, embalaje y etiqueta del detalle), igual que la OC (**decisión 2026-12-09**, supersede "maestros completos"). En la grilla solo se puede elegir lo de la referencia, y una lista de un solo valor permite que DataNorm lo determine. Una combinación de valores permitidos que no calza con ninguna línea del Instructivo sigue siendo **advertencia** del motor;
+       - Notas de calidad/condición y packings: maestros completos de la empresa.
        - **Siempre se envían todas las listas** (decisión 2026-12-08): hay una sola Aplicación DataNorm para todas las empresas y su fuente de maestros no sabe de qué empresa es cada espacio. Las listas por especie van con `ambito: { ESPECIE: <código> }`.
 
      Guarda `sesionRevisionId` y `revisionVenceEn` y responde `{ id, codigo, url, token, venceEn }`. **El `token` no se persiste en FAS** (DataNorm lo entrega una sola vez): viaja solo en esta respuesta al navegador del creador.
@@ -421,6 +444,8 @@ Se agregan al catálogo `MAESTROS_CATALOGO` (grupo `Fruta`):
 | D12 | Identificación del productor en las filas | ✅ Resuelta (2026-12-08): el archivo trae siempre el **predio** (CSG), nunca la entidad; FAS lo resuelve a entidad + predio con los productores esperados. Error solo si el CSG está en dos o más productores esperados (PROCESO) o si no identifica un predio (§5.1) | 1.4 |
 | D13 | Flujo web | ✅ Resuelta (2026-12-08): la cabecera (modo, OC o Instructivos, planta, dirección, fecha) se crea primero en FAS, como hoy; después se elige Carga manual o Carga asistida, que abre DataNorm en una ventana sobre la Recepción y solo carga las líneas | 1.4 |
 | D14 | Planta sugerida y lista acotada | ✅ Resuelta (2026-12-08): relación **física y editable** `ProductorPlanta` (tabla N:M, soft delete), administrada en la ficha del Productor, con backfill desde las Recepciones; se preselecciona el productor si también es planta; "Ver todas" para no bloquear; dirección por defecto preseleccionada | 1.4 |
+| D15 | Listas de la revisión en PROCESO | ✅ Resuelta (2026-12-09): se acotan a lo que traen los Instructivos de Embalaje, igual que la OC en COMPRA (§5.2); la combinación que no calza con una línea sigue siendo advertencia | 1.R |
+| D16 | Ajustes de la grilla tras las primeras pruebas (Determinado, tablas dinámicas, colores por tipo de mensaje, resumen de cajas, descripción en vez de código, edición tipo Excel) | ✅ Resuelta (2026-12-09): son de DataNorm — `requerimientos-datanorm.md`. En FAS: listas acotadas (D15) y mensajes clasificados (§5.1.c) | 1.R |
 
 Fuera de alcance: canales Correo y WhatsApp (Etapa 3, no aprobada), calificación de calidad en terreno, Packing List por la misma vía.
 

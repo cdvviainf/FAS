@@ -161,31 +161,62 @@ export async function getMaestrosFruta() {
   return { especies, variedades, categorias, calibres, embalajes, etiquetas, notasCalidad, notasCondicion, packings }
 }
 
-// Lo que permite la OC (modo COMPRA): especie/variedad/categoría/embalaje/
-// calibres/etiquetas de sus líneas vigentes, con códigos.
-export async function getOcParaValores(ordenCompraId: number) {
-  return prisma.ordenCompra.findFirst({
-    where: { id: ordenCompraId, eliminadoEn: null },
+// Líneas de la referencia de la Recepción (2026-12-09): las líneas vigentes de
+// la OC (COMPRA) o el detalle de los Instructivos (PROCESO), con códigos. Lo
+// que traen es lo único que se puede elegir en la revisión de DataNorm y la
+// base para clasificar lo que no se reconoció (clasificar-no-reconocidos.ts).
+const LINEA_REFERENCIA = {
+  especie: { select: BASICO },
+  variedad: { select: BASICO },
+  categoria: { select: BASICO },
+  articulo: {
     select: {
-      lineas: {
-        where: { eliminadoEn: null },
-        select: {
-          especie: { select: BASICO },
-          variedad: { select: BASICO },
-          categoria: { select: BASICO },
-          articulo: {
-            select: {
-              ...BASICO,
-              etiqueta: { select: BASICO },
-              etiquetasAdicionales: { select: { etiqueta: { select: BASICO } } },
-            },
-          },
-          etiqueta: { select: BASICO },
-          calibres: { select: { calibre: { select: BASICO } } },
-        },
-      },
+      ...BASICO,
+      etiqueta: { select: BASICO },
+      etiquetasAdicionales: { select: { etiqueta: { select: BASICO } } },
     },
+  },
+  etiqueta: { select: BASICO },
+  calibres: { select: { calibre: { select: BASICO } } },
+} as const
+
+export interface ReferenciaParaValores {
+  tipo: 'OC' | 'INSTRUCTIVOS'
+  /** "OC-2026-0012" o "Instructivos 15, 16". */
+  nombre: string
+  lineas: Array<{
+    especie: Basico | null
+    variedad: Basico | null
+    categoria: Basico | null
+    articulo: (Basico & { etiqueta: Basico | null; etiquetasAdicionales: { etiqueta: Basico }[] }) | null
+    etiqueta: Basico | null
+    calibres: { calibre: Basico }[]
+  }>
+}
+
+type Basico = { id: number; codigo: string; descripcion: string }
+
+export async function getReferenciaParaValores(ordenCompraId: number | null, instructivoIds: number[]): Promise<ReferenciaParaValores | null> {
+  if (ordenCompraId != null) {
+    const oc = await prisma.ordenCompra.findFirst({
+      where: { id: ordenCompraId, eliminadoEn: null },
+      select: { numero: true, lineas: { where: { eliminadoEn: null }, select: LINEA_REFERENCIA } },
+    })
+    return oc ? { tipo: 'OC', nombre: oc.numero, lineas: oc.lineas } : null
+  }
+  if (instructivoIds.length === 0) return null
+  const instructivos = await prisma.instructivoEmbalaje.findMany({
+    where: { id: { in: instructivoIds }, eliminadoEn: null },
+    select: { numero: true, detalle: { select: LINEA_REFERENCIA } },
+    orderBy: { numero: 'asc' },
   })
+  if (instructivos.length === 0) return null
+  const numeros = instructivos.map((i) => i.numero).join(', ')
+  return {
+    tipo: 'INSTRUCTIVOS',
+    nombre: instructivos.length === 1 ? `Instructivo ${numeros}` : `Instructivos ${numeros}`,
+    lineas: instructivos.flatMap((i) => i.detalle),
+  }
 }
 
 // Códigos de especie que fija la referencia de la Recepción (líneas vigentes de
