@@ -12,7 +12,7 @@ import { empresaColumns } from './empresa-columns'
 export function EmpresaListingClient() {
   const [params] = useQueryStates({
     page: parseAsInteger.withDefault(1),
-    perPage: parseAsInteger.withDefault(20),
+    perPage: parseAsInteger.withDefault(10),
     q: parseAsString,
   })
 

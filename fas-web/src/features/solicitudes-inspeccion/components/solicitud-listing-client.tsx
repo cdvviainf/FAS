@@ -87,7 +87,7 @@ export function SolicitudListingClient({ contexto = 'CALIDAD' }: SolicitudListin
 
   const [params, setParams] = useQueryStates({
     page: parseAsInteger.withDefault(1),
-    perPage: parseAsInteger.withDefault(20),
+    perPage: parseAsInteger.withDefault(10),
     q: parseAsString,
     estado: parseAsStringEnum<EstadoSolicitud>(['PENDIENTE', 'NOTIFICADA', 'APROBADA', 'RECHAZADA', 'OBJETADA', 'MIXTO']),
     especieId: parseAsInteger,

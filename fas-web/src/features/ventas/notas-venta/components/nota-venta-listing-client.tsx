@@ -29,7 +29,7 @@ export function NotaVentaListingClient() {
   const puedeEscribir = usePuedeEscribir(ITEM)
   const [params, setParams] = useQueryStates({
     page: parseAsInteger.withDefault(1),
-    perPage: parseAsInteger.withDefault(20),
+    perPage: parseAsInteger.withDefault(10),
     especieId: parseAsInteger,
     q: parseAsString,
     estadoOc: parseAsArrayOf(parseAsString).withDefault([]),

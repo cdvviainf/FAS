@@ -19,7 +19,7 @@ export function OrdenCompraMaterialListingClient() {
   const puedeEscribir = usePuedeEscribir(ITEM)
   const [params] = useQueryStates({
     page: parseAsInteger.withDefault(1),
-    perPage: parseAsInteger.withDefault(20),
+    perPage: parseAsInteger.withDefault(10),
   })
 
   const filters = { page: params.page, limit: params.perPage }

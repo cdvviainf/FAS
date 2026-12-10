@@ -18,7 +18,7 @@ export function MovimientoListingClient() {
   const puedeEscribir = usePuedeEscribir(ITEM)
   const [params] = useQueryStates({
     page: parseAsInteger.withDefault(1),
-    perPage: parseAsInteger.withDefault(20),
+    perPage: parseAsInteger.withDefault(10),
   })
 
   // keepPreviousData: evita desmontar la tabla/buscador en búsqueda y paginación.

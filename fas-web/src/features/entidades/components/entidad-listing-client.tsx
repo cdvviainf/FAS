@@ -22,7 +22,7 @@ import { TIPO_ENTIDAD_LABELS, TIPOS_ENTIDAD_ORDEN } from '../types'
 export function EntidadListingClient() {
   const [params, setParams] = useQueryStates({
     page: parseAsInteger.withDefault(1),
-    perPage: parseAsInteger.withDefault(20),
+    perPage: parseAsInteger.withDefault(10),
     q: parseAsString,
     tipo: parseAsStringEnum<TipoEntidad>(Object.keys(TIPO_ENTIDAD_LABELS) as TipoEntidad[]),
     // Misma clave/formato que useDataTable (SORT_KEY='sort', JSON [{id,desc}]):

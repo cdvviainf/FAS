@@ -89,7 +89,7 @@ function ProductorCellAction({ productor }: { productor: ProductorListItem }) {
 export function ProductorOperativoListingClient() {
   const [params, setParams] = useQueryStates({
     page: parseAsInteger.withDefault(1),
-    perPage: parseAsInteger.withDefault(20),
+    perPage: parseAsInteger.withDefault(10),
     q: parseAsString,
   })
 

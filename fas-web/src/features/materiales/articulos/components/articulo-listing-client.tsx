@@ -34,7 +34,7 @@ export function ArticuloListingClient() {
 
   const [params, setParams] = useQueryStates({
     page: parseAsInteger.withDefault(1),
-    perPage: parseAsInteger.withDefault(20),
+    perPage: parseAsInteger.withDefault(10),
     q: parseAsString,
     tipo: parseAsStringEnum<TipoArticulo>(['EMBALAJE', 'ENVASE', 'MATERIAL_EMBALAJE', 'SERVICIO', 'GRANEL']),
     estado: parseAsStringEnum<'activo' | 'inactivo'>(['activo', 'inactivo']),

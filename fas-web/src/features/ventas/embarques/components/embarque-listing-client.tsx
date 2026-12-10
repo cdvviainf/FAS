@@ -15,7 +15,7 @@ import { ESTADO_EMBARQUE_LISTADO_LABELS } from '../types'
 export function EmbarqueListingClient() {
   const [params, setParams] = useQueryStates({
     page: parseAsInteger.withDefault(1),
-    perPage: parseAsInteger.withDefault(20),
+    perPage: parseAsInteger.withDefault(10),
     // Multiselect (2026-12-10), incluye "Eliminado" (solo vista).
     estado: parseAsArrayOf(parseAsString).withDefault([]),
     especieId: parseAsInteger,
