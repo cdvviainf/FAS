@@ -203,7 +203,7 @@ export function InstructivoEmbarqueV5({ d, marcaAgua, marcaAguaFecha }: { d: Ins
       piePagina={`${d.empresa.razonSocial} · ${L.pie}`}
       numeracion={L.pagina}
     >
-      <style dangerouslySetInnerHTML={{ __html: ocV3Css + css }} />
+      <style dangerouslySetInnerHTML={{ __html: ocV3Css + cabeceraTituloCss + css }} />
 
       {/* ───────────────────────────── HOJA 1 ───────────────────────────── */}
       {cabecera}
