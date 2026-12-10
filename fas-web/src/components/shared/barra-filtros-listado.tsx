@@ -4,6 +4,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { FiltroEspecie } from './filtro-especie'
+import { MultiCombobox } from './multi-combobox'
 
 export interface OpcionEstadoListado {
   value: string
@@ -13,6 +14,8 @@ export interface OpcionEstadoListado {
 // Barra de filtros estándar de los listados de Compras y Ventas (2026-12-09):
 // buscador (N° del documento + entidad asociada por código/nombre), Estado
 // (si el documento lo tiene), Especie y, a la derecha, las acciones (ej. "Nuevo").
+// Estado admite selección simple (estado/onEstado) o múltiple
+// (estadosSeleccionados/onEstados, 2026-12-10).
 export function BarraFiltrosListado({
   busqueda,
   onBusqueda,
@@ -20,6 +23,8 @@ export function BarraFiltrosListado({
   estados,
   estado,
   onEstado,
+  estadosSeleccionados,
+  onEstados,
   especieId,
   onEspecie,
   children,
@@ -30,6 +35,8 @@ export function BarraFiltrosListado({
   estados?: OpcionEstadoListado[]
   estado?: string | null
   onEstado?: (estado: string | null) => void
+  estadosSeleccionados?: string[]
+  onEstados?: (estados: string[]) => void
   especieId: number | null
   onEspecie: (especieId: number | null) => void
   children?: ReactNode
@@ -53,7 +60,17 @@ export function BarraFiltrosListado({
         onChange={(e) => cambiarTexto(e.target.value)}
         className='h-9 w-[260px]'
       />
-      {estados && onEstado && (
+      {estados && onEstados && (
+        <MultiCombobox
+          options={estados}
+          selected={estadosSeleccionados ?? []}
+          onChange={onEstados}
+          placeholder='Todos los estados'
+          searchPlaceholder='Buscar estado...'
+          className='h-9 w-[220px]'
+        />
+      )}
+      {estados && onEstado && !onEstados && (
         <Select value={estado || 'TODOS'} onValueChange={(v) => onEstado(v === 'TODOS' ? null : v)}>
           <SelectTrigger className='h-9 w-[190px]'>
             <SelectValue placeholder='Todos los estados' />

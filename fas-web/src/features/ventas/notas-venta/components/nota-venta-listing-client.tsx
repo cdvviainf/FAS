@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useTemporada } from '@/contexts/temporada-context'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
-import { useQueryStates, parseAsInteger, parseAsString } from 'nuqs'
+import { useQueryStates, parseAsInteger, parseAsString, parseAsArrayOf } from 'nuqs'
 import { BarraFiltrosListado } from '@/components/shared/barra-filtros-listado'
 import { DataTable } from '@/components/ui/table/data-table'
 import { DataTableToolbar } from '@/components/ui/table/data-table-toolbar'
@@ -19,6 +19,8 @@ import { notaVentaColumns } from './nota-venta-columns'
 const ESTADOS_OC_CIERRE = [
   { value: 'PENDIENTE', label: 'OC pendiente' },
   { value: 'COMPLETA', label: 'OC completa' },
+  // Cierres eliminados (2026-12-10): se listan con ese estado, solo vista.
+  { value: 'ELIMINADO', label: 'Eliminado' },
 ]
 
 const ITEM = 'VENTAS_NV'
@@ -30,7 +32,7 @@ export function NotaVentaListingClient() {
     perPage: parseAsInteger.withDefault(20),
     especieId: parseAsInteger,
     q: parseAsString,
-    estadoOc: parseAsString,
+    estadoOc: parseAsArrayOf(parseAsString).withDefault([]),
   })
 
   // Temporada activa (2026-11-06): filtra el listado y entra en la query key →
@@ -42,7 +44,8 @@ export function NotaVentaListingClient() {
     ...(temporada ? { temporadaId: temporada.id } : {}),
     ...(params.especieId ? { especieId: params.especieId } : {}),
     ...(params.q ? { q: params.q } : {}),
-    ...(params.estadoOc ? { estadoOc: params.estadoOc } : {}),
+    ...(params.estadoOc.length > 0 ? { estadoOc: params.estadoOc.join(',') } : {}),
+    incluirEliminados: true,
   }
   // keepPreviousData: evita desmontar la tabla/buscador en búsqueda y paginación.
   const { data, isPending } = useQuery({ ...notasVentaListOptions(filters), placeholderData: keepPreviousData, enabled: !temporadaCargando })
@@ -71,8 +74,8 @@ export function NotaVentaListingClient() {
         onBusqueda={(q) => setParams({ q, page: 1 })}
         placeholder='Buscar folio, cliente...'
         estados={ESTADOS_OC_CIERRE}
-        estado={params.estadoOc}
-        onEstado={(estadoOc) => setParams({ estadoOc, page: 1 })}
+        estadosSeleccionados={params.estadoOc}
+        onEstados={(estadoOc) => setParams({ estadoOc: estadoOc.length > 0 ? estadoOc : null, page: 1 })}
         especieId={params.especieId}
         onEspecie={(especieId) => setParams({ especieId, page: 1 })}
       >

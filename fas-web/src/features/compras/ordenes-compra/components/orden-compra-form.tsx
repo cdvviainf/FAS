@@ -706,7 +706,9 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
 
   const isPending = createMutation.isPending || updateMutation.isPending
   const yaRecepcionada = ordenCompra?.data.estado === 'RECEPCIONADA'
-  const soloLectura = !puedeEscribir || yaRecepcionada
+  // OC eliminada (2026-12-10): se abre desde el listado solo para verla.
+  const eliminada = ordenCompra?.data.eliminadoEn != null
+  const soloLectura = !puedeEscribir || yaRecepcionada || eliminada
   const articuloSeleccionado = articulos.find((a) => a.id === linea.articuloId)
   // Set de etiquetas permitido del artículo = principal ∪ adicionales. FIJA (1)
   // → se autocompleta y queda de solo lectura; DINÁMICA (>1) → se elige.
@@ -727,8 +729,10 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
   return (
     <div className='space-y-6'>
       {soloLectura && (
-        <Badge variant='secondary'>
-          {yaRecepcionada ? 'Recepcionada — no editable' : 'Solo lectura — sin permiso de edición'}
+        <Badge variant={eliminada ? 'destructive' : 'secondary'}>
+          {eliminada
+            ? 'Eliminada — solo lectura'
+            : yaRecepcionada ? 'Recepcionada — no editable' : 'Solo lectura — sin permiso de edición'}
         </Badge>
       )}
       <fieldset disabled={soloLectura} className='m-0 space-y-6 border-0 p-0'>

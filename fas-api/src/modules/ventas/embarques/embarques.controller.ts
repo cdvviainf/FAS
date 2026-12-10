@@ -6,6 +6,7 @@ import {
   embarqueParamsSchema,
   embarqueReclamoParamsSchema,
   embarqueListQuerySchema,
+  embarqueGetQuerySchema,
   reservarPalletsSchema,
   embarquePalletParamsSchema,
   aglWebhookConfirmarSchema,
@@ -29,14 +30,15 @@ import * as reclamosService from '../../calidad/reclamos/reclamos.service.js'
 import { reclamoCreateSchema, reclamoUpdateSchema } from '../../calidad/reclamos/reclamos.schema.js'
 
 export async function list(req: FastifyRequest, reply: FastifyReply) {
-  const { page, limit, notaVentaId, estado, sort, temporadaId, especieId, q } = embarqueListQuerySchema.parse(req.query)
-  const result = await service.listarEmbarques(page, limit, notaVentaId, estado, sort, temporadaId, especieId, q)
+  const { page, limit, notaVentaId, estado, incluirEliminados, sort, temporadaId, especieId, q } = embarqueListQuerySchema.parse(req.query)
+  const result = await service.listarEmbarques(page, limit, notaVentaId, estado, sort, temporadaId, especieId, q, incluirEliminados)
   return reply.send(result)
 }
 
 export async function getById(req: FastifyRequest, reply: FastifyReply) {
   const { id } = embarqueParamsSchema.parse(req.params)
-  const embarque = await service.obtenerEmbarque(id)
+  const { incluirEliminado } = embarqueGetQuerySchema.parse(req.query)
+  const embarque = await service.obtenerEmbarqueParaVista(id, incluirEliminado)
   return reply.send({ data: embarque })
 }
 

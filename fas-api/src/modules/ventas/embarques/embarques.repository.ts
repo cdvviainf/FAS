@@ -2,6 +2,8 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '../../../lib/prisma.js'
 import { filtroTemporadaActiva } from '../../../shared/temporada-documento.js'
 import { buscarEntidad, contiene, enteroBuscado } from '../../../shared/busqueda-listado.js'
+import { whereEstadosConEliminados, type ESTADO_ELIMINADO } from '../../../shared/estados-listado.js'
+import type { ESTADOS_EMBARQUE_LISTADO } from './embarques.schema.js'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import { temporadaDeNotaVenta } from '../../../shared/temporada-padre.repository.js'
 import { BusinessError, ValidationError } from '../../../shared/errors.js'
@@ -113,6 +115,8 @@ const notaVentaListaSelect = {
 // where-clause por valor filtrable — "efectivamente despachado" siempre pisa
 // al estado de reserva, igual que el resto del sistema (ver
 // requireEmbarqueDespachado en cobranza/facturación).
+export type EstadoListadoEmbarque = (typeof ESTADOS_EMBARQUE_LISTADO)[number] | typeof ESTADO_ELIMINADO
+
 function whereEstadoListado(estado?: string): Prisma.EmbarqueWhereInput {
   switch (estado) {
     case 'DESPACHADO':
@@ -157,21 +161,25 @@ export async function listEmbarques(
   page: number,
   limit: number,
   notaVentaId?: number,
-  estado?: string,
+  estado?: EstadoListadoEmbarque[],
   sort?: string,
   temporadaId?: number,
   especieId?: number,
   q?: string,
+  incluirEliminados = false,
 ) {
   const folioCierre = q ? enteroBuscado(q) : null
   const where: Prisma.EmbarqueWhereInput = {
-    eliminadoEn: null,
     ...(notaVentaId ? { notaVentaId } : {}),
     // Temporada propia del Embarque (copiada del Cierre al crearlo); la cabecera
     // X-Temporada-Id manda sobre ?temporadaId= (2026-11-16, TEC-R1-001).
     ...filtroTemporadaActiva(temporadaId),
-    ...whereEstadoListado(estado),
     AND: [
+      // Estado multiselect + "Eliminado" (2026-12-10): los eliminados solo
+      // aparecen si se piden (incluirEliminados o estado=ELIMINADO).
+      whereEstadosConEliminados(estado, incluirEliminados, (estados) => ({
+        OR: estados.map((e) => whereEstadoListado(e)),
+      })) as Prisma.EmbarqueWhereInput,
       ...(especieId ? [{ notaVenta: { detalles: { some: { eliminadoEn: null, especieId } } } }] : []),
       // Buscador (2026-12-09): N° de Instructivo, folio del Cierre o Cliente por código/nombre.
       ...(q
@@ -246,9 +254,9 @@ export async function listEmbarques(
 // delete, 2026-09-22, "Anular Despacho") — la respuesta expone `packingList`
 // (singular, `packingLists[0] ?? null`) para no tocar el contrato del
 // frontend, que sigue viendo a lo más una reconciliación vigente.
-export async function getEmbarqueById(id: number) {
+export async function getEmbarqueById(id: number, incluirEliminado = false) {
   const embarque = await prisma.embarque.findFirst({
-    where: { id, eliminadoEn: null },
+    where: { id, ...(incluirEliminado ? {} : { eliminadoEn: null }) },
     include: {
       // Detalle enriquecido (2026-09-28): datos de la NV derivados para la
       // "información base" de la reserva (Tipo de Embarque, Puerto Destino,

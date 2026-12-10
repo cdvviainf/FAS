@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { listaEstadosSchema, incluirEliminadosSchema } from '../../../shared/estados-listado.js'
 
 // numeroInstructivo ya no se ingresa manualmente (2026-08-13, ventas.md
 // R10 — supersesión): se calcula en el service a partir del folio de la NV
@@ -210,11 +211,17 @@ export const embarqueReclamoParamsSchema = z.object({
 // despacho en vez de la reserva — ver resolverEstadoEmbarque en el service.
 export const ESTADOS_EMBARQUE_LISTADO = ['PENDIENTE', 'SOLICITADA', 'CONFIRMADA', 'DESPACHADO', 'DESPACHO_ANULADO'] as const
 
+// GET de detalle: `?incluirEliminado=true` permite ver un Embarque eliminado (solo vista, 2026-12-10).
+export const embarqueGetQuerySchema = z.object({ incluirEliminado: incluirEliminadosSchema })
+
 export const embarqueListQuerySchema = z.object({
   notaVentaId: z.coerce.number().int().positive().optional(),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(500).default(20),
-  estado: z.enum(ESTADOS_EMBARQUE_LISTADO).optional(),
+  // Multiselect + "Eliminado" (2026-12-10): `?estado=PENDIENTE,ELIMINADO`.
+  estado: listaEstadosSchema(ESTADOS_EMBARQUE_LISTADO),
+  // Listado: sin filtro de estado incluye también los Embarques eliminados.
+  incluirEliminados: incluirEliminadosSchema,
   // Temporada (2026-11-06): el Embarque la hereda de su Cierre Comercial.
   temporadaId: z.coerce.number().int().positive().optional(),
   // JSON [{ id, desc }] (formato TanStack) — mismo patrón que los mantenedores.

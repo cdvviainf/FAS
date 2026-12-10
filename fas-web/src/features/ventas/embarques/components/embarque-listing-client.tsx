@@ -2,7 +2,7 @@
 
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import { useTemporada } from '@/contexts/temporada-context'
-import { useQueryStates, parseAsInteger, parseAsString } from 'nuqs'
+import { useQueryStates, parseAsInteger, parseAsString, parseAsArrayOf } from 'nuqs'
 import { DataTable } from '@/components/ui/table/data-table'
 import { DataTableToolbar } from '@/components/ui/table/data-table-toolbar'
 import { DataTableSkeleton } from '@/components/ui/table/data-table-skeleton'
@@ -16,7 +16,8 @@ export function EmbarqueListingClient() {
   const [params, setParams] = useQueryStates({
     page: parseAsInteger.withDefault(1),
     perPage: parseAsInteger.withDefault(20),
-    estado: parseAsString.withDefault(''),
+    // Multiselect (2026-12-10), incluye "Eliminado" (solo vista).
+    estado: parseAsArrayOf(parseAsString).withDefault([]),
     especieId: parseAsInteger,
     q: parseAsString,
     // Mismo nombre/formato de clave que useDataTable (SORT_KEY='sort', JSON
@@ -32,7 +33,8 @@ export function EmbarqueListingClient() {
     ...(temporada ? { temporadaId: temporada.id } : {}),
     page: params.page,
     limit: params.perPage,
-    ...(params.estado ? { estado: params.estado } : {}),
+    ...(params.estado.length > 0 ? { estado: params.estado.join(',') } : {}),
+    incluirEliminados: true,
     ...(params.especieId ? { especieId: params.especieId } : {}),
     ...(params.q ? { q: params.q } : {}),
     ...(params.sort ? { sort: params.sort } : {}),
@@ -67,8 +69,8 @@ export function EmbarqueListingClient() {
         onBusqueda={(q) => setParams({ q, page: 1 })}
         placeholder='Buscar instructivo, folio, cliente...'
         estados={opcionesEstado(ESTADO_EMBARQUE_LISTADO_LABELS)}
-        estado={params.estado}
-        onEstado={(estado) => setParams({ estado: estado ?? '', page: 1 })}
+        estadosSeleccionados={params.estado}
+        onEstados={(estado) => setParams({ estado: estado.length > 0 ? estado : null, page: 1 })}
         especieId={params.especieId}
         onEspecie={(especieId) => setParams({ especieId, page: 1 })}
       />

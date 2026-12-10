@@ -4,6 +4,7 @@ import {
   ordenCompraUpdateSchema,
   ordenCompraParamsSchema,
   ordenCompraListQuerySchema,
+  ordenCompraGetQuerySchema,
   ordenCompraLineaCreateSchema,
   ordenCompraLineaUpdateSchema,
   ordenCompraLineaParamsSchema,
@@ -13,14 +14,15 @@ import {
 import * as service from './ordenes-compra.service.js'
 
 export async function list(req: FastifyRequest, reply: FastifyReply) {
-  const { page, limit, entidadProductorId, estado, temporadaId, especieId, q } = ordenCompraListQuerySchema.parse(req.query)
-  const result = await service.listarOrdenesCompra(page, limit, entidadProductorId, estado, temporadaId, especieId, q)
+  const { page, limit, entidadProductorId, estado, incluirEliminados, temporadaId, especieId, q } = ordenCompraListQuerySchema.parse(req.query)
+  const result = await service.listarOrdenesCompra(page, limit, entidadProductorId, estado, temporadaId, especieId, q, incluirEliminados)
   return reply.send(result)
 }
 
 export async function getById(req: FastifyRequest, reply: FastifyReply) {
   const { id } = ordenCompraParamsSchema.parse(req.params)
-  const orden = await service.obtenerOrdenCompra(id)
+  const { incluirEliminado } = ordenCompraGetQuerySchema.parse(req.query)
+  const orden = await service.obtenerOrdenCompraParaVista(id, incluirEliminado)
   return reply.send({ data: orden })
 }
 

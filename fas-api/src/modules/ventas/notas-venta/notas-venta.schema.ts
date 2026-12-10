@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { listaEstadosSchema, incluirEliminadosSchema } from '../../../shared/estados-listado.js'
 
 export const notaVentaCreateSchema = z.object({
   fecha: z.coerce.date(),
@@ -86,8 +87,14 @@ export const notaVentaListQuerySchema = z.object({
   // Buscador estándar (2026-12-09): N° del documento + entidad asociada por código/nombre.
   q: z.string().trim().min(1).max(200).optional(),
   // Estado OC calculado del listado (PENDIENTE/COMPLETA, 2026-12-09).
-  estadoOc: z.enum(['PENDIENTE', 'COMPLETA']).optional(),
+  // Multiselect + "Eliminado" (2026-12-10): `?estadoOc=PENDIENTE,ELIMINADO`.
+  estadoOc: listaEstadosSchema(['PENDIENTE', 'COMPLETA'] as const),
+  // Listado: sin filtro de estado incluye también los Cierres eliminados.
+  incluirEliminados: incluirEliminadosSchema,
 })
+
+// GET de detalle: `?incluirEliminado=true` permite ver un Cierre eliminado (solo vista, 2026-12-10).
+export const notaVentaGetQuerySchema = z.object({ incluirEliminado: incluirEliminadosSchema })
 
 export type NotaVentaCreateBody = z.infer<typeof notaVentaCreateSchema>
 export type NotaVentaUpdateBody = z.infer<typeof notaVentaUpdateSchema>

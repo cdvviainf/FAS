@@ -44,15 +44,36 @@ async function resolverModoAutomatico(gestorLogisticoId: number): Promise<boolea
 // Estado combinado del listado (2026-09-30): "efectivamente despachado" pisa
 // al estado de reserva, mismo criterio que requireEmbarqueDespachado en
 // cobranza/facturación (despachadoEn != null && despachoAnuladoEn == null).
-function resolverEstadoListado(e: { estadoReserva: string; despachadoEn: Date | null; despachoAnuladoEn: Date | null }): string {
+function resolverEstadoListado(e: { estadoReserva: string; despachadoEn: Date | null; despachoAnuladoEn: Date | null; eliminadoEn: Date | null }): string {
+  // Eliminado pisa a todo (2026-12-10): solo vista en pantalla.
+  if (e.eliminadoEn != null) return 'ELIMINADO'
   if (e.despachadoEn != null) return e.despachoAnuladoEn != null ? 'DESPACHO_ANULADO' : 'DESPACHADO'
   return e.estadoReserva
 }
 
-export async function listarEmbarques(page: number, limit: number, notaVentaId?: number, estado?: string, sort?: string, temporadaId?: number, especieId?: number, q?: string) {
-  const { data, total } = await repo.listEmbarques(page, limit, notaVentaId, estado, sort, temporadaId, especieId, q)
+export async function listarEmbarques(
+  page: number,
+  limit: number,
+  notaVentaId?: number,
+  estado?: repo.EstadoListadoEmbarque[],
+  sort?: string,
+  temporadaId?: number,
+  especieId?: number,
+  q?: string,
+  incluirEliminados = false,
+) {
+  const { data, total } = await repo.listEmbarques(page, limit, notaVentaId, estado, sort, temporadaId, especieId, q, incluirEliminados)
   const conEstado = data.map((e) => ({ ...e, estadoListado: resolverEstadoListado(e) }))
   return { data: conEstado, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } }
+}
+
+// GET de la pantalla (2026-12-10): con incluirEliminado devuelve también un
+// Embarque eliminado, que la UI muestra en solo lectura. Las mutaciones siguen
+// usando obtenerEmbarque (404 si está eliminado).
+export async function obtenerEmbarqueParaVista(id: number, incluirEliminado: boolean) {
+  const embarque = await repo.getEmbarqueById(id, incluirEliminado)
+  if (!embarque) throw new NotFoundError('Embarque', String(id))
+  return embarque
 }
 
 export async function obtenerEmbarque(id: number) {

@@ -8,7 +8,7 @@ export const ordenesCompraKeys = {
   detail: (id: number) => ['ordenes-compra', 'detail', id] as const,
 }
 
-export function ordenesCompraListOptions(filters: { page?: number; limit?: number; entidadProductorId?: number; estado?: EstadoOrdenCompra } = {}) {
+export function ordenesCompraListOptions(filters: { page?: number; limit?: number; entidadProductorId?: number; estado?: EstadoOrdenCompra | string; incluirEliminados?: boolean } = {}) {
   return queryOptions({
     queryKey: ordenesCompraKeys.list(filters),
     queryFn: () => ordenesCompraService.list(filters),
@@ -19,7 +19,7 @@ export function ordenesCompraListOptions(filters: { page?: number; limit?: numbe
 export function ordenCompraDetailOptions(id: number) {
   return queryOptions({
     queryKey: ordenesCompraKeys.detail(id),
-    queryFn: () => ordenesCompraService.getById(id),
+    queryFn: () => ordenesCompraService.getById(id, true),
     staleTime: 30_000,
     enabled: id > 0,
   })

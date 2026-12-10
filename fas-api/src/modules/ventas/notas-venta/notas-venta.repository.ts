@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '../../../lib/prisma.js'
 import { filtroTemporadaActiva, MENSAJE_SIN_TEMPORADA } from '../../../shared/temporada-documento.js'
 import { buscarEntidad, enteroBuscado } from '../../../shared/busqueda-listado.js'
+import { separarEstados, type ESTADO_ELIMINADO } from '../../../shared/estados-listado.js'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import { ConflictError, ValidationError } from '../../../shared/errors.js'
 import { LOCK_NAMESPACE_CIERRE_EXTERNO, LOCK_NAMESPACE_NOTA_VENTA_DETALLE } from '../../../shared/advisory-locks.js'
@@ -129,6 +130,8 @@ async function resolverResumenReserva(notaVentaIds: number[]): Promise<Map<numbe
   return resumenPorNota
 }
 
+export type EstadoListadoCierre = 'PENDIENTE' | 'COMPLETA' | typeof ESTADO_ELIMINADO
+
 export async function listNotasVenta(
   page: number,
   limit: number,
@@ -136,11 +139,12 @@ export async function listNotasVenta(
   temporadaId?: number,
   especieId?: number,
   q?: string,
-  estadoOc?: 'PENDIENTE' | 'COMPLETA',
+  estadoOc?: EstadoListadoCierre[],
+  incluirEliminados = false,
 ) {
   const folioBuscado = q ? enteroBuscado(q) : null
-  const whereBase = {
-    eliminadoEn: null,
+  // Sin condición sobre eliminadoEn: la agrega el filtro de estado de abajo.
+  const whereBase: Prisma.NotaVentaWhereInput = {
     ...(clienteId ? { clienteId } : {}),
     ...(especieId ? { detalles: { some: { eliminadoEn: null, especieId } } } : {}),
     // La cabecera X-Temporada-Id manda (2026-11-16, TEC-R1-001).
@@ -149,12 +153,22 @@ export async function listNotasVenta(
     ...(q ? { OR: [...(folioBuscado !== null ? [{ folio: folioBuscado }] : []), { cliente: buscarEntidad(q) }] } : {}),
   }
   // Estado OC es calculado (no es columna): con ese filtro se resuelve sobre
-  // todos los Cierres que cumplen el resto y se pagina sobre los que calzan.
-  let where: typeof whereBase | { id: { in: number[] } } = whereBase
-  if (estadoOc) {
-    const ids = (await prisma.notaVenta.findMany({ where: whereBase, select: { id: true } })).map((n) => n.id)
-    const estados = await resolverEstadoOc(ids)
-    where = { id: { in: ids.filter((id) => estados.get(id) === estadoOc) } }
+  // todos los Cierres vigentes que cumplen el resto y se pagina sobre los que
+  // calzan. Multiselect + "Eliminado" (2026-12-10): los eliminados solo
+  // aparecen si se piden (incluirEliminados o estadoOc=ELIMINADO).
+  const { vigentes, pideEliminados, sinFiltro } = separarEstados<'PENDIENTE' | 'COMPLETA'>(estadoOc)
+  let where: Prisma.NotaVentaWhereInput
+  if (sinFiltro) {
+    where = { ...whereBase, ...(incluirEliminados ? {} : { eliminadoEn: null }) }
+  } else {
+    const ramas: Prisma.NotaVentaWhereInput[] = []
+    if (vigentes.length > 0) {
+      const ids = (await prisma.notaVenta.findMany({ where: { ...whereBase, eliminadoEn: null }, select: { id: true } })).map((n) => n.id)
+      const estados = await resolverEstadoOc(ids)
+      ramas.push({ id: { in: ids.filter((id) => vigentes.includes(estados.get(id) ?? 'PENDIENTE')) } })
+    }
+    if (pideEliminados) ramas.push({ ...whereBase, eliminadoEn: { not: null } })
+    where = ramas.length === 1 ? ramas[0] : { OR: ramas }
   }
 
   const [data, total] = await Promise.all([
@@ -217,8 +231,8 @@ export async function getDetalleParaComparar(id: number) {
   })
 }
 
-export async function getNotaVentaById(id: number) {
-  return prisma.notaVenta.findFirst({ where: { id, eliminadoEn: null }, include: includeDetalle })
+export async function getNotaVentaById(id: number, incluirEliminado = false) {
+  return prisma.notaVenta.findFirst({ where: { id, ...(incluirEliminado ? {} : { eliminadoEn: null }) }, include: includeDetalle })
 }
 
 const LOCK_NAMESPACE_NOTA_VENTA = 490234

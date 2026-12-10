@@ -8,7 +8,7 @@ export const embarquesKeys = {
   palletsDisponibles: (id: number) => ['embarques', 'pallets-disponibles', id] as const,
 }
 
-export function embarquesListOptions(filters: { notaVentaId?: number; page?: number; limit?: number; estado?: string; sort?: string } = {}) {
+export function embarquesListOptions(filters: { notaVentaId?: number; page?: number; limit?: number; estado?: string; sort?: string; incluirEliminados?: boolean } = {}) {
   return queryOptions({
     queryKey: embarquesKeys.list(filters),
     queryFn: () => embarquesService.list(filters),
@@ -19,7 +19,7 @@ export function embarquesListOptions(filters: { notaVentaId?: number; page?: num
 export function embarqueDetailOptions(id: number) {
   return queryOptions({
     queryKey: embarquesKeys.detail(id),
-    queryFn: () => embarquesService.getById(id),
+    queryFn: () => embarquesService.getById(id, true),
     staleTime: 30_000,
     enabled: id > 0,
   })

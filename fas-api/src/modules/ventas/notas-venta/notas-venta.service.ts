@@ -284,14 +284,25 @@ async function ejecutarConFkTraducida<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function listarNotasVenta(page: number, limit: number, userId: string, clienteId?: number, temporadaId?: number, especieId?: number, q?: string, estadoOc?: 'PENDIENTE' | 'COMPLETA') {
+export async function listarNotasVenta(
+  page: number,
+  limit: number,
+  userId: string,
+  clienteId?: number,
+  temporadaId?: number,
+  especieId?: number,
+  q?: string,
+  estadoOc?: repo.EstadoListadoCierre[],
+  incluirEliminados = false,
+) {
   const [{ data, total }, editaAjenos] = await Promise.all([
-    repo.listNotasVenta(page, limit, clienteId, temporadaId, especieId, q, estadoOc),
+    repo.listNotasVenta(page, limit, clienteId, temporadaId, especieId, q, estadoOc, incluirEliminados),
     repo.usuarioPuedeEditarCierresAjenos(userId),
   ])
   // puedeEditar por fila (2026-11-09): la UI ofrece Editar/Cerrar/Eliminar
   // solo si el usuario es el creador o tiene el permiso de editar ajenos.
-  const conPermiso = data.map((d) => ({ ...d, puedeEditar: d.creadoPor === userId || editaAjenos }))
+  // Un Cierre eliminado es solo vista (2026-12-10).
+  const conPermiso = data.map((d) => ({ ...d, puedeEditar: d.eliminadoEn == null && (d.creadoPor === userId || editaAjenos) }))
   return { data: conPermiso, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } }
 }
 
@@ -329,10 +340,13 @@ async function requireEditorCierre(nv: { creadoPor: string }, userId: string) {
 
 // GET de un Cierre para la pantalla: agrega el nombre del creador y si el
 // usuario actual puede editarlo (la UI deja el Cierre en solo lectura si no).
-export async function obtenerNotaVentaParaUsuario(id: number, userId: string) {
-  const nv = await obtenerNotaVenta(id)
+// Con incluirEliminado (2026-12-10) devuelve también un Cierre eliminado, en
+// solo lectura (puedeEditar=false). Las mutaciones siguen usando obtenerNotaVenta.
+export async function obtenerNotaVentaParaUsuario(id: number, userId: string, incluirEliminado = false) {
+  const nv = await repo.getNotaVentaById(id, incluirEliminado)
+  if (!nv) throw new NotFoundError('Nota de Venta', String(id))
   const [creadoPorNombre, puedeEditar] = await Promise.all([repo.getNombreUsuario(nv.creadoPor), puedeEditarCierre(nv, userId)])
-  return { ...nv, creadoPorNombre, puedeEditar }
+  return { ...nv, creadoPorNombre, puedeEditar: nv.eliminadoEn == null && puedeEditar }
 }
 
 export async function cerrarNotaVenta(id: number, userId: string) {

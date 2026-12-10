@@ -9,6 +9,9 @@ import { DespacharTab } from './despachar-tab'
 import { SolicitudReservaTab } from './solicitud-reserva-tab'
 import { ReclamosTab } from './reclamos-tab'
 import { GenerarInstructivosTab } from './generar-instructivos-tab'
+import { ReservaInfoBaseCard } from './reserva-info-base-card'
+import { Icons } from '@/components/icons'
+import { formatFechaCorta } from '@/lib/format'
 
 export function EmbarqueDetailClient({ embarqueId }: { embarqueId: number }) {
   const searchParams = useSearchParams()
@@ -18,6 +21,32 @@ export function EmbarqueDetailClient({ embarqueId }: { embarqueId: number }) {
 
   if (isPending || !data?.data) return <p className='text-sm text-muted-foreground'>Cargando...</p>
   const embarque = data.data
+
+  // Embarque eliminado (2026-12-10): solo vista en pantalla. Se elimina solo
+  // si no tenía pallets, reserva, instructivos, despacho ni documentos, así que
+  // no hay pestañas operativas que mostrar: encabezado + información base, todo
+  // deshabilitado.
+  if (embarque.eliminadoEn) {
+    return (
+      <div className='max-w-[70rem] space-y-4'>
+        <div>
+          <h2 className='text-xl font-semibold'>Embarque {embarque.numeroInstructivo}</h2>
+          <p className='text-sm text-muted-foreground'>
+            Cierre Comercial Folio {embarque.notaVenta.folio}
+          </p>
+        </div>
+        <div className='flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm'>
+          <Icons.trash className='h-4 w-4 shrink-0' />
+          <span>
+            Este Embarque fue eliminado el {formatFechaCorta(embarque.eliminadoEn)}. Lo ves en modo solo lectura.
+          </span>
+        </div>
+        <fieldset disabled className='m-0 border-0 p-0'>
+          <ReservaInfoBaseCard embarque={embarque} />
+        </fieldset>
+      </div>
+    )
+  }
 
   return (
     // max-w-4xl (56rem) + 25% = max-w-[70rem] — vistas del Instructivo con

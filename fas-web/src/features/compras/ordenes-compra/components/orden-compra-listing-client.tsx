@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useTemporada } from '@/contexts/temporada-context'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
-import { useQueryStates, parseAsInteger, parseAsString } from 'nuqs'
+import { useQueryStates, parseAsInteger, parseAsString, parseAsArrayOf } from 'nuqs'
 import { BarraFiltrosListado, opcionesEstado } from '@/components/shared/barra-filtros-listado'
 import { DataTable } from '@/components/ui/table/data-table'
 import { DataTableToolbar } from '@/components/ui/table/data-table-toolbar'
@@ -15,9 +15,12 @@ import { usePuedeEscribir } from '@/hooks/use-item-acceso'
 import { ordenesCompraListOptions } from '../queries'
 import { ordenCompraColumns } from './orden-compra-columns'
 import { ESTADO_OC_LABELS } from '../types'
-import type { EstadoOrdenCompra } from '../types'
 
 const ITEM = 'COMPRAS_OC'
+
+// Estado multiselect + "Eliminada" (2026-12-10): las OC eliminadas se listan
+// con ese estado (solo vista en pantalla).
+const OPCIONES_ESTADO = [...opcionesEstado(ESTADO_OC_LABELS), { value: 'ELIMINADO', label: 'Eliminada' }]
 
 export function OrdenCompraListingClient() {
   const puedeEscribir = usePuedeEscribir(ITEM)
@@ -26,7 +29,7 @@ export function OrdenCompraListingClient() {
     perPage: parseAsInteger.withDefault(20),
     especieId: parseAsInteger,
     q: parseAsString,
-    estado: parseAsString,
+    estado: parseAsArrayOf(parseAsString).withDefault([]),
   })
 
   // Temporada activa (2026-11-06): filtra el listado y entra en la query key →
@@ -38,7 +41,8 @@ export function OrdenCompraListingClient() {
     ...(temporada ? { temporadaId: temporada.id } : {}),
     ...(params.especieId ? { especieId: params.especieId } : {}),
     ...(params.q ? { q: params.q } : {}),
-    ...(params.estado ? { estado: params.estado as EstadoOrdenCompra } : {}),
+    ...(params.estado.length > 0 ? { estado: params.estado.join(',') } : {}),
+    incluirEliminados: true,
   }
   // keepPreviousData: evita desmontar la tabla/buscador en búsqueda y paginación.
   const { data, isPending } = useQuery({ ...ordenesCompraListOptions(filters), placeholderData: keepPreviousData, enabled: !temporadaCargando })
@@ -66,9 +70,9 @@ export function OrdenCompraListingClient() {
         busqueda={params.q}
         onBusqueda={(q) => setParams({ q, page: 1 })}
         placeholder='Buscar N° OC, productor...'
-        estados={opcionesEstado(ESTADO_OC_LABELS)}
-        estado={params.estado}
-        onEstado={(estado) => setParams({ estado, page: 1 })}
+        estados={OPCIONES_ESTADO}
+        estadosSeleccionados={params.estado}
+        onEstados={(estado) => setParams({ estado: estado.length > 0 ? estado : null, page: 1 })}
         especieId={params.especieId}
         onEspecie={(especieId) => setParams({ especieId, page: 1 })}
       >

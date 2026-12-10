@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '../../../lib/prisma.js'
 import { filtroTemporadaActiva } from '../../../shared/temporada-documento.js'
 import { buscarEntidad, contiene } from '../../../shared/busqueda-listado.js'
+import { whereEstadosConEliminados, type ESTADO_ELIMINADO } from '../../../shared/estados-listado.js'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import { ValidationError } from '../../../shared/errors.js'
 import { LOCK_NAMESPACE_ORDEN_COMPRA_PROCESO, LOCK_NAMESPACE_NOTA_VENTA_DETALLE } from '../../../shared/advisory-locks.js'
@@ -66,15 +67,29 @@ const includeDetalle = {
   },
 }
 
-export async function listOrdenesCompra(page: number, limit: number, entidadProductorId?: number, estado?: string, temporadaId?: number, especieId?: number, q?: string) {
-  const where = {
-    eliminadoEn: null,
+export type EstadoListadoOc = 'BORRADOR' | 'EMITIDA' | 'RECEPCIONADA' | typeof ESTADO_ELIMINADO
+
+export async function listOrdenesCompra(
+  page: number,
+  limit: number,
+  entidadProductorId?: number,
+  estado?: EstadoListadoOc[],
+  temporadaId?: number,
+  especieId?: number,
+  q?: string,
+  incluirEliminados = false,
+) {
+  const where: Prisma.OrdenCompraWhereInput = {
     // La cabecera X-Temporada-Id manda (2026-11-16, TEC-R1-001).
     ...filtroTemporadaActiva(temporadaId),
     ...(entidadProductorId ? { entidadProductorId } : {}),
-    ...(estado ? { estado: estado as 'BORRADOR' | 'EMITIDA' | 'RECEPCIONADA' } : {}),
     ...(especieId ? { lineas: { some: { eliminadoEn: null, especieId } } } : {}),
-    ...(q ? { OR: [{ numero: contiene(q) }, { entidadProductor: buscarEntidad(q) }] } : {}),
+    AND: [
+      // Estado multiselect + "Eliminado" (2026-12-10): los eliminados solo
+      // aparecen si se piden (incluirEliminados o estado=ELIMINADO).
+      whereEstadosConEliminados(estado, incluirEliminados, (estados) => ({ estado: { in: estados } })) as Prisma.OrdenCompraWhereInput,
+      ...(q ? [{ OR: [{ numero: contiene(q) }, { entidadProductor: buscarEntidad(q) }] }] : []),
+    ],
   }
 
   const [data, total] = await Promise.all([
@@ -107,8 +122,8 @@ export async function listOrdenesCompra(page: number, limit: number, entidadProd
   }
 }
 
-export async function getOrdenCompraById(id: number) {
-  return prisma.ordenCompra.findFirst({ where: { id, eliminadoEn: null }, include: includeDetalle })
+export async function getOrdenCompraById(id: number, incluirEliminado = false) {
+  return prisma.ordenCompra.findFirst({ where: { id, ...(incluirEliminado ? {} : { eliminadoEn: null }) }, include: includeDetalle })
 }
 
 const LOCK_NAMESPACE_ORDEN_COMPRA = 490236

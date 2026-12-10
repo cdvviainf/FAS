@@ -7,7 +7,7 @@ export const notasVentaKeys = {
   detail: (id: number) => ['notas-venta', 'detail', id] as const,
 }
 
-export function notasVentaListOptions(filters: { page?: number; limit?: number; clienteId?: number } = {}) {
+export function notasVentaListOptions(filters: { page?: number; limit?: number; clienteId?: number; incluirEliminados?: boolean } = {}) {
   return queryOptions({
     queryKey: notasVentaKeys.list(filters),
     queryFn: () => notasVentaService.list(filters),
@@ -18,7 +18,7 @@ export function notasVentaListOptions(filters: { page?: number; limit?: number; 
 export function notaVentaDetailOptions(id: number) {
   return queryOptions({
     queryKey: notasVentaKeys.detail(id),
-    queryFn: () => notasVentaService.getById(id),
+    queryFn: () => notasVentaService.getById(id, true),
     staleTime: 30_000,
     enabled: id > 0,
   })

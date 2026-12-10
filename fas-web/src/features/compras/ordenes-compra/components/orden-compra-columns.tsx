@@ -36,6 +36,28 @@ const ESTADO_VARIANT: Record<string, 'secondary' | 'default' | 'outline'> = {
   RECEPCIONADA: 'outline',
 }
 
+// OC eliminada (2026-12-10): solo vista en pantalla, sin otras acciones.
+function OrdenCompraEliminadaAction({ orden }: { orden: OrdenCompraListItem }) {
+  const router = useRouter()
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button variant='ghost' className='h-8 w-8 p-0'>
+          <span className='sr-only'>Abrir menú</span>
+          <Icons.ellipsis className='h-4 w-4' />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align='end'>
+        <DropdownMenuLabel>Acciones</DropdownMenuLabel>
+        <DropdownMenuItem onClick={() => router.push(`/dashboard/compras/ordenes/${orden.id}`)}>
+          <Icons.search className='mr-2 h-4 w-4' />
+          Ver detalle
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 function OrdenCompraCellAction({ orden }: { orden: OrdenCompraListItem }) {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
@@ -174,7 +196,8 @@ export const ordenCompraColumns: ColumnDef<OrdenCompraListItem>[] = [
     id: 'estado',
     accessorKey: 'estado',
     header: 'Estado',
-    cell: ({ cell }) => {
+    cell: ({ row, cell }) => {
+      if (row.original.eliminadoEn) return <Badge variant='destructive'>Eliminada</Badge>
       const estado = cell.getValue<keyof typeof ESTADO_OC_LABELS>()
       return <Badge variant={ESTADO_VARIANT[estado]}>{ESTADO_OC_LABELS[estado]}</Badge>
     },
@@ -183,6 +206,7 @@ export const ordenCompraColumns: ColumnDef<OrdenCompraListItem>[] = [
   {
     id: 'actions',
     size: 50,
-    cell: ({ row }) => <OrdenCompraCellAction orden={row.original} />,
+    cell: ({ row }) =>
+      row.original.eliminadoEn ? <OrdenCompraEliminadaAction orden={row.original} /> : <OrdenCompraCellAction orden={row.original} />,
   },
 ]

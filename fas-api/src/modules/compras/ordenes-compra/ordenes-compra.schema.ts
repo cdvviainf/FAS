@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { listaEstadosSchema, incluirEliminadosSchema } from '../../../shared/estados-listado.js'
 
 // N:M (2026-08-22, Etapa 2 — compras.md §4.2): representa un conjunto, no una
 // lista con repeticiones — sin este refine, un duplicado (ej. [10, 10]) pasa
@@ -137,11 +138,17 @@ export const opcionesSolicitudOcQuerySchema = z.object({
   ordenCompraId: z.coerce.number().int().positive().optional(),
 })
 
+// GET de detalle: `?incluirEliminado=true` permite ver una OC eliminada (solo vista, 2026-12-10).
+export const ordenCompraGetQuerySchema = z.object({ incluirEliminado: incluirEliminadosSchema })
+
 export const ordenCompraListQuerySchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(20),
   entidadProductorId: z.coerce.number().int().positive().optional(),
-  estado: z.enum(['BORRADOR', 'EMITIDA', 'RECEPCIONADA']).optional(),
+  // Multiselect (2026-12-10): `?estado=BORRADOR,ELIMINADO`.
+  estado: listaEstadosSchema(['BORRADOR', 'EMITIDA', 'RECEPCIONADA'] as const),
+  // Listado: sin filtro de estado incluye también las OC eliminadas.
+  incluirEliminados: incluirEliminadosSchema,
   temporadaId: z.coerce.number().int().positive().optional(),
   // Filtro por especie del listado (2026-12-09).
   especieId: z.coerce.number().int().positive().optional(),

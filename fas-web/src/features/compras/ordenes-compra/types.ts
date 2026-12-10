@@ -121,6 +121,8 @@ export interface OrdenCompraListItem {
   fecha: string
   temporadaId: number | null
   estado: EstadoOrdenCompra
+  // Soft delete (2026-12-10): el listado muestra las OC eliminadas con estado "Eliminada" (solo vista).
+  eliminadoEn?: string | null
   modalidad: ModalidadCompra
   entidadProductorId: number
   entidadProductor: EntidadRef

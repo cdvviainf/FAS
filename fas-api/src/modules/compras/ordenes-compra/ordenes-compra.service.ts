@@ -298,8 +298,17 @@ async function validarReferenciasHeader(data: {
   }
 }
 
-export async function listarOrdenesCompra(page: number, limit: number, entidadProductorId?: number, estado?: string, temporadaId?: number, especieId?: number, q?: string) {
-  const { data, total } = await repo.listOrdenesCompra(page, limit, entidadProductorId, estado, temporadaId, especieId, q)
+export async function listarOrdenesCompra(
+  page: number,
+  limit: number,
+  entidadProductorId?: number,
+  estado?: repo.EstadoListadoOc[],
+  temporadaId?: number,
+  especieId?: number,
+  q?: string,
+  incluirEliminados = false,
+) {
+  const { data, total } = await repo.listOrdenesCompra(page, limit, entidadProductorId, estado, temporadaId, especieId, q, incluirEliminados)
   return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } }
 }
 
@@ -315,6 +324,15 @@ export async function listarOpcionesSolicitudInspeccion(entidadProductorId: numb
 // vinculados a esta misma OC.
 export async function listarOpcionesInstructivo(entidadProductorId: number, ordenCompraId?: number) {
   return repo.listOpcionesInstructivo(entidadProductorId, ordenCompraId)
+}
+
+// GET de la pantalla (2026-12-10): con incluirEliminado devuelve también una OC
+// eliminada, que la UI muestra en solo lectura. Las mutaciones siguen usando
+// obtenerOrdenCompra (404 si está eliminada).
+export async function obtenerOrdenCompraParaVista(id: number, incluirEliminado: boolean) {
+  const orden = await repo.getOrdenCompraById(id, incluirEliminado)
+  if (!orden) throw new NotFoundError('Orden de Compra', String(id))
+  return orden
 }
 
 export async function obtenerOrdenCompra(id: number) {

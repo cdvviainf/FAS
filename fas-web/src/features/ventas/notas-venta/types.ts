@@ -76,6 +76,8 @@ export const ESTADO_OC_CIERRE_LABELS: Record<EstadoOcCierre, string> = {
 
 export interface NotaVentaListItem {
   id: number
+  // Soft delete (2026-12-10): el listado muestra los Cierres eliminados (solo vista).
+  eliminadoEn?: string | null
   folio: number
   fecha: string
   temporadaId: number | null

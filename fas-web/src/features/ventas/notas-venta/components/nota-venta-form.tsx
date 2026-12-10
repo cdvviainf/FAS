@@ -758,8 +758,10 @@ export function NotaVentaForm({ notaVentaId }: NotaVentaFormProps) {
   // usuario con el permiso "editar Cierres de otros" (el backend lo impone); un
   // Cierre cerrado tampoco se edita hasta reabrirlo.
   const cerrado = isEdit && notaVenta?.data.cerradoEn != null
-  const sinPermisoCreador = isEdit && notaVenta?.data.puedeEditar === false
-  const soloLectura = cerrado || sinPermisoCreador
+  // Cierre eliminado (2026-12-10): solo vista en pantalla (el backend lo devuelve con puedeEditar=false).
+  const eliminado = isEdit && notaVenta?.data.eliminadoEn != null
+  const sinPermisoCreador = !eliminado && isEdit && notaVenta?.data.puedeEditar === false
+  const soloLectura = cerrado || sinPermisoCreador || eliminado
 
   return (
     <div className='space-y-6'>
@@ -767,7 +769,7 @@ export function NotaVentaForm({ notaVentaId }: NotaVentaFormProps) {
         <CardHeader>
           <div className='flex items-center justify-between gap-2'>
             <CardTitle>{isEdit ? `Cierre Comercial — Folio ${notaVenta?.data.folio}` : 'Nuevo Cierre Comercial'}</CardTitle>
-            {isEdit && (
+            {isEdit && !eliminado && (
               <Button variant='outline' size='sm' onClick={() => setConfirmDuplicar(true)} isLoading={duplicarMutation.isPending}>
                 <Icons.copy className='mr-1 h-4 w-4' /> Duplicar Cierre
               </Button>
@@ -791,7 +793,13 @@ export function NotaVentaForm({ notaVentaId }: NotaVentaFormProps) {
               </span>
             </div>
           )}
-          {cerrado && !sinPermisoCreador && (
+          {eliminado && (
+            <div className='flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm'>
+              <Icons.trash className='h-4 w-4 shrink-0' />
+              <span>Este Cierre Comercial fue eliminado. Lo ves en modo solo lectura.</span>
+            </div>
+          )}
+          {cerrado && !sinPermisoCreador && !eliminado && (
             <div className='flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm'>
               <Icons.lock className='h-4 w-4 shrink-0' />
               <span>Este Cierre Comercial está cerrado (bloqueado). Reábrelo para poder modificarlo.</span>

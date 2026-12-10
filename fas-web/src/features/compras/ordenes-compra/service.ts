@@ -13,7 +13,7 @@ import type {
 } from './types'
 
 export const ordenesCompraService = {
-  async list(params: { page?: number; limit?: number; entidadProductorId?: number; estado?: EstadoOrdenCompra; temporadaId?: number; especieId?: number; q?: string } = {}): Promise<OrdenCompraListResponse> {
+  async list(params: { page?: number; limit?: number; entidadProductorId?: number; estado?: EstadoOrdenCompra | string; temporadaId?: number; especieId?: number; q?: string; incluirEliminados?: boolean } = {}): Promise<OrdenCompraListResponse> {
     const sp: Record<string, string> = {}
     if (params.page) sp.page = String(params.page)
     if (params.limit) sp.limit = String(params.limit)
@@ -22,11 +22,13 @@ export const ordenesCompraService = {
     if (params.temporadaId) sp.temporadaId = String(params.temporadaId)
     if (params.especieId) sp.especieId = String(params.especieId)
     if (params.q) sp.q = params.q
+    if (params.incluirEliminados) sp.incluirEliminados = 'true'
     return api.get('compras/ordenes-compra', { searchParams: sp }).json()
   },
 
-  async getById(id: number): Promise<{ data: OrdenCompraDetalle }> {
-    return api.get(`compras/ordenes-compra/${id}`).json()
+  // incluirEliminado (2026-12-10): la pantalla de detalle muestra también una OC eliminada (solo vista).
+  async getById(id: number, incluirEliminado = false): Promise<{ data: OrdenCompraDetalle }> {
+    return api.get(`compras/ordenes-compra/${id}`, incluirEliminado ? { searchParams: { incluirEliminado: 'true' } } : undefined).json()
   },
 
   async create(data: OrdenCompraCreateInput): Promise<{ data: OrdenCompraDetalle }> {

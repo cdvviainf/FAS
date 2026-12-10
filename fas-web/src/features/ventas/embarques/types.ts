@@ -218,6 +218,9 @@ export interface Embarque extends DatosReservaManual, DatosInstructivo {
   // Especies distintas de las líneas del Cierre (solo el listado, 2026-12-09).
   especies?: { id: number; descripcion: string }[]
   id: number
+  // Soft delete (2026-12-10): el listado muestra los Embarques eliminados (solo vista).
+  eliminadoEn?: string | null
+  eliminadoPor?: string | null
   notaVentaId: number
   notaVenta: EmbarqueNotaVentaRef
   numeroInstructivo: string
@@ -277,7 +280,7 @@ export interface Embarque extends DatosReservaManual, DatosInstructivo {
   guiaDespacho?: { pdfDisponible: boolean; estado: EstadoDocumentoDte | null; folio: number | null }
 }
 
-export type EstadoEmbarqueListado = 'PENDIENTE' | 'SOLICITADA' | 'CONFIRMADA' | 'DESPACHADO' | 'DESPACHO_ANULADO'
+export type EstadoEmbarqueListado = 'PENDIENTE' | 'SOLICITADA' | 'CONFIRMADA' | 'DESPACHADO' | 'DESPACHO_ANULADO' | 'ELIMINADO'
 
 export const ESTADO_EMBARQUE_LISTADO_LABELS: Record<EstadoEmbarqueListado, string> = {
   PENDIENTE: 'Pendiente',
@@ -285,6 +288,7 @@ export const ESTADO_EMBARQUE_LISTADO_LABELS: Record<EstadoEmbarqueListado, strin
   CONFIRMADA: 'Confirmada',
   DESPACHADO: 'Despachado',
   DESPACHO_ANULADO: 'Despacho Anulado',
+  ELIMINADO: 'Eliminado',
 }
 
 // Único punto de verdad para "¿está despachado ahora mismo?" — no leer

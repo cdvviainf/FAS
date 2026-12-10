@@ -66,6 +66,27 @@ async function descargarPackingListSistema(embarqueId: number, numeroInstructivo
 // Menú de acciones por fila: ver detalle + descargar reportes asociados
 // (Instructivo por planta y Packing List). El detalle (que trae esas listas)
 // se carga de forma diferida al abrir el menú, para no pedirlo por cada fila.
+// Embarque eliminado (2026-12-10): solo vista en pantalla, sin otras acciones.
+function EmbarqueEliminadoAction({ embarque }: { embarque: Embarque }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant='ghost' size='icon' className='h-8 w-8'>
+          <Icons.ellipsis className='h-4 w-4' />
+          <span className='sr-only'>Abrir acciones</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align='end' className='w-56'>
+        <DropdownMenuItem asChild>
+          <Link href={`/dashboard/ventas/embarques/${embarque.id}`}>
+            <Icons.search className='mr-2 h-4 w-4' /> Ver detalle
+          </Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 function EmbarqueCellAction({ embarque }: { embarque: Embarque }) {
   const [open, setOpen] = useState(false)
   const { data: detalle, isLoading } = useQuery({
@@ -155,6 +176,7 @@ const ESTADO_BADGE_VARIANT: Record<EstadoEmbarqueListado, 'default' | 'secondary
   CONFIRMADA: 'default',
   DESPACHADO: 'default',
   DESPACHO_ANULADO: 'destructive',
+  ELIMINADO: 'destructive',
 }
 
 export const embarqueColumns: ColumnDef<Embarque>[] = [
@@ -283,6 +305,7 @@ export const embarqueColumns: ColumnDef<Embarque>[] = [
   {
     id: 'actions',
     size: 50,
-    cell: ({ row }) => <EmbarqueCellAction embarque={row.original} />,
+    cell: ({ row }) =>
+      row.original.eliminadoEn ? <EmbarqueEliminadoAction embarque={row.original} /> : <EmbarqueCellAction embarque={row.original} />,
   },
 ]

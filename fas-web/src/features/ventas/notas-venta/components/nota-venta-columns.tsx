@@ -33,6 +33,28 @@ const ITEM = 'VENTAS_NV'
 const ITEM_EMBARQUES = 'VENTAS_EMBARQUES'
 const ITEM_REABRIR = 'VENTAS_REABRIR_CIERRE'
 
+// Cierre eliminado (2026-12-10): solo vista en pantalla, como un Cierre cerrado sin permisos.
+function NotaVentaEliminadaAction({ notaVenta }: { notaVenta: NotaVentaListItem }) {
+  const router = useRouter()
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button variant='ghost' className='h-8 w-8 p-0'>
+          <span className='sr-only'>Abrir menú</span>
+          <Icons.ellipsis className='h-4 w-4' />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align='end'>
+        <DropdownMenuLabel>Acciones</DropdownMenuLabel>
+        <DropdownMenuItem onClick={() => router.push(`/dashboard/ventas/cierre/${notaVenta.id}`)}>
+          <Icons.search className='mr-2 h-4 w-4' />
+          Ver detalle
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 function NotaVentaCellAction({ notaVenta }: { notaVenta: NotaVentaListItem }) {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [embarqueOpen, setEmbarqueOpen] = useState(false)
@@ -195,7 +217,11 @@ export const notaVentaColumns: ColumnDef<NotaVentaListItemConEstadoOc>[] = [
     cell: ({ row }) => (
       <div className='flex items-center gap-1.5'>
         <span className='font-mono text-sm'>{row.original.folio}</span>
-        {row.original.cerradoEn && (
+        {row.original.eliminadoEn ? (
+          <Badge variant='destructive' className='gap-1 px-1.5 py-0'>
+            <Icons.trash className='h-3 w-3' /> Eliminado
+          </Badge>
+        ) : row.original.cerradoEn && (
           <Badge variant='secondary' className='gap-1 px-1.5 py-0'>
             <Icons.lock className='h-3 w-3' /> Cerrado
           </Badge>
@@ -250,11 +276,14 @@ export const notaVentaColumns: ColumnDef<NotaVentaListItemConEstadoOc>[] = [
     id: 'estadoOc',
     accessorKey: 'estadoOc',
     header: 'Estado OC',
-    cell: ({ row }) => (
-      <Badge variant={row.original.estadoOc === 'COMPLETA' ? 'outline' : 'secondary'}>
-        {ESTADO_OC_CIERRE_LABELS[row.original.estadoOc]}
-      </Badge>
-    ),
+    cell: ({ row }) =>
+      row.original.eliminadoEn ? (
+        <Badge variant='destructive'>Eliminado</Badge>
+      ) : (
+        <Badge variant={row.original.estadoOc === 'COMPLETA' ? 'outline' : 'secondary'}>
+          {ESTADO_OC_CIERRE_LABELS[row.original.estadoOc]}
+        </Badge>
+      ),
     size: 100,
   },
   {
@@ -279,6 +308,7 @@ export const notaVentaColumns: ColumnDef<NotaVentaListItemConEstadoOc>[] = [
   {
     id: 'actions',
     size: 50,
-    cell: ({ row }) => <NotaVentaCellAction notaVenta={row.original} />,
+    cell: ({ row }) =>
+      row.original.eliminadoEn ? <NotaVentaEliminadaAction notaVenta={row.original} /> : <NotaVentaCellAction notaVenta={row.original} />,
   },
 ]

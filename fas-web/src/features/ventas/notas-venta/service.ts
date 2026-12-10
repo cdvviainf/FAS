@@ -9,7 +9,7 @@ import type {
 } from './types'
 
 export const notasVentaService = {
-  async list(params: { page?: number; limit?: number; clienteId?: number; temporadaId?: number; especieId?: number; q?: string; estadoOc?: string } = {}): Promise<NotaVentaListResponse> {
+  async list(params: { page?: number; limit?: number; clienteId?: number; temporadaId?: number; especieId?: number; q?: string; estadoOc?: string; incluirEliminados?: boolean } = {}): Promise<NotaVentaListResponse> {
     const sp: Record<string, string> = {}
     if (params.page) sp.page = String(params.page)
     if (params.limit) sp.limit = String(params.limit)
@@ -18,11 +18,13 @@ export const notasVentaService = {
     if (params.especieId) sp.especieId = String(params.especieId)
     if (params.q) sp.q = params.q
     if (params.estadoOc) sp.estadoOc = params.estadoOc
+    if (params.incluirEliminados) sp.incluirEliminados = 'true'
     return api.get('ventas/notas-venta', { searchParams: sp }).json()
   },
 
-  async getById(id: number): Promise<{ data: NotaVentaDetalle }> {
-    return api.get(`ventas/notas-venta/${id}`).json()
+  // incluirEliminado (2026-12-10): la pantalla de detalle muestra también un Cierre eliminado (solo vista).
+  async getById(id: number, incluirEliminado = false): Promise<{ data: NotaVentaDetalle }> {
+    return api.get(`ventas/notas-venta/${id}`, incluirEliminado ? { searchParams: { incluirEliminado: 'true' } } : undefined).json()
   },
 
   // Exportador por defecto (EXPORTADORA de la empresa activa) para precargar el form.

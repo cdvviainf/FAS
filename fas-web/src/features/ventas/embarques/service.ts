@@ -18,7 +18,7 @@ import type {
 } from './types'
 
 export const embarquesService = {
-  async list(params: { notaVentaId?: number; page?: number; limit?: number; estado?: string; sort?: string; temporadaId?: number; especieId?: number; q?: string } = {}): Promise<EmbarqueListResponse> {
+  async list(params: { notaVentaId?: number; page?: number; limit?: number; estado?: string; sort?: string; temporadaId?: number; especieId?: number; q?: string; incluirEliminados?: boolean } = {}): Promise<EmbarqueListResponse> {
     const sp: Record<string, string> = {}
     if (params.notaVentaId) sp.notaVentaId = String(params.notaVentaId)
     if (params.page) sp.page = String(params.page)
@@ -28,11 +28,13 @@ export const embarquesService = {
     if (params.temporadaId) sp.temporadaId = String(params.temporadaId)
     if (params.especieId) sp.especieId = String(params.especieId)
     if (params.q) sp.q = params.q
+    if (params.incluirEliminados) sp.incluirEliminados = 'true'
     return api.get('ventas/embarques', { searchParams: sp }).json()
   },
 
-  async getById(id: number): Promise<{ data: EmbarqueDetalle }> {
-    return api.get(`ventas/embarques/${id}`).json()
+  // incluirEliminado (2026-12-10): la pantalla de detalle muestra también un Embarque eliminado (solo vista).
+  async getById(id: number, incluirEliminado = false): Promise<{ data: EmbarqueDetalle }> {
+    return api.get(`ventas/embarques/${id}`, incluirEliminado ? { searchParams: { incluirEliminado: 'true' } } : undefined).json()
   },
 
   async create(data: EmbarqueCreateInput): Promise<{ data: Embarque }> {

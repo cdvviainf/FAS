@@ -4,6 +4,7 @@ import {
   notaVentaUpdateSchema,
   notaVentaParamsSchema,
   notaVentaListQuerySchema,
+  notaVentaGetQuerySchema,
   notaVentaDetalleCreateSchema,
   notaVentaDetalleUpdateSchema,
   notaVentaDetalleParamsSchema,
@@ -11,14 +12,15 @@ import {
 import * as service from './notas-venta.service.js'
 
 export async function list(req: FastifyRequest, reply: FastifyReply) {
-  const { page, limit, clienteId, temporadaId, especieId, q, estadoOc } = notaVentaListQuerySchema.parse(req.query)
-  const result = await service.listarNotasVenta(page, limit, req.fasUserId!, clienteId, temporadaId, especieId, q, estadoOc)
+  const { page, limit, clienteId, temporadaId, especieId, q, estadoOc, incluirEliminados } = notaVentaListQuerySchema.parse(req.query)
+  const result = await service.listarNotasVenta(page, limit, req.fasUserId!, clienteId, temporadaId, especieId, q, estadoOc, incluirEliminados)
   return reply.send(result)
 }
 
 export async function getById(req: FastifyRequest, reply: FastifyReply) {
   const { id } = notaVentaParamsSchema.parse(req.params)
-  const notaVenta = await service.obtenerNotaVentaParaUsuario(id, req.fasUserId!)
+  const { incluirEliminado } = notaVentaGetQuerySchema.parse(req.query)
+  const notaVenta = await service.obtenerNotaVentaParaUsuario(id, req.fasUserId!, incluirEliminado)
   return reply.send({ data: notaVenta })
 }
 
