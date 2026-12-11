@@ -421,6 +421,7 @@ Tipo de documento inline del perfil (y de la extracción directa del Asistente).
 - `PRODUCTOR` no declara `maestro`: su lista depende de la referencia y siempre viaja en la sesión. Con `codigo = CSG` y `descripcion = nombre CSG`, DataNorm cubre los dos casos sin cambios en su contrato: el CSG coincide por código; un código que no existe en FAS pero cuyo nombre sí coincide se empata por descripción (exacta → `ALTA`; aproximada → `MEDIA` con candidatos) y, al confirmar, se aprende como alias.
 - Dominios: los orígenes de fas-web (producción y, si aplica, demo). Webhooks: `https://<fas-api>/api/carga-asistida/webhooks/validacion` y `/resultado`. Tema: color y logo de la empresa.
 - Un cambio de campos en FAS exige actualizar el perfil en DataNorm (las sesiones abiertas conservan su copia).
+- **Desglose de una celda en varias filas** (DataNorm 0.9.0, 2026-12-11): una celda como `198(39),216(1),175(4)` (calibre(cajas)) se lee como una fila por parte con `CALIBRE` + `desglose: { cantidad: "CAJAS" }`. Se configura **en el perfil de DataNorm** y no requiere cambios en FAS. Lo confirmado puede traer más filas que el archivo (varias con el mismo `NUMERO_PALLET`). El motor de Recepción ya lo admite: crea un Pallet con una `PalletLinea` por fila (test de integración "desglose"). FAS no usa `POST /v1/extracciones` en la Etapa 1. Si el Asistente (Etapa 2) quiere ese comportamiento, el tipo de documento inline debe declarar el mismo `desglose`.
 
 ### 9.7 Maestros externos nuevos (`Docs/api-externa.md` §4.1)
 

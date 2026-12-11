@@ -105,7 +105,7 @@ async function limpiarDatos() {
       "orden_compra_linea", "orden_compra_cuota_pago", "ordenes_compra", "articulos", "monedas",
       "calibres", "categorias", "variedades", "grupos_variedad", "especies", "predios",
       "entidad_direcciones", "entidades", "etiquetas", "tipos_pallet", "paises", "temporadas",
-      "oc_instructivos_embalaje", "instructivo_embalaje_calidades_permitidas", "instructivos_embalaje",
+      "orden_compra_linea_calibre", "oc_instructivos_embalaje", "instructivo_embalaje_calidades_permitidas", "instructivos_embalaje",
       "notas_calidad", "notas_condicion"
     RESTART IDENTITY CASCADE
   `)
@@ -305,6 +305,25 @@ describe('Carga asistida con DataNorm (fas-integracion.md) contra PostgreSQL', (
     expect(recepcion.pallets[0].lineas[0].predioId).not.toBeNull()
     expect(recepcion.adjuntos.map((a) => a.nombre)).toEqual([`Carga_asistida_${abierta.sesion.codigo}.xlsx`])
     expect(recepcion.advertenciasAceptadas).toBe(false)
+  })
+
+  it('DataNorm 0.9.0 desglose: varias filas del mismo pallet con distinto calibre se cargan como un pallet con varias líneas', async () => {
+    const f = await fixtures()
+    await configurarIntegracion(f.emp.id)
+    // La línea de la OC admite XL, L y M.
+    const linea = await prisma.ordenCompraLinea.findFirstOrThrow({ where: { ordenCompraId: f.oc.id } })
+    for (const [codigo, orden] of [['L', 2], ['M', 3]] as const) {
+      const cal = await prisma.calibre.create({ data: { empresaId: f.emp.id, codigo, descripcion: codigo, especieId: f.especie.id, orden, control: [], creadoPor: 'test' } })
+      await prisma.ordenCompraLineaCalibre.create({ data: { ordenCompraLineaId: linea.id, calibreId: cal.id } })
+    }
+    const abierta = await f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))
+    // Celda "XL(60),L(30),M(10)" desglosada por DataNorm: una fila por parte, mismo pallet.
+    confirmar(abierta.sesion.sesionRevisionId!, [fila(60, 'XL'), fila(30, 'L'), fila(10, 'M')])
+
+    expect(await f.ctx(() => cargaAsistida.procesarSesion(abierta.sesion.id, false))).toBe('CARGADA')
+    const recepcion = await prisma.recepcion.findUniqueOrThrow({ where: { id: f.recepcion.id }, include: { pallets: { include: { lineas: { include: { calibre: true } } } } } })
+    expect(recepcion.pallets).toHaveLength(1)
+    expect(recepcion.pallets[0].lineas.map((l) => [l.calibre.codigo, l.cajas]).sort()).toEqual([['L', 30], ['M', 10], ['XL', 60]])
   })
 
   it('CA-A-R1-002: un reintento reutiliza el adjunto de la sesión en vez de crear otro', async () => {
