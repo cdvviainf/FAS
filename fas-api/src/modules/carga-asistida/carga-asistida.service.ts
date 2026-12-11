@@ -98,16 +98,17 @@ export async function crearORetomarSesion(recepcionId: number, userId: string) {
     usuarioRef: userId,
   }
 
+  // Continuar una revisión guardada (DataNorm 0.8.0, "Guardar y salir"): se
+  // reabre la MISMA revisión con un token nuevo (el anterior deja de valer) y
+  // con las listas y el contexto al día — DataNorm re-normaliza lo leído sin
+  // tocar lo que el usuario ya corrigió. Nunca se cancela para abrir otra: el
+  // borrador vive 7 días en DataNorm.
+  if (activa?.sesionRevisionId) {
+    return reabrirRevision(config, activa, recepcion.empresaId, { valoresValidos, contexto }, userId)
+  }
+
   const sesion = activa ?? (await repo.createSesion({ recepcionId, temporadaId: recepcion.temporadaId, usuarioId: userId }))
   const cliente = clienteDataNorm(config)
-
-  // Retomar: el token anterior se perdió al cerrar la ventana (DataNorm lo
-  // entrega una sola vez). Antes de abrir otra revisión, la anterior tiene que
-  // quedar comprobadamente terminada: nunca dos revisiones vivas para la misma
-  // sesión (el webhook de la vieja ya no se podría asociar). CA-A-R2-004.
-  if (activa?.sesionRevisionId) {
-    await cerrarRevisionAnterior(cliente, activa.sesionRevisionId, sesion.id, recepcion.empresaId)
-  }
 
   let creada
   try {
@@ -125,48 +126,87 @@ export async function crearORetomarSesion(recepcionId: number, userId: string) {
 
   const actualizada = await repo.updateSesion(
     sesion.id,
-    { estado: 'EN_REVISION', sesionRevisionId: creada.id, revisionVenceEn: new Date(creada.venceEn), resultado: undefined },
+    { estado: 'EN_REVISION', sesionRevisionId: creada.id, revisionVenceEn: await venceEnDeRevision(cliente, creada), resultado: undefined },
     userId,
   )
   // El token se entrega solo en esta respuesta (nunca se persiste ni se loguea).
   return { sesion: actualizada!, url: creada.url, token: creada.token, venceEn: creada.venceEn }
 }
 
+// `venceEn` de crear/reabrir es el del token (2 h, se extiende con el uso); la
+// revisión vale 7 días sin confirmar (DataNorm 0.8.0). Se guarda el de la
+// revisión, que es el que manda para descartar la sesión (job de respaldo).
+async function venceEnDeRevision(cliente: ReturnType<typeof clienteDataNorm>, creada: { id: string; venceEn: string }): Promise<Date> {
+  try {
+    return new Date((await cliente.obtenerSesionRevision(creada.id)).venceEn)
+  } catch {
+    return new Date(creada.venceEn) // el respaldo la corrige en su próxima pasada
+  }
+}
+
+class RevisionNoEditableError extends BusinessError {
+  constructor() {
+    super(
+      'REVISION_NO_EDITABLE',
+      'La revisión guardada ya no se puede continuar (venció o fue cancelada en DataNorm). Abra la carga asistida de nuevo para volver a subir el archivo.',
+      409,
+    )
+  }
+}
+
+async function reabrirRevision(
+  config: ConfigExtraccion,
+  sesion: { id: number; sesionRevisionId: string | null },
+  empresaId: number,
+  solicitud: Parameters<ReturnType<typeof clienteDataNorm>['reabrirSesionRevision']>[1],
+  userId: string,
+) {
+  const sesionRevisionId = sesion.sesionRevisionId!
+  const cliente = clienteDataNorm(config)
+  let reabierta
+  try {
+    reabierta = await cliente.reabrirSesionRevision(sesionRevisionId, solicitud)
+  } catch (err) {
+    if (err instanceof ErrorDataNorm && err.code === 'SESION_NO_EDITABLE') {
+      // Ya no está en revisión: se mira su estado real antes de decidir.
+      const estado = await estadoRevision(cliente, sesionRevisionId)
+      if (estado === 'CONFIRMADA') {
+        await encolarCargaLineas(sesion.id, empresaId)
+        throw new ConflictError('La carga asistida ya fue confirmada y se están cargando las líneas')
+      }
+      if (estado === 'CONFIRMANDO') {
+        throw new ConflictError('DataNorm está confirmando la carga asistida: espere unos segundos y vuelva a intentar')
+      }
+      if (ESTADOS_TERMINALES_REVISION.includes(estado)) {
+        await repo.transicionarSesion(sesion.id, ['EN_REVISION'], { estado: 'DESCARTADA' }, userId)
+        throw new RevisionNoEditableError()
+      }
+    }
+    if (err instanceof ErrorDataNorm && err.code === 'FUENTE_MAESTROS_NO_DISPONIBLE') {
+      throw new DataNormNoDisponibleError('DataNorm no pudo leer los maestros para continuar la revisión; intente nuevamente en unos minutos')
+    }
+    // Falla transitoria: la sesión sigue en revisión (el borrador no se pierde).
+    throw new DataNormNoDisponibleError(mensajeDataNorm(err))
+  }
+
+  // Lo leído se re-normalizó con las listas nuevas: la clasificación de lo no
+  // reconocido (§5.1.c) se vuelve a leer.
+  cacheLecturas.delete(sesionRevisionId)
+  const actualizada = await repo.updateSesion(
+    sesion.id,
+    { revisionVenceEn: await venceEnDeRevision(cliente, reabierta), resultado: undefined },
+    userId,
+  )
+  return { sesion: actualizada!, url: reabierta.url, token: reabierta.token, venceEn: reabierta.venceEn }
+}
+
 const ESTADOS_TERMINALES_REVISION = ['CANCELADA', 'VENCIDA']
-const ESTADOS_ABIERTOS_REVISION = ['ABIERTA', 'PROCESANDO', 'EN_REVISION']
 
 async function estadoRevision(cliente: ReturnType<typeof clienteDataNorm>, id: string) {
   try {
     return (await cliente.obtenerSesionRevision(id)).estado
   } catch (err) {
-    throw new DataNormNoDisponibleError(`no se pudo consultar la revisión anterior (${mensajeDataNorm(err)}); intente nuevamente`)
-  }
-}
-
-async function cerrarRevisionAnterior(
-  cliente: ReturnType<typeof clienteDataNorm>,
-  sesionRevisionId: string,
-  sesionId: number,
-  empresaId: number,
-) {
-  let estado = await estadoRevision(cliente, sesionRevisionId)
-  if (ESTADOS_ABIERTOS_REVISION.includes(estado)) {
-    try {
-      estado = (await cliente.cancelarSesionRevision(sesionRevisionId)).estado
-    } catch {
-      // La cancelación falló: se mira el estado real antes de decidir.
-      estado = await estadoRevision(cliente, sesionRevisionId)
-    }
-  }
-  if (estado === 'CONFIRMADA') {
-    await encolarCargaLineas(sesionId, empresaId)
-    throw new ConflictError('La carga asistida ya fue confirmada y se están cargando las líneas')
-  }
-  if (estado === 'CONFIRMANDO') {
-    throw new ConflictError('DataNorm está confirmando la carga asistida: espere unos segundos y vuelva a intentar')
-  }
-  if (!ESTADOS_TERMINALES_REVISION.includes(estado)) {
-    throw new DataNormNoDisponibleError('no se pudo cancelar la revisión anterior; intente nuevamente')
+    throw new DataNormNoDisponibleError(`no se pudo consultar la revisión guardada (${mensajeDataNorm(err)}); intente nuevamente`)
   }
 }
 
@@ -390,9 +430,15 @@ export async function procesarSesion(id: number, ultimoIntento: boolean): Promis
       }
       if (real.estado !== 'CONFIRMADA') {
         // Sigue abierta: si DataNorm la reporta vencida por fecha, se descarta.
-        if (sesion.revisionVenceEn && sesion.revisionVenceEn.getTime() < Date.now() - 60_000) {
+        // Manda el `venceEn` de la revisión (7 días sin confirmar, DataNorm
+        // 0.8.0), no el del token; se sincroniza el guardado en FAS.
+        const venceEn = new Date(real.venceEn)
+        if (venceEn.getTime() < Date.now() - 60_000) {
           await repo.transicionarSesion(id, ['EN_REVISION'], { estado: 'DESCARTADA' }, 'datanorm')
           return 'DESCARTADA'
+        }
+        if (sesion.revisionVenceEn?.getTime() !== venceEn.getTime()) {
+          await repo.updateSesion(id, { revisionVenceEn: venceEn }, 'datanorm')
         }
         return 'SIN_CAMBIO'
       }

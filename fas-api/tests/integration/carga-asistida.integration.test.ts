@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import ExcelJS from 'exceljs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import type { SesionRevision, SolicitudSesionRevision } from '@agtechlive/data-norm'
+import { ErrorDataNorm, type SesionRevision, type SolicitudReaperturaRevision, type SolicitudSesionRevision } from '@agtechlive/data-norm'
 import { buildApp } from '../../src/app.js'
 import { prisma } from '../../src/lib/prisma.js'
 import { encrypt } from '../../src/lib/crypto.js'
@@ -31,24 +31,39 @@ const USUARIO = 'usuario-carga'
 // ─── DataNorm falso ──────────────────────────────────────────────────────────
 interface RevisionFalsa extends SesionRevision {
   solicitud: SolicitudSesionRevision
+  reaperturas: (SolicitudReaperturaRevision | undefined)[]
 }
 const revisiones = new Map<string, RevisionFalsa>()
 const tokensEntregados: string[] = []
 // Fallas simuladas de DataNorm (CA-A-R2-004).
-const fallas = { obtener: false, cancelar: false }
+const fallas = { obtener: false, cancelar: false, maestros: false }
+const HORA = 3600_000
 
 const clienteFalso = {
   async crearSesionRevision(solicitud: SolicitudSesionRevision) {
     const id = randomUUID()
     const token = `tok-${randomUUID()}`
     tokensEntregados.push(token)
-    const venceEn = new Date(Date.now() + 2 * 3600_000).toISOString()
+    // DataNorm 0.8.0: la revisión vale 7 días; el token de cada apertura, 2 h.
     revisiones.set(id, {
       id, perfil: solicitud.perfil, espacio: solicitud.espacio, referencia: solicitud.referencia ?? null,
       estado: 'ABIERTA', extraccionId: null, resultado: null, advertenciasAceptadas: [],
-      creadoEn: new Date().toISOString(), venceEn, confirmadoEn: null, canceladoEn: null, solicitud,
+      creadoEn: new Date().toISOString(), venceEn: new Date(Date.now() + 7 * 24 * HORA).toISOString(),
+      confirmadoEn: null, canceladoEn: null, solicitud, reaperturas: [],
     })
-    return { id, url: `https://datanorm.test/revision/s/${id}`, token, venceEn }
+    return { id, url: `https://datanorm.test/revision/s/${id}`, token, venceEn: new Date(Date.now() + 2 * HORA).toISOString() }
+  },
+  async reabrirSesionRevision(id: string, solicitud?: SolicitudReaperturaRevision) {
+    const r = revisiones.get(id)
+    if (!r) throw new ErrorDataNorm(404, 'NO_ENCONTRADO', 'no existe')
+    if (!['ABIERTA', 'PROCESANDO', 'EN_REVISION'].includes(r.estado)) {
+      throw new ErrorDataNorm(409, 'SESION_NO_EDITABLE', 'La sesión ya no admite cambios')
+    }
+    if (fallas.maestros) throw new ErrorDataNorm(502, 'FUENTE_MAESTROS_NO_DISPONIBLE', 'Fuente de maestros no disponible')
+    r.reaperturas.push(solicitud)
+    const token = `tok-${randomUUID()}`
+    tokensEntregados.push(token)
+    return { id, url: `https://datanorm.test/revision/s/${id}`, token, venceEn: new Date(Date.now() + 2 * HORA).toISOString() }
   },
   async obtenerSesionRevision(id: string) {
     if (fallas.obtener) throw new Error('DataNorm no responde')
@@ -95,6 +110,7 @@ async function limpiarDatos() {
   revisiones.clear()
   fallas.obtener = false
   fallas.cancelar = false
+  fallas.maestros = false
 }
 
 async function empresa(codigo: string) {
@@ -321,28 +337,89 @@ describe('Carga asistida con DataNorm (fas-integracion.md) contra PostgreSQL', (
     expect(otra.sesion.id).not.toBe(abierta.sesion.id)
   })
 
-  it('CA-A-R2-004: retomar no abre otra revisión si la anterior no se pudo consultar o cancelar', async () => {
+  it('Guardar y continuar (DataNorm 0.8.0): reabre la MISMA revisión con token nuevo y las listas al día; vence a los 7 días', async () => {
     const f = await fixtures()
     await configurarIntegracion(f.emp.id)
     const primera = await f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))
-    const revisionAnterior = primera.sesion.sesionRevisionId!
+    const revisionId = primera.sesion.sesionRevisionId!
+    // Se guarda el vencimiento de la revisión (7 días), no el del token (2 h).
+    expect(new Date(primera.sesion.revisionVenceEn!).getTime()).toBeGreaterThan(Date.now() + 6 * 24 * HORA)
 
-    fallas.obtener = true
-    await expect(f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))).rejects.toMatchObject({ statusCode: 502 })
+    const continuada = await f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))
+    expect(continuada.sesion.id).toBe(primera.sesion.id)
+    expect(continuada.sesion.sesionRevisionId).toBe(revisionId)
+    expect(continuada.sesion.estado).toBe('EN_REVISION')
+    expect(continuada.token).not.toBe(primera.token)
     expect(revisiones.size).toBe(1)
-    expect((await prisma.sesionCarga.findUniqueOrThrow({ where: { id: primera.sesion.id } })).sesionRevisionId).toBe(revisionAnterior)
+    expect(revisiones.get(revisionId)!.estado).toBe('ABIERTA')
+    const reapertura = revisiones.get(revisionId)!.reaperturas[0]!
+    expect(reapertura.contexto).toEqual({ ambito: { ESPECIE: 'UV' }, usuarioRef: USUARIO })
+    expect(reapertura.valoresValidos!.find((v) => v.campo === 'PRODUCTOR')!.valores.map((v) => v.codigo)).toEqual(['114802'])
+    const filaBd = await prisma.$queryRawUnsafe<unknown[]>(`SELECT row_to_json(s)::text AS t FROM sesiones_carga s`)
+    expect(JSON.stringify(filaBd)).not.toContain(continuada.token)
+  })
 
-    fallas.obtener = false
-    fallas.cancelar = true
-    await expect(f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))).rejects.toMatchObject({ statusCode: 502 })
-    expect(revisiones.size).toBe(1)
-    expect(revisiones.get(revisionAnterior)!.estado).toBe('ABIERTA')
+  it('D7: solo el creador continúa la revisión guardada', async () => {
+    const f = await fixtures()
+    await configurarIntegracion(f.emp.id)
+    await f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))
+    await expect(f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, 'otro-usuario'))).rejects.toMatchObject({ statusCode: 403 })
+    expect([...revisiones.values()][0].reaperturas).toHaveLength(0)
+  })
 
-    fallas.cancelar = false
-    const retomada = await f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))
-    expect(retomada.sesion.id).toBe(primera.sesion.id)
-    expect(revisiones.get(revisionAnterior)!.estado).toBe('CANCELADA')
-    expect(retomada.sesion.sesionRevisionId).not.toBe(revisionAnterior)
+  it('reabrir una revisión vencida o cancelada: 409 REVISION_NO_EDITABLE, la sesión queda DESCARTADA y se puede cargar de nuevo', async () => {
+    const f = await fixtures()
+    await configurarIntegracion(f.emp.id)
+    const primera = await f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))
+    revisiones.get(primera.sesion.sesionRevisionId!)!.estado = 'VENCIDA'
+    await expect(f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))).rejects.toMatchObject({ statusCode: 409, code: 'REVISION_NO_EDITABLE' })
+    expect((await prisma.sesionCarga.findUniqueOrThrow({ where: { id: primera.sesion.id } })).estado).toBe('DESCARTADA')
+
+    const nueva = await f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))
+    expect(nueva.sesion.id).not.toBe(primera.sesion.id)
+    expect(nueva.sesion.sesionRevisionId).not.toBe(primera.sesion.sesionRevisionId)
+  })
+
+  it('reabrir una revisión ya confirmada: 409 y no la descarta', async () => {
+    const f = await fixtures()
+    await configurarIntegracion(f.emp.id)
+    const primera = await f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))
+    confirmar(primera.sesion.sesionRevisionId!, [fila(100)])
+    await expect(f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))).rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(/ya fue confirmada/) })
+    expect((await prisma.sesionCarga.findUniqueOrThrow({ where: { id: primera.sesion.id } })).estado).toBe('EN_REVISION')
+  })
+
+  it('reabrir sin fuente de maestros (502) o sin red: la revisión guardada se conserva para reintentar', async () => {
+    const f = await fixtures()
+    await configurarIntegracion(f.emp.id)
+    const primera = await f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))
+    const revisionId = primera.sesion.sesionRevisionId!
+
+    fallas.maestros = true
+    await expect(f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))).rejects.toMatchObject({ statusCode: 502, message: expect.stringMatching(/maestros/) })
+    const sesion = await prisma.sesionCarga.findUniqueOrThrow({ where: { id: primera.sesion.id } })
+    expect(sesion.estado).toBe('EN_REVISION')
+    expect(sesion.sesionRevisionId).toBe(revisionId)
+
+    fallas.maestros = false
+    const continuada = await f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))
+    expect(continuada.sesion.sesionRevisionId).toBe(revisionId)
+    expect(revisiones.get(revisionId)!.estado).toBe('ABIERTA')
+  })
+
+  it('respaldo: una revisión guardada no se descarta al vencer el token (2 h), sino al vencer la revisión (7 días)', async () => {
+    const f = await fixtures()
+    await configurarIntegracion(f.emp.id)
+    const abierta = await f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))
+    // Simula una fila guardada con el vencimiento del token ya pasado.
+    await prisma.sesionCarga.update({ where: { id: abierta.sesion.id }, data: { revisionVenceEn: new Date(Date.now() - 3 * HORA) } })
+    expect(await f.ctx(() => cargaAsistida.procesarSesion(abierta.sesion.id, false))).toBe('SIN_CAMBIO')
+    const sesion = await prisma.sesionCarga.findUniqueOrThrow({ where: { id: abierta.sesion.id } })
+    expect(sesion.estado).toBe('EN_REVISION')
+    expect(sesion.revisionVenceEn!.getTime()).toBeGreaterThan(Date.now() + 6 * 24 * HORA)
+
+    revisiones.get(abierta.sesion.sesionRevisionId!)!.venceEn = new Date(Date.now() - 2 * 60_000).toISOString()
+    expect(await f.ctx(() => cargaAsistida.procesarSesion(abierta.sesion.id, false))).toBe('DESCARTADA')
   })
 
   it('D11: la primera dirección queda por defecto, no se desmarca sin otra y al anularla pasa a la más antigua', async () => {

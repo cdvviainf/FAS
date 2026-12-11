@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { abrirRevision, type PantallaRevision } from '@agtechlive/data-norm/navegador'
+import { isHTTPError } from 'ky'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -15,8 +16,19 @@ import { ResultadoSesion } from './resultado-sesion'
 // un diálogo casi a pantalla completa sobre la Recepción, con un encabezado de
 // FAS y la pantalla de revisión de DataNorm (iframe vía abrirRevision). FAS no
 // construye la grilla: el usuario sube el archivo, corrige y confirma allá.
+// "Guardar y salir" (DataNorm 0.8.0) deja la revisión guardada 7 días: la
+// ventana se cierra y la Recepción ofrece "Continuar revisión" (reabre la misma
+// revisión con un token nuevo; el backend llama reabrirSesionRevision).
 
-type Fase = 'ABRIENDO' | 'REVISION' | 'CARGANDO' | 'FIN' | 'ERROR_APERTURA'
+type Fase = 'ABRIENDO' | 'REVISION' | 'CARGANDO' | 'FIN' | 'ERROR_APERTURA' | 'REVISION_NO_EDITABLE'
+
+function codigoError(e: unknown): string | undefined {
+  return isHTTPError(e) ? (e.data as { error?: { code?: string } } | undefined)?.error?.code : undefined
+}
+
+function fechaHora(iso: string | null | undefined): string {
+  return iso ? new Date(iso).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' }) : ''
+}
 
 interface Props {
   recepcionId: number
@@ -32,6 +44,8 @@ export function CargaAsistidaVentana({ recepcionId, resumenCabecera, open, onClo
   const [fase, setFase] = useState<Fase>('ABRIENDO')
   const [sesionId, setSesionId] = useState<number | null>(null)
   const [errorApertura, setErrorApertura] = useState<string | null>(null)
+  // Cada "Reintentar" / "Cargar de nuevo" vuelve a pedir la apertura.
+  const [intento, setIntento] = useState(0)
   // onClose del padre puede cambiar en cada render: se lee desde un ref para
   // no reabrir la sesión de DataNorm por eso.
   const onCloseRef = useRef(onClose)
@@ -60,6 +74,16 @@ export function CargaAsistidaVentana({ recepcionId, resumenCabecera, open, onClo
           onConfirmado: () => {
             setFase('CARGANDO')
           },
+          onGuardado: () => {
+            // "Guardar y salir": el avance queda en DataNorm (7 días sin
+            // confirmar). La sesión sigue EN_REVISION en FAS.
+            pantallaRef.current?.cerrar()
+            pantallaRef.current = null
+            const hasta = fechaHora(data.sesion.revisionVenceEn)
+            toast.success(`Revisión guardada${hasta ? ` (vigente hasta el ${hasta})` : ''}. Puede continuarla desde la Recepción.`)
+            queryClient.invalidateQueries({ queryKey: cargaAsistidaKeys.sesiones(recepcionId) })
+            onCloseRef.current()
+          },
           onCancelado: () => {
             cargaAsistidaService
               .descartar(data.sesion.id)
@@ -74,14 +98,17 @@ export function CargaAsistidaVentana({ recepcionId, resumenCabecera, open, onClo
       .catch((e: Error) => {
         if (cancelado) return
         setErrorApertura(e.message || 'No se pudo abrir la carga asistida')
-        setFase('ERROR_APERTURA')
+        // La revisión guardada venció o fue cancelada: la sesión quedó
+        // descartada y se ofrece volver a subir el archivo.
+        setFase(codigoError(e) === 'REVISION_NO_EDITABLE' ? 'REVISION_NO_EDITABLE' : 'ERROR_APERTURA')
+        queryClient.invalidateQueries({ queryKey: cargaAsistidaKeys.sesiones(recepcionId) })
       })
     return () => {
       cancelado = true
       pantallaRef.current?.cerrar()
       pantallaRef.current = null
     }
-  }, [open, recepcionId, queryClient])
+  }, [open, recepcionId, queryClient, intento])
 
   // Tras confirmar en DataNorm, FAS carga las líneas en segundo plano: se
   // consulta el estado de la sesión hasta CARGADA o ERROR.
@@ -123,7 +150,21 @@ export function CargaAsistidaVentana({ recepcionId, resumenCabecera, open, onClo
         {fase === 'ERROR_APERTURA' && (
           <div className='space-y-3'>
             <p className='text-sm text-destructive'>{errorApertura}</p>
-            <Button variant='outline' onClick={onClose}>Cerrar</Button>
+            <div className='flex gap-2'>
+              <Button variant='outline' onClick={onClose}>Cerrar</Button>
+              <Button onClick={() => setIntento((n) => n + 1)}>Reintentar</Button>
+            </div>
+          </div>
+        )}
+        {fase === 'REVISION_NO_EDITABLE' && (
+          <div className='space-y-3'>
+            <p className='text-sm text-destructive'>{errorApertura}</p>
+            <div className='flex gap-2'>
+              <Button variant='outline' onClick={onClose}>Cerrar</Button>
+              <Button onClick={() => setIntento((n) => n + 1)}>
+                <Icons.upload className='mr-1 h-4 w-4' /> Cargar el archivo de nuevo
+              </Button>
+            </div>
           </div>
         )}
         {fase === 'CARGANDO' && (

@@ -42,7 +42,7 @@ Conectar FAS a los dos servicios reutilizables:
 | Término | Definición |
 |---|---|
 | **Sesión de carga** | Estado de negocio de una carga asistida **en FAS** (`SesionCarga`): sesión de revisión de DataNorm asociada (web), resultado del motor y Recepción creada. Es la `referencia` de la sesión de revisión y, para el Asistente, la `refSistema` (su `codigo`). |
-| **Sesión de revisión** | Sesión de DataNorm (`POST /v1/sesiones-revision`) con su pantalla incrustable: el usuario sube el archivo, corrige y confirma ahí. Vence a las 2 h. |
+| **Sesión de revisión** | Sesión de DataNorm (`POST /v1/sesiones-revision`) con su pantalla incrustable: el usuario sube el archivo, corrige y confirma ahí. Vale **7 días** sin confirmar; el token de cada apertura vale 2 h y se extiende con el uso (DataNorm 0.8.0). |
 | **Perfil de revisión** | Configuración en DataNorm del documento a revisar (`fas-recepcion`): tipo de documento, dominios de fas-web, webhooks de FAS y tema (§9.6). |
 | **Fuente de maestros** | La API externa de FAS (`/api/externo`), de donde DataNorm lee los valores válidos de los campos que no vienen en la sesión. |
 | **Propuesta** | Solo Asistente (Etapa 2): cabecera + filas con `valor` (código o texto), `valorId` (resuelto por FAS), confianza y fuente por celda. |
@@ -69,7 +69,7 @@ model SesionCarga {                 // tenant (prisma-tenancy MODELOS_TENANT)
   origen OrigenSesionCarga @default(WEB), tipo TipoSesionCarga @default(RECEPCION), estado EstadoSesionCarga,
   recepcionId Int?                  // web: la Recepción (cabecera ya creada) cuyas líneas se cargan; FK compuesta (empresaId, recepcionId)
   sesionRevisionId String?          // UUID público de la sesión de revisión
-  revisionVenceEn DateTime?         // copia de `venceEn` (2 h), para el respaldo
+  revisionVenceEn DateTime?         // `venceEn` de la revisión (7 días, GET /v1/sesiones-revision/:id), no el del token; lo sincroniza el respaldo
   extraccionId Int?                 // la que informa la sesión de revisión confirmada
   datosConfirmados Json?            // GET /v1/sesiones-revision/:id al confirmar (cabecera, filas)
   advertenciasAceptadas Json?       // las que el usuario aceptó en DataNorm
@@ -217,10 +217,11 @@ Los colores distintos por tipo de mensaje, y que el usuario vea el porqué al ab
      - aplica §5.1 con la cabecera de la Recepción y responde `200 { errores, advertencias }` (hasta 500 mensajes; si hay más, se truncan con un mensaje general "y N más").
      - Debe responder en **menos de 10 s** (si no, DataNorm no deja confirmar: `502 VALIDACION_NO_DISPONIBLE`). Los **errores** bloquean la confirmación; las **advertencias** las acepta el usuario en DataNorm ("Acepto confirmar con advertencias"), igual que hoy en el flujo manual.
   4. **Confirmación.** DataNorm valida una última vez, registra el feedback (el servicio aprende solo) y deja la sesión `CONFIRMADA`. Luego notifica a FAS (webhook de resultado, §5.4). En la ventana, `onConfirmado` muestra "Cargando las líneas…" y consulta `GET /sesiones/:id` (TanStack Query con `refetchInterval` mientras esté `EN_REVISION`/`CONFIRMANDO`) hasta `CARGADA` (cierra la ventana y refresca la Recepción con sus pallets) o `ERROR` (muestra el detalle).
-  5. **Cerrar, retomar o descartar.**
-     - Cerrar la ventana sin confirmar no descarta nada: la sesión sigue `EN_REVISION` hasta que vence (2 h).
-     - "Carga asistida" la **retoma**. Como el token se perdió al cerrar la ventana (vive solo en el `sessionStorage` del iframe), FAS cancela esa sesión de revisión y crea otra en la misma `SesionCarga`. Se pierde el borrador; el aprendizaje no se ve afectado.
-     - Antes de abrir la nueva, la anterior debe quedar **comprobadamente terminada** (CA-A-R2-004): se consulta su estado y, si sigue abierta, se cancela; si la cancelación falla, se vuelve a consultar. `CONFIRMADA` → se encola la carga y se responde `409`; `CONFIRMANDO` → `409` (reintentar en unos segundos); `CANCELADA`/`VENCIDA` → se abre la nueva; si sigue activa o DataNorm no responde → `502` sin abrir otra (nunca dos revisiones vivas para la misma sesión).
+  5. **Guardar, continuar o descartar** (DataNorm 0.8.0, **2026-12-11**, supersede "cancelar y crear otra").
+     - **"Guardar y salir"** (botón de la pantalla de DataNorm): `abrirRevision({ onGuardado })` cierra el iframe y la ventana. El borrador queda en DataNorm (7 días sin confirmar) y la `SesionCarga` sigue `EN_REVISION`, que la Recepción muestra como **"Revisión en curso (guardada hasta …)"**. Cerrar la ventana sin guardar tampoco descarta nada.
+     - **"Continuar revisión"** (Recepción con una sesión `EN_REVISION`): `POST /sesiones { recepcionId }` llama a `reabrirSesionRevision(sesionRevisionId, { valoresValidos, contexto })` con las listas y el contexto **recalculados** (paso 1: si la OC cambió o se agregó un maestro, DataNorm re-normaliza lo leído sin tocar lo que el usuario ya corrigió) y devuelve el token nuevo; el anterior deja de valer. Es la **misma** revisión: nunca se cancela para abrir otra. Se vacía la caché de lecturas de esa revisión (§5.1.c) y se actualiza `revisionVenceEn`.
+     - **Quién:** solo el creador (D7, ratificado 2026-12-11), con `COMPRAS_RECEPCION · TOTAL`.
+     - **Errores al reabrir:** `409 SESION_NO_EDITABLE` → FAS consulta el estado real: `CONFIRMADA` → encola la carga y responde `409`; `CONFIRMANDO` → `409` (reintentar en unos segundos); `CANCELADA`/`VENCIDA` → la sesión pasa a `DESCARTADA` y responde `409 REVISION_NO_EDITABLE`, y la ventana ofrece **"Cargar el archivo de nuevo"** (abre una sesión nueva). `502 FUENTE_MAESTROS_NO_DISPONIBLE` o sin red → `502` "intente más tarde": la sesión sigue `EN_REVISION` con su borrador.
      - `onCancelado` o "Descartar" → `POST /sesiones/:id/descartar` (llama a `cancelarSesionRevision`) → `DESCARTADA`. La Recepción queda sin líneas y admite cualquiera de las dos cargas.
 
 ### 5.3 Etapa 2 — Acciones para el Asistente
@@ -247,7 +248,7 @@ Rutas bajo `/api/asistente` (contrato `viain-ia/Docs/servicio-asistente.md` §4.
 - **Web:** webhook de resultado `POST /api/carga-asistida/webhooks/resultado` con `{ tipo: "SESION_REVISION", id, estado }`, leído con `leerNotificacionSesionRevision` (firma `X-Firma`). Responde `200` de inmediato y encola el job `cargar-lineas` (cola `carga-asistida`, `jobId = sesion-<id>`, sin `:`; se elimina al terminar para poder reencolar). Mientras haya un job de la sesión esperando o en curso, otro `add` se ignora: una sesión nunca se procesa en paralelo.
   - `CANCELADA` → `DESCARTADA` (si no estaba ya).
   - `CONFIRMADA` → el job hace `GET /v1/sesiones-revision/:id` (`obtenerSesionRevision`), guarda `datosConfirmados`, `advertenciasAceptadas` y `extraccionId`, y sigue abajo (`metodoExtraccion` se descartó: la sesión de revisión no lo informa).
-  - **Respaldo:** cada 2 minutos se **encolan** (mismo `jobId`) las sesiones web `EN_REVISION`/`CONFIRMANDO`: si DataNorm dice `CONFIRMADA`, se carga; `CANCELADA`/`VENCIDA` o pasado `revisionVenceEn` → `DESCARTADA`; una `CONFIRMANDO` cuya Recepción ya quedó `VALIDADA` → `CARGADA`. Un fallo de red con la sesión aún en revisión no la marca `ERROR` (el respaldo reintenta); una que ya estaba cargando pasa a `ERROR` al agotar los 3 intentos.
+  - **Respaldo:** cada 2 minutos se **encolan** (mismo `jobId`) las sesiones web `EN_REVISION`/`CONFIRMANDO`: si DataNorm dice `CONFIRMADA`, se carga; `CANCELADA`/`VENCIDA` o pasado el `venceEn` **de la revisión** (7 días; no el del token) → `DESCARTADA`, y si sigue abierta se sincroniza `revisionVenceEn`; una `CONFIRMANDO` cuya Recepción ya quedó `VALIDADA` → `CARGADA`. Un fallo de red con la sesión aún en revisión no la marca `ERROR` (el respaldo reintenta); una que ya estaba cargando pasa a `ERROR` al agotar los 3 intentos.
 - **Asistente:** acción `ejecutar` sobre una sesión `PROPUESTA` (§5.3). Ahí la Recepción **se crea** con la cabecera de la propuesta (`fechaRecepcion`, `creadoPor = SesionCarga.usuarioId`, D7) y luego se cargan las líneas igual que en la web.
 
 **Carga** (`CONFIRMANDO`; una transacción, por el mismo camino que la carga manual):
@@ -314,7 +315,8 @@ EN_REVISION ──(webhook de validación: N veces, sin cambio de estado)
      ├──(DataNorm CONFIRMADA)──► CONFIRMANDO ──► CARGADA
      │                                └──► ERROR ──(reintentar)──► CONFIRMANDO
      ├──(DataNorm CANCELADA / descartar / venceEn)──► DESCARTADA
-     └──(retomar tras cerrar la ventana: cancela y crea otra sesión de revisión)──► EN_REVISION
+     └──(Guardar y salir / Continuar revisión: reabre la misma revisión, token nuevo)──► EN_REVISION
+     (reabrir una revisión CANCELADA/VENCIDA ──► DESCARTADA, 409 REVISION_NO_EDITABLE)
 (error al crear la sesión de revisión) ──► ERROR
 ```
 
@@ -360,7 +362,7 @@ PROCESANDO ──► FALTAN_DATOS ◄──► (respuestas)
 | Método y ruta | Nivel | Etapa |
 |---|---|---|
 | `GET /api/carga-asistida/disponible` (¿integración activa?) · `GET /sesiones?recepcionId=` · `GET /sesiones/:id` (sin token) | `COMPRAS_RECEPCION` · `LECTURA` | 1 |
-| `POST /api/carga-asistida/sesiones { recepcionId }` (crea la `SesionCarga` y la sesión de revisión, o retoma la activa del mismo usuario con una sesión de revisión nueva; responde `{ sesion, url, token, venceEn }`) | `COMPRAS_RECEPCION` · `TOTAL` | 1 |
+| `POST /api/carga-asistida/sesiones { recepcionId }` (crea la `SesionCarga` y la sesión de revisión, o continúa la revisión guardada del mismo usuario con `reabrirSesionRevision`; responde `{ sesion, url, token, venceEn }`) | `COMPRAS_RECEPCION` · `TOTAL` | 1 |
 | `POST /api/carga-asistida/sesiones/:id/descartar` · `POST /sesiones/:id/reintentar` | `COMPRAS_RECEPCION` · `TOTAL` + creador (D7) | 1 |
 | `POST /api/carga-asistida/webhooks/validacion` · `POST /api/carga-asistida/webhooks/resultado` | firma `X-Firma` (secreto de la empresa) | 1 |
 | `POST /api/carga-asistida/webhooks/extraccion` | firma HMAC | 2 |

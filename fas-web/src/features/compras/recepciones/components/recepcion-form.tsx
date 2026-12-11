@@ -746,7 +746,9 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
                 <div className='flex flex-wrap items-center gap-2 rounded-md border border-sky-600/30 bg-sky-600/5 p-2 text-sm'>
                   <span>
                     Carga asistida {sesionActiva.codigo}: {ESTADO_SESION_LABELS[sesionActiva.estado]}
-                    {sesionActiva.estado === 'EN_REVISION' ? ' — la carga manual queda en espera hasta terminarla o descartarla.' : '…'}
+                    {sesionActiva.estado === 'EN_REVISION'
+                      ? `${sesionActiva.revisionVenceEn ? ` (guardada hasta el ${new Date(sesionActiva.revisionVenceEn).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })})` : ''} — la carga manual queda en espera hasta confirmarla o descartarla.`
+                      : '…'}
                   </span>
                   {sesionActiva.estado === 'EN_REVISION' && !soloLectura && (
                     <Button
@@ -778,7 +780,7 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
               {!soloLectura && cargaAsistidaDisponible?.data.disponible && sesionActiva?.estado !== 'CONFIRMANDO' && (
                 <div className='flex items-center gap-2'>
                   <Button type='button' size='sm' onClick={() => setVentanaAsistidaAbierta(true)}>
-                    <Icons.sparkles className='mr-1 h-4 w-4' /> {sesionActiva ? 'Continuar carga asistida' : 'Carga asistida'}
+                    <Icons.sparkles className='mr-1 h-4 w-4' /> {sesionActiva ? 'Continuar revisión' : 'Carga asistida'}
                   </Button>
                   <p className='text-xs text-muted-foreground'>Sube cualquier archivo (Excel, PDF o foto), corrige y confirma.</p>
                 </div>

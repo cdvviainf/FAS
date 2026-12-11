@@ -14,7 +14,7 @@ export type EstadoSesionCarga =
   | 'DESCARTADA'
 
 export const ESTADO_SESION_LABELS: Record<EstadoSesionCarga, string> = {
-  EN_REVISION: 'En revisión',
+  EN_REVISION: 'Revisión en curso',
   PROCESANDO: 'Procesando',
   FALTAN_DATOS: 'Faltan datos',
   PROPUESTA: 'Propuesta',
@@ -63,8 +63,9 @@ export const cargaAsistidaService = {
   async obtenerSesion(id: number): Promise<{ data: SesionCarga }> {
     return api.get(`carga-asistida/sesiones/${id}`).json()
   },
-  // Crea la sesión (o retoma la activa del usuario). El token se usa solo para
-  // abrir la pantalla de DataNorm y nunca se guarda.
+  // Crea la sesión o continúa la revisión guardada del usuario (reabre la misma
+  // revisión en DataNorm con un token nuevo). El token se usa solo para abrir
+  // la pantalla de DataNorm y nunca se guarda.
   async abrir(recepcionId: number): Promise<{ data: SesionAbierta }> {
     return api.post('carga-asistida/sesiones', { json: { recepcionId } }).json()
   },

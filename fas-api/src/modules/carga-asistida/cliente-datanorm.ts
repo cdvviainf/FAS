@@ -46,6 +46,7 @@ type FabricaCliente = (config: ConfigExtraccion) => Pick<
   | 'obtenerSesionRevision'
   | 'obtenerExtraccion'
   | 'cancelarSesionRevision'
+  | 'reabrirSesionRevision'
   | 'listarFormatos'
   | 'cambiarEstadoFormato'
   | 'listarAlias'
