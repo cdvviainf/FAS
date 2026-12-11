@@ -219,6 +219,56 @@ export async function getReferenciaParaValores(ordenCompraId: number | null, ins
   }
 }
 
+// Notas de Calidad/Condición que permite la referencia de la Recepción
+// (decisión 2026-12-11, opción A): los pares (calidad, condición) de su
+// documento de respaldo — COMPRA: las líneas de las Inspecciones de Compra de
+// la OC o los `calidadesPermitidas` de sus Instructivos de Embalaje; PROCESO:
+// los de los Instructivos de la Recepción. Las listas de DataNorm son por
+// campo, así que los pares se separan en dos listas sin repetir.
+export async function getNotasPermitidasDeReferencia(ordenCompraId: number | null, instructivoIds: number[]) {
+  // Un par cuya nota se anuló o bloqueó después no se ofrece (el motor no la encontraría).
+  const NOTA = { select: { ...BASICO, eliminadoEn: true, bloqueado: true } } as const
+  const PAR = { notaCalidad: NOTA, notaCondicion: NOTA } as const
+  type Nota = Basico & { eliminadoEn: Date | null; bloqueado: boolean }
+  const pares: { notaCalidad: Nota; notaCondicion: Nota }[] = []
+  let idsInstructivos = instructivoIds
+  if (ordenCompraId != null) {
+    const oc = await prisma.ordenCompra.findFirst({
+      where: { id: ordenCompraId, eliminadoEn: null },
+      select: {
+        solicitudes: {
+          where: { solicitudInspeccion: { eliminadoEn: null } },
+          select: { solicitudInspeccion: { select: { lineas: { select: { calidades: { select: PAR } } } } } },
+        },
+        instructivos: { select: { instructivoId: true } },
+      },
+    })
+    for (const s of oc?.solicitudes ?? []) for (const l of s.solicitudInspeccion.lineas) pares.push(...l.calidades)
+    idsInstructivos = oc?.instructivos.map((i) => i.instructivoId) ?? []
+  }
+  if (idsInstructivos.length > 0) {
+    const instructivos = await prisma.instructivoEmbalaje.findMany({
+      where: { id: { in: idsInstructivos }, eliminadoEn: null },
+      select: { calidadesPermitidas: { select: PAR } },
+    })
+    for (const i of instructivos) pares.push(...i.calidadesPermitidas)
+  }
+  const porCodigo = (xs: Nota[]): Basico[] =>
+    dedupePorId(xs.filter((n) => n.eliminadoEn == null && !n.bloqueado))
+      .map(({ id, codigo, descripcion }) => ({ id, codigo, descripcion }))
+      .sort((a, b) => a.codigo.localeCompare(b.codigo))
+  return {
+    notasCalidad: porCodigo(pares.map((p) => p.notaCalidad)),
+    notasCondicion: porCodigo(pares.map((p) => p.notaCondicion)),
+  }
+}
+
+function dedupePorId<T extends { id: number }>(xs: T[]): T[] {
+  const m = new Map<number, T>()
+  for (const x of xs) if (!m.has(x.id)) m.set(x.id, x)
+  return [...m.values()]
+}
+
 // Códigos de especie que fija la referencia de la Recepción (líneas vigentes de
 // la OC o detalle de los Instructivos) — para el `contexto.ambito` de la sesión.
 export async function especiesDeReferencia(ordenCompraId: number | null, instructivoIds: number[]): Promise<string[]> {

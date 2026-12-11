@@ -104,7 +104,9 @@ async function limpiarDatos() {
       "pallet_lineas", "pallets", "recepcion_adjuntos_contenido", "recepcion_adjuntos", "recepciones",
       "orden_compra_linea", "orden_compra_cuota_pago", "ordenes_compra", "articulos", "monedas",
       "calibres", "categorias", "variedades", "grupos_variedad", "especies", "predios",
-      "entidad_direcciones", "entidades", "etiquetas", "tipos_pallet", "paises", "temporadas"
+      "entidad_direcciones", "entidades", "etiquetas", "tipos_pallet", "paises", "temporadas",
+      "oc_instructivos_embalaje", "instructivo_embalaje_calidades_permitidas", "instructivos_embalaje",
+      "notas_calidad", "notas_condicion"
     RESTART IDENTITY CASCADE
   `)
   revisiones.clear()
@@ -357,6 +359,46 @@ describe('Carga asistida con DataNorm (fas-integracion.md) contra PostgreSQL', (
     expect(reapertura.valoresValidos!.find((v) => v.campo === 'PRODUCTOR')!.valores.map((v) => v.codigo)).toEqual(['114802'])
     const filaBd = await prisma.$queryRawUnsafe<unknown[]>(`SELECT row_to_json(s)::text AS t FROM sesiones_carga s`)
     expect(JSON.stringify(filaBd)).not.toContain(continuada.token)
+  })
+
+  it('Notas de Calidad/Condición: solo las que permite la OC (Instructivo de respaldo), al crear y al reabrir; sin pares, el maestro', async () => {
+    const f = await fixtures()
+    await configurarIntegracion(f.emp.id)
+    const nc = (codigo: string, bloqueado = false) => prisma.notaCalidad.create({ data: { empresaId: f.emp.id, codigo, descripcion: `Calidad ${codigo}`, bloqueado, creadoPor: 'test' } })
+    const nd = (codigo: string) => prisma.notaCondicion.create({ data: { empresaId: f.emp.id, codigo, descripcion: `Condición ${codigo}`, creadoPor: 'test' } })
+    const [a, b, c, x] = [await nc('A'), await nc('B'), await nc('C'), await nc('X', true)]
+    const [uno, dos] = [await nd('1'), await nd('2')]
+    await nd('3')
+    const codigos = (valores: SolicitudSesionRevision['valoresValidos'], campo: string) =>
+      valores!.find((v) => v.campo === campo)!.valores.map((v) => v.codigo)
+
+    // Sin documento de respaldo con pares: maestro completo (vigente).
+    const sinPares = await f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))
+    const vv0 = revisiones.get(sinPares.sesion.sesionRevisionId!)!.solicitud.valoresValidos
+    expect(codigos(vv0, 'NOTA_CALIDAD')).toEqual(['A', 'B', 'C'])
+    expect(codigos(vv0, 'NOTA_CONDICION')).toEqual(['1', '2', '3'])
+
+    // La OC se respalda con un Instructivo que permite (A,1) y (B,1); X está bloqueada.
+    const temporada = await prisma.temporada.findFirstOrThrow({ where: { empresaId: f.emp.id } })
+    const instructivo = await prisma.instructivoEmbalaje.create({
+      data: {
+        empresaId: f.emp.id, numero: 1, temporadaId: temporada.id, entidadProductorId: f.productor.id, fechaInicioPrograma: new Date('2026-12-01'), creadoPor: 'test',
+        calidadesPermitidas: { create: [{ notaCalidadId: a.id, notaCondicionId: uno.id }, { notaCalidadId: b.id, notaCondicionId: uno.id }, { notaCalidadId: x.id, notaCondicionId: uno.id }] },
+      },
+    })
+    await prisma.ordenCompraInstructivoEmbalaje.create({ data: { empresaId: f.emp.id, ordenCompraId: f.oc.id, instructivoId: instructivo.id, creadoPor: 'test' } })
+
+    const reabierta = await f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))
+    const vv1 = revisiones.get(reabierta.sesion.sesionRevisionId!)!.reaperturas.at(-1)!.valoresValidos
+    expect(codigos(vv1, 'NOTA_CALIDAD')).toEqual(['A', 'B'])
+    expect(codigos(vv1, 'NOTA_CONDICION')).toEqual(['1'])
+
+    // Se agrega un par al Instructivo: al continuar la revisión van las listas al día.
+    await prisma.instructivoEmbalajeCalidadPermitida.create({ data: { instructivoId: instructivo.id, notaCalidadId: c.id, notaCondicionId: dos.id } })
+    const otra = await f.ctx(() => cargaAsistida.crearORetomarSesion(f.recepcion.id, USUARIO))
+    const vv2 = revisiones.get(otra.sesion.sesionRevisionId!)!.reaperturas.at(-1)!.valoresValidos
+    expect(codigos(vv2, 'NOTA_CALIDAD')).toEqual(['A', 'B', 'C'])
+    expect(codigos(vv2, 'NOTA_CONDICION')).toEqual(['1', '2'])
   })
 
   it('D7: solo el creador continúa la revisión guardada', async () => {

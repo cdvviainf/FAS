@@ -13,7 +13,11 @@ import * as repo from './carga-asistida.repository.js'
 //   Instructivos de Embalaje en PROCESO (2026-12-09: PROCESO también se
 //   restringe). En la grilla solo se puede elegir eso, y una lista de un solo
 //   valor permite que DataNorm lo determine.
-// - Notas y packings: maestros completos.
+// - Notas de Calidad/Condición (2026-12-11): las que permite la referencia —
+//   pares de las Inspecciones de Compra o de los Instructivos de Embalaje de la
+//   OC; en PROCESO, de los Instructivos (repo.getNotasPermitidasDeReferencia).
+//   Si la referencia no define ninguna, maestros completos (como antes).
+// - Packings: maestros completos.
 
 const MAX_VALORES = 5000
 
@@ -75,10 +79,11 @@ export async function armarValoresValidos(ref: {
   instructivoIds: number[]
   productorIds: number[]
 }): Promise<ValoresValidosCampo[]> {
-  const [maestros, predios, referencia] = await Promise.all([
+  const [maestros, predios, referencia, notas] = await Promise.all([
     repo.getMaestrosFruta(),
     repo.getPrediosConCsg(ref.productorIds),
     repo.getReferenciaParaValores(ref.ordenCompraId, ref.instructivoIds),
+    repo.getNotasPermitidasDeReferencia(ref.ordenCompraId, ref.instructivoIds),
   ])
 
   const listas: (ValoresValidosCampo | null)[] = []
@@ -89,8 +94,8 @@ export async function armarValoresValidos(ref: {
       predios.map((p) => ({ codigo: p.codigoCsg!, descripcion: p.nombreCsg || p.descripcion || p.entidad.descripcion })),
     ),
   )
-  listas.push(lista('NOTA_CALIDAD', maestros.notasCalidad))
-  listas.push(lista('NOTA_CONDICION', maestros.notasCondicion))
+  listas.push(lista('NOTA_CALIDAD', notas.notasCalidad.length > 0 ? notas.notasCalidad : maestros.notasCalidad))
+  listas.push(lista('NOTA_CONDICION', notas.notasCondicion.length > 0 ? notas.notasCondicion : maestros.notasCondicion))
   listas.push(lista('PACKING', maestros.packings))
 
   if (referencia && referencia.lineas.length > 0) {
