@@ -191,7 +191,7 @@ async function reabrirRevision(
 
   // Lo leído se re-normalizó con las listas nuevas: la clasificación de lo no
   // reconocido (§5.1.c) se vuelve a leer.
-  cacheLecturas.delete(sesionRevisionId)
+  olvidarLecturas(sesionRevisionId)
   const actualizada = await repo.updateSesion(
     sesion.id,
     { revisionVenceEn: await venceEnDeRevision(cliente, reabierta), resultado: undefined },
@@ -296,6 +296,12 @@ const LECTURAS_TTL_MS = 3 * 60 * 60_000
 const LECTURAS_MAX = 300
 const LECTURAS_TIEMPO_LIMITE_MS = 4_000
 const cacheLecturas = new Map<string, { en: number; lecturas: Lecturas }>()
+
+// Caché en memoria (no es un borrado de datos): al reabrir una revisión se
+// re-normaliza lo leído y hay que volver a pedirlo.
+function olvidarLecturas(sesionRevisionId: string) {
+  cacheLecturas.delete(sesionRevisionId)
+}
 
 async function conTiempoLimite<T>(promesa: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined
