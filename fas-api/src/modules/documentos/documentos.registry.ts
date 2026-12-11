@@ -72,6 +72,7 @@ import { OrdenCompraV4 } from './templates/orden-compra/v4/index.js'
 import { InstructivoEmbalajeV3 } from './templates/instructivo-embalaje/v3/index.js'
 import { SolicitudInspeccionV4 } from './templates/solicitud-inspeccion/v4/index.js'
 import { CierreComercialV6 } from './templates/cierre-comercial/v6/index.js'
+import { CierreComercialV7 } from './templates/cierre-comercial/v7/index.js'
 import { MovimientoV3 } from './templates/movimiento/v3/index.js'
 import { MovimientoGuiaDespachoV3 } from './templates/movimiento-guia-despacho/v3/index.js'
 import { MovimientoGuiaDespachoV4 } from './templates/movimiento-guia-despacho/v4/index.js'
@@ -218,12 +219,13 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     schema: cierreComercialPdfPayloadSchema,
     // v2 (2026-11-06): formato corporativo "Sales Order", bilingüe. v1 se
     // conserva para reimpresiones (regla de versionado, Etapa 4 §4).
-    plantillaActual: 'v6',
+    plantillaActual: 'v7',
+    // v7 (2026-12-11): sin la columna "Calidad / Condición hasta" en la tabla de productos.
     // v6 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
     // v3 = cabecera corporativa única (2026-11-08); v4 = Calidad / Condición por
     // línea (2026-11-09); v5 = "Tipo de embarque" en vez de "Embalaje" en el
     // bloque de Embarque (2026-11-26). v1–v4 se conservan para reimpresiones.
-    plantillas: { v1: CierreComercialV1, v2: CierreComercialV2, v3: CierreComercialV3, v4: CierreComercialV4, v5: CierreComercialV5, v6: CierreComercialV6 },
+    plantillas: { v1: CierreComercialV1, v2: CierreComercialV2, v3: CierreComercialV3, v4: CierreComercialV4, v5: CierreComercialV5, v6: CierreComercialV6, v7: CierreComercialV7 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '10mm 10mm 14mm' },
     itemMenu: 'VENTAS_NV',
     controlCopia: true,
