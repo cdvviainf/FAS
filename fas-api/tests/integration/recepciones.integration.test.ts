@@ -12,6 +12,7 @@ import { crearSolicitud as crearSolicitudSvc, notificarSolicitud as notificarSol
 import type { RecepcionCreateInput } from '../../src/modules/compras/recepciones/recepciones.types.js'
 import { backfillPredioPalletLineas } from '../../src/scripts/backfill-predio-pallet-lineas.js'
 import type { OrdenCompraCreateInput, OrdenCompraLineaCreateInput } from '../../src/modules/compras/ordenes-compra/ordenes-compra.types.js'
+import { asignarNotasMasivo as asignarNotasMasivoSvc } from '../../src/modules/operaciones/stock/stock.service.js'
 import type { SolicitudCreateBody } from '../../src/modules/calidad/solicitudes/solicitudes.schema.js'
 
 // Mismo patrón que ventas-compras.integration.test.ts: los servicios que usan
@@ -642,5 +643,56 @@ describe('Motor de validación de Recepción contra PostgreSQL (compras.md §7)'
 
     const adjuntos = await prisma.recepcionAdjunto.count({ where: { recepcionId: recepcion.id } })
     expect(adjuntos).toBe(2) // se conserva el intento fallido como evidencia
+  })
+
+  // Asignación masiva de notas a los pallets filtrados (2026-12-14).
+  async function crearDosPallets(f: Awaited<ReturnType<typeof crearFixtures>>) {
+    const oc = await crearOcEmitida(f, 200, 2)
+    const template = await crearTemplateCarga(f.empresa.id)
+    const recepcion = await crearRecepcion(f.empresa.id, {
+      ordenCompraId: oc.id, plantaId: f.planta.id, direccionPlantaId: f.direccionPlanta.id, templateCargaId: template.id,
+    }, 'test')
+    const excel = await armarExcel([filaBase(f), filaBase(f, { pallet: 'P-002' })])
+    await subirAdjunto(f.empresa.id, recepcion.id, { nombre: 'recepcion.xlsx', mime: MIME_XLSX, datos: excel }, 'test')
+    return prisma.pallet.findMany({ where: { recepcionId: recepcion.id }, orderBy: { id: 'asc' } })
+  }
+  function asignarNotasMasivo(empresaId: number, body: Parameters<typeof asignarNotasMasivoSvc>[0]) {
+    return empresaContext.run({ empresaId }, () => asignarNotasMasivoSvc(body))
+  }
+
+  it('asigna una Nota de Calidad y de Condición a todos los pallets indicados, o la quita con null', async () => {
+    const f = await crearFixtures()
+    const pallets = await crearDosPallets(f)
+    expect(pallets).toHaveLength(2)
+    const calidad = await prisma.notaCalidad.create({ data: { empresaId: f.empresa.id, codigo: 'A', descripcion: 'Calidad A', creadoPor: 'test', especies: { create: [{ especieId: f.especie.id }] } } })
+    const condicion = await prisma.notaCondicion.create({ data: { empresaId: f.empresa.id, codigo: 'B', descripcion: 'Condición B', creadoPor: 'test', especies: { create: [{ especieId: f.especie.id }] } } })
+    const ids = pallets.map((p) => p.id)
+
+    expect(await asignarNotasMasivo(f.empresa.id, { palletIds: ids, notaCalidadId: calidad.id, notaCondicionId: condicion.id })).toEqual({ actualizados: 2 })
+    let despues = await prisma.pallet.findMany({ where: { id: { in: ids } } })
+    expect(despues.every((p) => p.notaCalidadId === calidad.id && p.notaCondicionId === condicion.id)).toBe(true)
+
+    // Solo la de calidad: la de condición no se toca; null la quita.
+    await asignarNotasMasivo(f.empresa.id, { palletIds: ids, notaCalidadId: null })
+    despues = await prisma.pallet.findMany({ where: { id: { in: ids } } })
+    expect(despues.every((p) => p.notaCalidadId === null && p.notaCondicionId === condicion.id)).toBe(true)
+  })
+
+  it('rechaza todo si la nota no aplica a la especie, está bloqueada o algún pallet ya no está libre', async () => {
+    const f = await crearFixtures()
+    const pallets = await crearDosPallets(f)
+    const ids = pallets.map((p) => p.id)
+    const otraEspecie = await prisma.especie.create({ data: { empresaId: f.empresa.id, codigo: 'CE', descripcion: 'Cereza', creadoPor: 'test' } })
+    const ajena = await prisma.notaCalidad.create({ data: { empresaId: f.empresa.id, codigo: 'X', descripcion: 'Solo cereza', creadoPor: 'test', especies: { create: [{ especieId: otraEspecie.id }] } } })
+    await expect(asignarNotasMasivo(f.empresa.id, { palletIds: ids, notaCalidadId: ajena.id })).rejects.toMatchObject({ statusCode: 422 })
+
+    const bloqueada = await prisma.notaCalidad.create({ data: { empresaId: f.empresa.id, codigo: 'Z', descripcion: 'Bloqueada', bloqueado: true, creadoPor: 'test', especies: { create: [{ especieId: f.especie.id }] } } })
+    await expect(asignarNotasMasivo(f.empresa.id, { palletIds: ids, notaCalidadId: bloqueada.id })).rejects.toMatchObject({ statusCode: 422 })
+
+    const valida = await prisma.notaCalidad.create({ data: { empresaId: f.empresa.id, codigo: 'V', descripcion: 'Válida', creadoPor: 'test', especies: { create: [{ especieId: f.especie.id }] } } })
+    await prisma.pallet.update({ where: { id: ids[1] }, data: { eliminadoEn: new Date(), eliminadoPor: 'test' } })
+    await expect(asignarNotasMasivo(f.empresa.id, { palletIds: ids, notaCalidadId: valida.id })).rejects.toMatchObject({ statusCode: 422 })
+    // Todo o nada: el pallet libre tampoco se tocó.
+    expect((await prisma.pallet.findUniqueOrThrow({ where: { id: ids[0] } })).notaCalidadId).toBeNull()
   })
 })

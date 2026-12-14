@@ -17,6 +17,7 @@ import type {
   OrdenCompraLineaCreateInput,
   OrdenCompraLineaUpdateInput,
 } from './ordenes-compra.types.js'
+import { lineaCierreAdmiteVariedad, variedadesLineaCierreInclude, variedadesLineaCierreSelect } from '../../../shared/variedades-linea-cierre.js'
 import { descripcionComercialArticulo } from '../../../shared/articulo-descripcion.js'
 
 const entidadSelect = { id: true, codigo: true, descripcion: true, razonSocial: true }
@@ -395,6 +396,12 @@ export async function updateOrdenCompra(id: number, data: OrdenCompraUpdateInput
     const condicionesGranelNulas = modalidadFinal === 'CAJAS'
       ? { porcentajeMinExportacion: null, modalidadEntregaGranel: null, envasesProporcionadosPor: null, encargadoDescartePor: null }
       : {}
+    // Cierre asociado DESPUÉS de cargar líneas a mano (2026-12-14): se
+    // vinculan solas las líneas que calzan exacto con una única línea del
+    // Cierre. Va antes del update para que la respuesta ya traiga los vínculos.
+    if (data.notaVentaId != null && data.notaVentaId !== actual.notaVentaId && modalidadFinal === 'CAJAS') {
+      await autoVincularLineasACierre(tx, id, data.notaVentaId)
+    }
     return tx.ordenCompra.update({
       where: { id },
       data: {
@@ -457,6 +464,7 @@ async function resolverLineaCierreBajoLock(
   notaVentaDetalleId: number,
   calibreIdsSolicitados: number[],
   cajasSolicitadas: number,
+  variedadIdSolicitada: number,
   excluirLineaId?: number,
 ) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_NOTA_VENTA_DETALLE}::int, ${notaVentaDetalleId}::int)`
@@ -471,6 +479,9 @@ async function resolverLineaCierreBajoLock(
   const calibresPermitidos = new Set(detalle.calibres.map((c) => c.calibreId))
   if (calibreIdsSolicitados.some((id) => !calibresPermitidos.has(id))) {
     throw new ValidationError('Uno o más calibres no están permitidos por la línea del Cierre Comercial')
+  }
+  if (!lineaCierreAdmiteVariedad(detalle, variedadIdSolicitada)) {
+    throw new ValidationError('La variedad no está entre las de la línea del Cierre Comercial')
   }
   const comprometidoAgg = await tx.ordenCompraLinea.aggregate({
     where: {
@@ -488,7 +499,8 @@ async function resolverLineaCierreBajoLock(
   }
   return {
     especieId: detalle.especieId,
-    variedadId: detalle.variedadId,
+    // La variedad la elige la OC (validada arriba contra las de la línea).
+    variedadId: variedadIdSolicitada,
     categoriaId: detalle.categoriaId,
     articuloId: detalle.articuloId,
     tipoPalletId: detalle.tipoPalletId,
@@ -543,7 +555,7 @@ export async function addLinea(ordenCompraId: number, data: OrdenCompraLineaCrea
     // service bloquea líneas de Cierre en granel).
     let camposCierre: Partial<typeof resto> = {}
     if (notaVentaDetalleId != null) {
-      camposCierre = await resolverLineaCierreBajoLock(tx, orden.notaVentaId, notaVentaDetalleId, calibreIds, resto.cajas ?? 0)
+      camposCierre = await resolverLineaCierreBajoLock(tx, orden.notaVentaId, notaVentaDetalleId, calibreIds, resto.cajas ?? 0, resto.variedadId)
     }
     // Etiqueta: solo en CAJAS. En GRANEL el artículo no lleva etiqueta (FAS-EOCSP-004
     // re-resuelve la etiqueta contra el artículo FINAL bajo lock solo para cajas).
@@ -590,7 +602,7 @@ export async function updateLinea(ordenCompraId: number, id: number, data: Orden
     }
     let camposCierre: Partial<typeof resto> = {}
     if (lineaActual?.notaVentaDetalleId != null) {
-      camposCierre = await resolverLineaCierreBajoLock(tx, orden.notaVentaId, lineaActual.notaVentaDetalleId, calibreIds, resto.cajas ?? 0, id)
+      camposCierre = await resolverLineaCierreBajoLock(tx, orden.notaVentaId, lineaActual.notaVentaDetalleId, calibreIds, resto.cajas ?? 0, resto.variedadId, id)
     }
     // Etiqueta: solo en CAJAS (ver addLinea). En GRANEL queda null.
     const etiquetaFinal = orden.modalidad === 'GRANEL'
@@ -681,7 +693,9 @@ const notaVentaDetalleSelect = {
   id: true,
   notaVentaId: true,
   especieId: true,
-  variedadId: true,
+  // Varias variedades (2026-12-14): la línea de OC elige UNA de estas (o
+  // cualquiera de la especie si la línea del Cierre es "Todas").
+  ...variedadesLineaCierreSelect,
   categoriaId: true,
   articuloId: true,
   tipoPalletId: true,
@@ -710,6 +724,163 @@ export async function getCajasComprometidas(notaVentaDetalleId: number, excluirL
   return result._sum.cajas ?? 0
 }
 
+// ─── Vincular líneas existentes de la OC a líneas del Cierre (2026-12-14) ──
+// Caso real: la OC se arma sin Cierre (líneas cargadas a mano) y el Cierre se
+// asocia después en la cabecera. Esas líneas quedaban con notaVentaDetalleId
+// null → el Cierre seguía "Pendiente" en Estado OC y su disponible no las
+// descontaba. Decisiones de negocio (Christian, 2026-12-14):
+//  - Coincidencia EXACTA con la línea del Cierre (especie, variedad,
+//    categoría, artículo, tipo de pallet y calibres dentro de los del Cierre):
+//    vincular nunca reescribe la línea de la OC.
+//  - Se permite en cualquier estado de la OC, incluida RECEPCIONADA: el
+//    vínculo no cambia fruta, cajas ni precios, solo declara qué parte del
+//    Cierre cubre la línea.
+
+type LineaOcParaVinculo = {
+  id: number
+  especieId: number
+  variedadId: number
+  categoriaId: number | null
+  articuloId: number
+  tipoPalletId: number | null
+  cajas: number | null
+  calibres: { calibreId: number }[]
+}
+type DetalleCierreParaVinculo = Prisma.NotaVentaDetalleGetPayload<{ select: typeof notaVentaDetalleSelect }>
+
+const lineaParaVinculoSelect = {
+  id: true, especieId: true, variedadId: true, categoriaId: true, articuloId: true,
+  tipoPalletId: true, cajas: true, notaVentaDetalleId: true,
+  calibres: { select: { calibreId: true } },
+} as const
+
+// Campos en que la línea de la OC difiere de la línea del Cierre (vacío = calza).
+export function diferenciasConLineaCierre(linea: LineaOcParaVinculo, detalle: DetalleCierreParaVinculo): string[] {
+  const dif: string[] = []
+  if (linea.especieId !== detalle.especieId) dif.push('especie')
+  if (!lineaCierreAdmiteVariedad(detalle, linea.variedadId)) dif.push('variedad')
+  if (detalle.categoriaId == null || linea.categoriaId !== detalle.categoriaId) dif.push('categoría')
+  if (linea.articuloId !== detalle.articuloId) dif.push('artículo')
+  if (linea.tipoPalletId !== detalle.tipoPalletId) dif.push('tipo de pallet')
+  const permitidos = new Set(detalle.calibres.map((c) => c.calibreId))
+  if (linea.calibres.some((c) => !permitidos.has(c.calibreId))) dif.push('calibres')
+  return dif
+}
+
+// Lock de la OC SIN exigir que sea editable (a diferencia de
+// lockYVerificarEditable): el vínculo se permite también en RECEPCIONADA.
+async function lockOrdenVigente(tx: Tx, ordenCompraId: number) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_ORDEN_COMPRA_PROCESO}::int, ${ordenCompraId}::int)`
+  const orden = await tx.ordenCompra.findFirst({
+    where: { id: ordenCompraId, eliminadoEn: null },
+    select: { notaVentaId: true, modalidad: true },
+  })
+  if (!orden) throw new ValidationError('La Orden de Compra ya no existe')
+  return orden
+}
+
+async function cajasComprometidasBajoLock(tx: Tx, notaVentaDetalleId: number): Promise<number> {
+  const agg = await tx.ordenCompraLinea.aggregate({
+    where: { eliminadoEn: null, notaVentaDetalleId, ordenCompra: { eliminadoEn: null } },
+    _sum: { cajas: true },
+  })
+  return agg._sum.cajas ?? 0
+}
+
+export async function vincularLineaCierre(ordenCompraId: number, lineaId: number, notaVentaDetalleId: number) {
+  return prisma.$transaction(async (tx) => {
+    const orden = await lockOrdenVigente(tx, ordenCompraId)
+    if (orden.notaVentaId == null) {
+      throw new ValidationError('La Orden de Compra no tiene un Cierre Comercial asociado')
+    }
+    if (orden.modalidad === 'GRANEL') {
+      throw new ValidationError('Una Orden de Compra en modalidad granel no puede vincular líneas a un Cierre Comercial')
+    }
+    const linea = await tx.ordenCompraLinea.findFirst({
+      where: { id: lineaId, ordenCompraId, eliminadoEn: null },
+      select: lineaParaVinculoSelect,
+    })
+    if (!linea) throw new ValidationError('La línea de la Orden de Compra ya no existe')
+    if (linea.notaVentaDetalleId != null) {
+      throw new ValidationError('La línea ya está vinculada a una línea del Cierre Comercial — desvincúlela primero')
+    }
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_NOTA_VENTA_DETALLE}::int, ${notaVentaDetalleId}::int)`
+    const detalle = await tx.notaVentaDetalle.findFirst({ where: { id: notaVentaDetalleId, eliminadoEn: null }, select: notaVentaDetalleSelect })
+    if (!detalle) throw new ValidationError('La línea de Cierre Comercial seleccionada no existe')
+    if (detalle.notaVentaId !== orden.notaVentaId) {
+      throw new ValidationError('La línea seleccionada no pertenece al Cierre Comercial de esta Orden de Compra')
+    }
+    const dif = diferenciasConLineaCierre(linea, detalle)
+    if (dif.length > 0) {
+      throw new ValidationError(
+        `La línea de la Orden de Compra no coincide con la línea del Cierre Comercial (difiere en: ${dif.join(', ')})`,
+      )
+    }
+    const disponible = detalle.cajas - (await cajasComprometidasBajoLock(tx, notaVentaDetalleId))
+    const cajas = linea.cajas ?? 0
+    if (cajas > disponible) {
+      throw new ValidationError(
+        `La línea del Cierre Comercial solo tiene ${disponible} caja(s) disponible(s) y la línea de la Orden de Compra tiene ${cajas}`,
+      )
+    }
+    return tx.ordenCompraLinea.update({ where: { id: lineaId }, data: { notaVentaDetalleId }, include: lineaInclude })
+  })
+}
+
+export async function desvincularLineaCierre(ordenCompraId: number, lineaId: number) {
+  return prisma.$transaction(async (tx) => {
+    await lockOrdenVigente(tx, ordenCompraId)
+    const res = await tx.ordenCompraLinea.updateMany({
+      where: { id: lineaId, ordenCompraId, eliminadoEn: null, notaVentaDetalleId: { not: null } },
+      data: { notaVentaDetalleId: null },
+    })
+    if (res.count === 0) throw new ValidationError('La línea de la Orden de Compra no existe o no está vinculada a un Cierre Comercial')
+    return tx.ordenCompraLinea.findUniqueOrThrow({ where: { id: lineaId }, include: lineaInclude })
+  })
+}
+
+// Al asociar un Cierre a una OC que ya tiene líneas (updateOrdenCompra, bajo
+// el lock de la OC): vincula sola cada línea suelta que calce EXACTO con UNA
+// única línea del Cierre y quepa en su disponible. Las ambiguas (2+
+// candidatas), sin candidata o sin disponible quedan sueltas para vincularlas
+// a mano. Los locks de las líneas del Cierre se toman en orden de id para no
+// cruzarse con otra transacción que tome varios.
+async function autoVincularLineasACierre(tx: Tx, ordenCompraId: number, notaVentaId: number) {
+  const lineas: (LineaOcParaVinculo & { notaVentaDetalleId: number | null })[] = await tx.ordenCompraLinea.findMany({
+    where: { ordenCompraId, eliminadoEn: null, notaVentaDetalleId: null },
+    select: lineaParaVinculoSelect,
+    orderBy: { id: 'asc' },
+  })
+  if (lineas.length === 0) return
+  const detalles: DetalleCierreParaVinculo[] = await tx.notaVentaDetalle.findMany({
+    where: { notaVentaId, eliminadoEn: null },
+    select: notaVentaDetalleSelect,
+    orderBy: { id: 'asc' },
+  })
+  const asignacion = new Map<number, typeof lineas>()
+  for (const linea of lineas) {
+    const candidatos = detalles.filter((d) => diferenciasConLineaCierre(linea, d).length === 0)
+    if (candidatos.length !== 1) continue
+    const lista = asignacion.get(candidatos[0].id) ?? []
+    lista.push(linea)
+    asignacion.set(candidatos[0].id, lista)
+  }
+  for (const detalleId of [...asignacion.keys()].sort((a, b) => a - b)) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_NOTA_VENTA_DETALLE}::int, ${detalleId}::int)`
+    // Relectura bajo lock: Ventas pudo editar/eliminar la línea en el hueco.
+    const detalle = await tx.notaVentaDetalle.findFirst({ where: { id: detalleId, eliminadoEn: null }, select: notaVentaDetalleSelect })
+    if (!detalle || detalle.notaVentaId !== notaVentaId) continue
+    let disponible = detalle.cajas - (await cajasComprometidasBajoLock(tx, detalleId))
+    for (const linea of asignacion.get(detalleId)!) {
+      if (diferenciasConLineaCierre(linea, detalle).length > 0) continue
+      const cajas = linea.cajas ?? 0
+      if (cajas > disponible) continue
+      await tx.ordenCompraLinea.update({ where: { id: linea.id }, data: { notaVentaDetalleId: detalleId } })
+      disponible -= cajas
+    }
+  }
+}
+
 // Líneas del Cierre con su disponible calculado — alimenta la grilla del
 // formulario de OC al elegir un Cierre Comercial. Se resuelve en 2 pasadas
 // (traer líneas, agregar comprometido por línea) porque Prisma no soporta
@@ -719,7 +890,8 @@ export async function getNotaVentaDetalleConDisponibilidad(notaVentaId: number) 
     where: { notaVentaId, eliminadoEn: null },
     include: {
       especie: { select: mantenedorSelect },
-      variedad: { select: mantenedorSelect },
+      // Varias variedades (2026-12-14): la grilla deja elegir una de estas.
+      ...variedadesLineaCierreInclude,
       categoria: { select: mantenedorSelect },
       articulo: { select: { id: true, codigo: true, descripcion: true, descripcionComercial: true } },
       // Etiqueta (Marca) resuelta en el Cierre: la OC la usa como valor inicial
@@ -764,6 +936,8 @@ export async function listOpcionesSolicitudInspeccion(entidadProductorId: number
     where: {
       eliminadoEn: null,
       entidadProductorId,
+      // Canceladas (2026-12-14): la inspección no se realizó, no se ofrecen.
+      estado: { not: 'CANCELADA' },
       OR: [
         { ordenesCompra: { none: {} } },
         ...(ordenCompraId != null ? [{ ordenesCompra: { some: { ordenCompraId } } }] : []),

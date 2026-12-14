@@ -6,6 +6,7 @@ import { resolverFleteSeguro } from './clausula-flete-seguro.js'
 import { faltantesDescripcionExtranjera } from './descripcion-idioma.js'
 import * as repo from './proforma.repository.js'
 import { descripcionComercialArticulo } from '../../../shared/articulo-descripcion.js'
+import { variedadIdsDeLinea } from '../../../shared/variedades-linea-cierre.js'
 import type { DimensionProforma, ProformaEmitirInput, ProformaLineaInput, ProformasListFilters } from './proforma.types.js'
 
 // Orden de armado de la descripción (decisión de negocio, Christian
@@ -81,8 +82,9 @@ export async function sugerirLineas(embarqueId: number, dimensiones: DimensionPr
     repo.getPalletsReservadosConDetalle(embarqueId),
     repo.getNotaVentaParaPrecios(embarque.notaVentaId),
   ])
-  const detalleNV = (notaVenta?.detalles ?? []).map((d) => ({
+  const detalleNV = (notaVenta?.detalles ?? []).map(({ variedades, variedadesTodas, ...d }) => ({
     ...d,
+    variedadIds: variedadIdsDeLinea({ variedades, variedadesTodas }),
     precio: Number(d.precio),
     calidadHastaOrden: d.notaCalidadHasta?.orden ?? null,
     condicionHastaOrden: d.notaCondicionHasta?.orden ?? null,

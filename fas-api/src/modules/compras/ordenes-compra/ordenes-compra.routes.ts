@@ -25,6 +25,9 @@ export async function ordenesCompraRoutes(app: FastifyInstance) {
   app.delete('/ordenes-compra/:id', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.remove)
   app.post('/ordenes-compra/:id/lineas', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.addLinea)
   app.patch('/ordenes-compra/:id/lineas/:lineaId', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.updateLinea)
+  // Vínculo línea de OC ↔ línea del Cierre (2026-12-14): permitido en
+  // cualquier estado de la OC (también Recepcionada), ver service.
+  app.put('/ordenes-compra/:id/lineas/:lineaId/cierre', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.vincularLineaCierre)
   app.delete('/ordenes-compra/:id/lineas/:lineaId', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.removeLinea)
   // Grilla del formulario de OC al elegir Cierre Comercial (2026-08-23) —
   // mismo ítem/nivel que leer una OC, no requiere permiso de Ventas.

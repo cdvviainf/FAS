@@ -26,6 +26,8 @@ import { Icons } from '@/components/icons'
 import { Combobox, NONE_VALUE } from '@/components/ui/combobox'
 import { authClient } from '@/lib/auth-client'
 import { articuloDescripcionComercial } from '@/lib/articulo'
+import { textoVariedades } from '@/lib/variedades-linea'
+import { SelectMultiple } from '@/components/shared/select-multiple'
 import { createMantenedorService } from '@/features/mantenedor-simple/service'
 import type { MantenedorSimple } from '@/features/mantenedor-simple/types'
 import { entidadesService } from '@/features/entidades/service'
@@ -121,7 +123,9 @@ const HEADER_EMPTY: HeaderFields = {
 interface NuevaLinea {
   fechaCompromiso: string
   especieId: number
-  variedadId: number
+  // Varias variedades (2026-12-14); variedadesTodas = "Todas" (lista ignorada).
+  variedadIds: number[]
+  variedadesTodas: boolean
   articuloId: number
   // Etiqueta (Marca): FIJA se autocompleta, DINÁMICA se elige. null = sin resolver.
   etiquetaId: number | null
@@ -142,7 +146,8 @@ interface NuevaLinea {
 const LINEA_EMPTY: NuevaLinea = {
   fechaCompromiso: '',
   especieId: 0,
-  variedadId: 0,
+  variedadIds: [],
+  variedadesTodas: false,
   articuloId: 0,
   etiquetaId: null,
   categoriaId: null,
@@ -616,7 +621,7 @@ export function NotaVentaForm({ notaVentaId }: NotaVentaFormProps) {
     const e: Record<string, string> = {}
     if (!linea.fechaCompromiso) e.fechaCompromiso = 'Requerida'
     if (!linea.especieId) e.especieId = 'Requerida'
-    if (!linea.variedadId) e.variedadId = 'Requerida'
+    if (!linea.variedadesTodas && linea.variedadIds.length === 0) e.variedadId = 'Selecciona al menos una variedad (o Todas)'
     if (!linea.articuloId) e.articuloId = 'Requerido'
     // Etiqueta DINÁMICA (el artículo tiene >1 permitida): debe elegirse.
     if (etiquetasPermitidas.length > 1 && !linea.etiquetaId) e.etiquetaId = 'Selecciona la etiqueta'
@@ -634,7 +639,8 @@ export function NotaVentaForm({ notaVentaId }: NotaVentaFormProps) {
     const payload: NotaVentaDetalleCreateInput = {
       fechaCompromiso: linea.fechaCompromiso,
       especieId: linea.especieId,
-      variedadId: linea.variedadId,
+      variedadIds: linea.variedadesTodas ? [] : linea.variedadIds,
+      variedadesTodas: linea.variedadesTodas,
       articuloId: linea.articuloId,
       etiquetaId: linea.etiquetaId,
       categoriaId: linea.categoriaId,
@@ -657,7 +663,8 @@ export function NotaVentaForm({ notaVentaId }: NotaVentaFormProps) {
     setLinea({
       fechaCompromiso: d.fechaCompromiso.slice(0, 10),
       especieId: d.especieId,
-      variedadId: d.variedadId,
+      variedadIds: d.variedades.map((v) => v.variedadId),
+      variedadesTodas: d.variedadesTodas,
       articuloId: d.articuloId,
       etiquetaId: d.etiquetaId,
       categoriaId: d.categoriaId,
@@ -683,7 +690,8 @@ export function NotaVentaForm({ notaVentaId }: NotaVentaFormProps) {
     setLinea({
       fechaCompromiso: d.fechaCompromiso.slice(0, 10),
       especieId: d.especieId,
-      variedadId: d.variedadId,
+      variedadIds: d.variedades.map((v) => v.variedadId),
+      variedadesTodas: d.variedadesTodas,
       articuloId: d.articuloId,
       etiquetaId: d.etiquetaId,
       categoriaId: d.categoriaId,
@@ -1160,7 +1168,7 @@ export function NotaVentaForm({ notaVentaId }: NotaVentaFormProps) {
               <div className='grid gap-3 sm:grid-cols-2 md:grid-cols-4'>
                 <div className='space-y-1.5'>
                   <Label>Especie <span className='text-destructive'>*</span></Label>
-                  <Select value={linea.especieId ? String(linea.especieId) : ''} onValueChange={(v) => { setLinea((l) => ({ ...l, especieId: Number(v), variedadId: 0, categoriaId: null, calibreIds: [], articuloId: 0, etiquetaId: null })); resetCalibreRango() }}>
+                  <Select value={linea.especieId ? String(linea.especieId) : ''} onValueChange={(v) => { setLinea((l) => ({ ...l, especieId: Number(v), variedadIds: [], variedadesTodas: false, categoriaId: null, calibreIds: [], articuloId: 0, etiquetaId: null })); resetCalibreRango() }}>
                     <SelectTrigger><SelectValue placeholder='Seleccionar...' /></SelectTrigger>
                     <SelectContent>
                       {(especiesData?.data ?? []).map((e) => (
@@ -1172,14 +1180,35 @@ export function NotaVentaForm({ notaVentaId }: NotaVentaFormProps) {
                 </div>
                 <div className='space-y-1.5'>
                   <Label>Variedad <span className='text-destructive'>*</span></Label>
-                  <Select value={linea.variedadId ? String(linea.variedadId) : ''} onValueChange={(v) => setLinea((l) => ({ ...l, variedadId: Number(v) }))} disabled={!linea.especieId}>
-                    <SelectTrigger><SelectValue placeholder='Seleccionar...' /></SelectTrigger>
-                    <SelectContent>
-                      {(variedadesData?.data ?? []).map((v) => (
-                        <SelectItem key={v.id} value={String(v.id)}>{v.descripcion}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  {/* Varias variedades (2026-12-14): multiselección o "Todas"
+                      (dinámico: incluye las variedades que se creen después). */}
+                  {linea.variedadesTodas ? (
+                    <div className='flex items-center gap-2'>
+                      <Badge variant='secondary'>Todas</Badge>
+                      <Button type='button' variant='link' size='sm' className='h-auto p-0' onClick={() => setLinea((l) => ({ ...l, variedadesTodas: false }))}>
+                        Elegir variedades
+                      </Button>
+                    </div>
+                  ) : (
+                    <>
+                      <SelectMultiple
+                        options={(variedadesData?.data ?? []).map((v) => ({ id: v.id, label: v.descripcion }))}
+                        selectedIds={linea.variedadIds}
+                        onChange={(ids) => setLinea((l) => ({ ...l, variedadIds: ids }))}
+                        placeholder='Agregar variedad...'
+                        disabled={!linea.especieId}
+                      />
+                      <Button
+                        type='button'
+                        variant='outline'
+                        size='sm'
+                        disabled={!linea.especieId}
+                        onClick={() => setLinea((l) => ({ ...l, variedadesTodas: true, variedadIds: [] }))}
+                      >
+                        Seleccionar todas
+                      </Button>
+                    </>
+                  )}
                   {lineaErrors.variedadId && <p className='text-xs text-destructive'>{lineaErrors.variedadId}</p>}
                 </div>
                 <div className='space-y-1.5'>
@@ -1474,7 +1503,7 @@ export function NotaVentaForm({ notaVentaId }: NotaVentaFormProps) {
                     <TableBody>
                       {notaVenta!.data.detalles.map((d) => (
                         <TableRow key={d.id}>
-                          <TableCell className='font-medium whitespace-nowrap'>{d.especie.descripcion} / {d.variedad.descripcion}</TableCell>
+                          <TableCell className='font-medium'>{d.especie.descripcion} / {textoVariedades(d)}</TableCell>
                           <TableCell className='w-[110px] max-w-[110px] truncate text-muted-foreground' title={articuloDescripcionComercial(d.articulo)}>{d.articulo.codigo}</TableCell>
                           <TableCell className='whitespace-nowrap text-muted-foreground'>{d.etiqueta?.descripcion ?? '—'}</TableCell>
                           <TableCell className='whitespace-nowrap text-muted-foreground'>{d.categoria?.descripcion ?? '—'}</TableCell>

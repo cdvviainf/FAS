@@ -1,6 +1,7 @@
 import { NotFoundError, ValidationError } from '../../../shared/errors.js'
 import * as repo from './stock.repository.js'
 import type { StockDetalleRow, PalletUpdateInput, LoteEditarInput } from './stock.types.js'
+import type { PalletsNotasMasivasBody } from './stock.schema.js'
 
 export async function obtenerStock(temporadaId?: number): Promise<StockDetalleRow[]> {
   const pallets = await repo.listPalletsConLineas(temporadaId)
@@ -68,6 +69,41 @@ export async function actualizarPallet(id: number, data: PalletUpdateInput) {
   if (!pallet) throw new NotFoundError('Pallet', String(id))
   await validarReferencias(data)
   return repo.updatePalletNotas(id, data)
+}
+
+// Asignación masiva (2026-12-14, Calificación de Pallets): una Nota de Calidad
+// y/o Condición a todos los pallets filtrados. La nota debe existir, no estar
+// bloqueada y ser válida para la especie de cada pallet. Todo o nada.
+export async function asignarNotasMasivo(data: PalletsNotasMasivasBody): Promise<{ actualizados: number }> {
+  const notas: { tipo: string; descripcion: string; especies: Set<number> }[] = []
+  if (data.notaCalidadId != null) {
+    const nota = await repo.getNotaCalidadConEspecies(data.notaCalidadId)
+    if (!nota) throw new ValidationError('La Nota de Calidad seleccionada no existe o fue eliminada')
+    if (nota.bloqueado) throw new ValidationError(`La Nota de Calidad "${nota.descripcion}" está bloqueada`)
+    notas.push({ tipo: 'Nota de Calidad', descripcion: nota.descripcion, especies: new Set(nota.especies.map((e) => e.especieId)) })
+  }
+  if (data.notaCondicionId != null) {
+    const nota = await repo.getNotaCondicionConEspecies(data.notaCondicionId)
+    if (!nota) throw new ValidationError('La Nota de Condición seleccionada no existe o fue eliminada')
+    if (nota.bloqueado) throw new ValidationError(`La Nota de Condición "${nota.descripcion}" está bloqueada`)
+    notas.push({ tipo: 'Nota de Condición', descripcion: nota.descripcion, especies: new Set(nota.especies.map((e) => e.especieId)) })
+  }
+  const actualizados = await repo.asignarNotasMasivo(
+    data.palletIds,
+    {
+      ...(data.notaCalidadId !== undefined ? { notaCalidadId: data.notaCalidadId } : {}),
+      ...(data.notaCondicionId !== undefined ? { notaCondicionId: data.notaCondicionId } : {}),
+    },
+    (especiePorPallet) => {
+      for (const n of notas) {
+        const fuera = [...especiePorPallet.values()].filter((e) => !n.especies.has(e)).length
+        if (fuera > 0) {
+          throw new ValidationError(`La ${n.tipo} "${n.descripcion}" no aplica a la especie de ${fuera} pallet(s) filtrado(s). Filtra por una especie compatible.`)
+        }
+      }
+    },
+  )
+  return { actualizados }
 }
 
 // ─── Edición de Stock (2026-09-28, OPER_STOCK_EDICION) ─────────────────────

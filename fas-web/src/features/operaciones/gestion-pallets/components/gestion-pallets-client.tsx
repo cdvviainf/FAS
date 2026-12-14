@@ -18,6 +18,7 @@ import { formatFechaCorta } from '@/lib/format'
 import { notasCalidadService } from '@/features/notas-calidad/service'
 import { notasCondicionService } from '@/features/notas-condicion/service'
 import { gestionPalletsService } from '../service'
+import { AsignarNotasMasivoDialog } from './asignar-notas-masivo-dialog'
 import { diasAntiguedad, bucketAntiguedad } from '@/features/reportes/stock-fruta/types'
 import type { AntiguedadBucket } from '@/features/reportes/stock-fruta/types'
 import type { StockDetalleRow } from '../types'
@@ -94,6 +95,7 @@ export function GestionPalletsClient() {
   // y asignarle una condición) — sin esto la fila desaparecía al guardar y
   // parecía que el registro se borraba. Se limpia al cambiar los filtros.
   const [stickyPalletIds, setStickyPalletIds] = useState<Set<number>>(new Set())
+  const [masivoOpen, setMasivoOpen] = useState(false)
 
   // Cambiar cualquier filtro descarta el "pin" de los editados (el usuario
   // pidió explícitamente otra vista).
@@ -115,6 +117,15 @@ export function GestionPalletsClient() {
   const filteredRows = useMemo(
     () => rows.filter((r) => matches(r, filters) || stickyPalletIds.has(r.palletId)),
     [rows, filters, stickyPalletIds],
+  )
+
+  // Asignación masiva (2026-12-14): pallets que cumplen los filtros activos
+  // (sin los "pineados" que ya no los cumplen). Exige al menos un filtro para
+  // no calificar todo el stock por error.
+  const hayFiltros = FACETS.some((f) => filters[f.key].length > 0)
+  const palletsFiltrados = useMemo(
+    () => [...new Set(rows.filter((r) => matches(r, filters)).map((r) => r.palletId))],
+    [rows, filters],
   )
 
   // Especie "del pallet" para restringir el selector de Nota Calidad/Condición
@@ -258,6 +269,18 @@ export function GestionPalletsClient() {
           <Button type='button' variant='ghost' size='sm' onClick={() => setFilters(() => FILTROS_VACIOS)}>
             <Icons.close className='mr-2 h-4 w-4' /> Limpiar filtros
           </Button>
+          {puedeEscribir && (
+            <Button
+              type='button'
+              variant='secondary'
+              size='sm'
+              disabled={!hayFiltros || palletsFiltrados.length === 0}
+              title={!hayFiltros ? 'Aplica al menos un filtro para asignar notas en bloque' : undefined}
+              onClick={() => setMasivoOpen(true)}
+            >
+              <Icons.check className='mr-2 h-4 w-4' /> Asignar notas a {palletsFiltrados.length} pallet(s)
+            </Button>
+          )}
         </CardContent>
       </Card>
 
@@ -435,6 +458,21 @@ export function GestionPalletsClient() {
           </Table>
         </div>
       </section>
+      {/* Montado solo mientras está abierto: cada apertura parte en "No cambiar". */}
+      {masivoOpen && <AsignarNotasMasivoDialog
+        open={masivoOpen}
+        onOpenChange={setMasivoOpen}
+        palletIds={palletsFiltrados}
+        especieIds={[...new Set(palletsFiltrados.map((id) => especieDelPallet.get(id)).filter((e): e is number => e != null))]}
+        notasCalidad={notasCalidad?.data ?? []}
+        notasCondicion={notasCondicion?.data ?? []}
+        onAplicado={(ids) => {
+          // Quedan visibles aunque dejen de cumplir el filtro (ver stickyPalletIds).
+          setStickyPalletIds((prev) => new Set([...prev, ...ids]))
+          queryClient.invalidateQueries({ queryKey: ['gestion-pallets'] })
+          queryClient.invalidateQueries({ queryKey: ['stock-fruta'] })
+        }}
+      />}
     </div>
   )
 }

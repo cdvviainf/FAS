@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { ForbiddenError, NotFoundError, ValidationError } from '../../../shared/errors.js'
+import { variedadesCubren } from '../../../shared/variedades-linea-cierre.js'
 import * as repo from './notas-venta.repository.js'
 import type { NotaVentaCreateInput, NotaVentaDetalleCreateInput, NotaVentaDetalleUpdateInput, NotaVentaUpdateInput } from './notas-venta.types.js'
 import { rechazarCambioTemporada, temporadaDelRegistro } from '../../../shared/temporada-documento.js'
@@ -240,10 +241,16 @@ export async function validarDetalle(data: Omit<NotaVentaDetalleCreateInput, 'pr
     throw new ValidationError(`El artículo "${articulo.descripcion}" tiene etiqueta dinámica — selecciona la etiqueta`)
   }
 
-  const variedad = await repo.getVariedad(data.variedadId)
-  if (!variedad) throw new ValidationError('La variedad seleccionada no existe o está bloqueada')
-  if (variedad.especieId !== data.especieId) {
-    throw new ValidationError('La variedad seleccionada no pertenece a la especie de la línea')
+  // Varias variedades (2026-12-14): "Todas" no necesita lista; si no, al
+  // menos una, todas vigentes y de la especie de la línea.
+  if (!data.variedadesTodas) {
+    const ids = [...new Set(data.variedadIds)]
+    if (ids.length === 0) throw new ValidationError('Selecciona al menos una variedad (o Todas)')
+    const variedades = await repo.getVariedades(ids)
+    if (variedades.length !== ids.length) throw new ValidationError('Una o más variedades seleccionadas no existen o están bloqueadas')
+    if (variedades.some((v) => v.especieId !== data.especieId)) {
+      throw new ValidationError('Una variedad seleccionada no pertenece a la especie de la línea')
+    }
   }
 
   if (data.categoriaId != null) {
@@ -536,14 +543,16 @@ export async function actualizarDetalle(notaVentaId: number, detalleId: number, 
     const calibresActuales = actual.calibres.map((c) => c.calibreId)
     const cambiaIdentidad =
       body.especieId !== actual.especieId ||
-      body.variedadId !== actual.variedadId ||
+      // Variedades (2026-12-14): se pueden agregar, no quitar (las OC ya
+      // tomaron alguna de las actuales).
+      !variedadesCubren(body, actual) ||
       (body.categoriaId ?? null) !== actual.categoriaId ||
       body.articuloId !== actual.articuloId ||
       (body.tipoPalletId ?? null) !== actual.tipoPalletId ||
       !calibresIguales(body.calibreIds, calibresActuales)
     if (cambiaIdentidad) {
       throw new ValidationError(
-        'No se puede modificar especie, variedad, categoría, artículo, tipo de pallet o calibres: esta línea ya tiene cajas comprometidas por una Orden de Compra',
+        'No se puede modificar especie, quitar variedades, ni cambiar categoría, artículo, tipo de pallet o calibres: esta línea ya tiene cajas comprometidas por una Orden de Compra',
       )
     }
     if (body.cajas < comprometido) {
@@ -559,7 +568,7 @@ export async function actualizarDetalle(notaVentaId: number, detalleId: number, 
     body.notaCalidadHastaId != null && body.notaCalidadHastaId !== hastaActual?.notaCalidadHastaId ? body.notaCalidadHastaId : null,
     body.notaCondicionHastaId != null && body.notaCondicionHastaId !== hastaActual?.notaCondicionHastaId ? body.notaCondicionHastaId : null,
   )
-  return repo.updateDetalle(detalleId, { ...body, etiquetaId })
+  return repo.updateDetalle(detalleId, { ...body, etiquetaId }, userId)
 }
 
 export async function eliminarDetalle(notaVentaId: number, detalleId: number, userId: string) {

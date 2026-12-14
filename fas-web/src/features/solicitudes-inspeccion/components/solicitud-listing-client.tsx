@@ -50,6 +50,7 @@ const estadoVariant: Record<EstadoSolicitud, 'secondary' | 'default' | 'outline'
   RECHAZADA: 'destructive',
   OBJETADA: 'destructive',
   MIXTO: 'default',
+  CANCELADA: 'secondary',
 }
 
 interface SolicitudListingClientProps {
@@ -89,7 +90,7 @@ export function SolicitudListingClient({ contexto = 'CALIDAD' }: SolicitudListin
     page: parseAsInteger.withDefault(1),
     perPage: parseAsInteger.withDefault(10),
     q: parseAsString,
-    estado: parseAsStringEnum<EstadoSolicitud>(['PENDIENTE', 'NOTIFICADA', 'APROBADA', 'RECHAZADA', 'OBJETADA', 'MIXTO']),
+    estado: parseAsStringEnum<EstadoSolicitud>(['PENDIENTE', 'NOTIFICADA', 'APROBADA', 'RECHAZADA', 'OBJETADA', 'MIXTO', 'CANCELADA']),
     especieId: parseAsInteger,
   })
 
@@ -195,7 +196,7 @@ export function SolicitudListingClient({ contexto = 'CALIDAD' }: SolicitudListin
         // Máquina de estados (QAS-SI-003): notificar solo PENDIENTE, cerrar solo NOTIFICADA
         const esPendiente = s.estado === 'PENDIENTE'
         const esNotificada = s.estado === 'NOTIFICADA'
-        const esCerrada = s.estado === 'APROBADA' || s.estado === 'RECHAZADA' || s.estado === 'OBJETADA' || s.estado === 'MIXTO'
+        const esCerrada = s.estado === 'APROBADA' || s.estado === 'RECHAZADA' || s.estado === 'OBJETADA' || s.estado === 'MIXTO' || s.estado === 'CANCELADA'
         // QAS-SI-007: un asignado ACUDIR con solo LECTURA también puede cerrar
         const esInspectorAcudir = s.asignados.some((a) => a.usuarioId === currentUserId && a.funcion === 'ACUDIR')
         // El cierre es una acción de Calidad: NO se permite desde el link de

@@ -82,6 +82,8 @@ Permitir: (a) configurar la norma de calidad por especie (defectos y madurez); (
 > **Modelo vigente (implementado en `fas-api`):**
 > - `MotivoInspeccion` — nuevo mantenedor general (base común), ruta `/api/config/motivos-inspeccion`.
 > - `SolicitudInspeccion` — `numero` + `codigo` (`SI-{codTemporada}-{NNNN}`, correlativo por temporada), `temporadaId`, `entidadProductorId` (Entidad tipo PRODUCTOR), `direccionId` (EntidadDireccion, con `latitud`/`longitud`), `especieId?`, `fechaHora`, `motivoId`, `observaciones?`, `estado` (`PENDIENTE`/`NOTIFICADA`/`CERRADA`), datos de cierre y softdelete.
+>
+> **Cancelada (2026-12-14, Christian).** Nuevo estado terminal `CANCELADA` (`EstadoSolicitudInspeccion`): la inspección no se realiza. Se marca desde "Editar inspección" (opción *Cancelada*, solo en `NOTIFICADA`, mismos permisos que cerrar: asistente ACUDIR, Inspector Calidad o nivel TOTAL) con `POST /api/calidad/solicitudes/:id/cancelar` `{ comentario }`. **Solo exige el comentario** (motivo, va a `comentariosCierre`); no pide fecha, asistentes ni veredictos. Deja la solicitud **cerrada** (`fechaCierre`/`cerradaPor`), cancela el recordatorio y envía correo "CANCELADA" a los asignados. **No es seleccionable**: el selector de Inspección de Compra de la OC la excluye y la OC rechaza vincularla. No se puede cancelar si ya está vinculada a una OC. Se puede **reabrir** como cualquier solicitud cerrada.
 > - `SolicitudInspeccionAsignado` — `usuarioId` + `funcion` (`ACUDIR`/`NOTIFICAR`).
 > - `SolicitudInspeccionAdjunto` (+ `...Contenido` con `Bytes`) — adjuntos guardados **en BD** (no en disco), separando metadatos del binario.
 > - `ConfiguracionCorreo` — SMTP (Office365) con password cifrada AES-256-GCM; pantalla en Configuración › Configuración General.

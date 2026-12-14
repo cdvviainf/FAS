@@ -146,7 +146,9 @@ model NotaVentaDetalle {
 
   fechaCompromiso DateTime
   especieId       Int
-  variedadId      Int
+  variedadesTodas Boolean @default(false) // "Todas" (2026-12-14) — ver nota abajo
+  variedades      NotaVentaDetalleVariedad[] // N:M (soft delete), vacía si variedadesTodas
+  // variedadId: LEGADO (2026-12-14), nullable, ni se lee ni se escribe — migrado a la N:M
   articuloId      Int
   etiquetaId      Int?       // Etiqueta (Marca) de la línea (2026-10-18). Ver regla abajo.
   categoriaId     Int?
@@ -165,6 +167,8 @@ model NotaVentaDetalle {
   @@index([etiquetaId])
 }
 ```
+
+> **Varias variedades por línea (2026-12-14, Christian).** La línea del Cierre admite **una o más variedades** (N:M `NotaVentaDetalleVariedad`, soft delete con único parcial) o **"Todas"** (`variedadesTodas = true`), con botón "Seleccionar todas" en el formulario. **"Todas" es dinámico**: cualquier variedad de la especie, incluidas las que se creen después. En la grilla del Cierre y en el PDF la columna Variedad dice **"Todas"** ("All" en el PDF en inglés), nunca la lista; si no, la lista separada por comas. Reglas derivadas: (a) **OC** — la línea de OC sigue teniendo UNA variedad, elegida entre las de la línea del Cierre (cualquiera de la especie si es "Todas"); se valida server-side bajo lock. Para cubrir varias variedades se toman varias líneas de OC contra la misma línea del Cierre. (b) **Embarque / R8 / Proforma** — un pallet calza con la línea si su variedad está en la lista (o la línea es "Todas"); las cajas no se separan por variedad. (c) **Edición con cajas comprometidas** por OC — se pueden **agregar** variedades o pasar a "Todas", **no quitar** (las OC ya tomaron alguna). (d) **API externa** (`api-externa.md`) acepta `variedadIds`/`variedadesTodas`; `variedadId` único sigue aceptado (legado). (e) La columna `variedadId` queda **legado nullable** porque la vista BI `th_gc` dependía de ella (`QA/vista_th_gc.sql` ya lee la N:M; recrear la vista tras el deploy).
 
 > **Etiqueta (Marca) por línea (2026-10-18).** `NotaVentaDetalle.etiquetaId`
 > (FK opcional a `Etiqueta`, `ON DELETE SET NULL`) captura la **etiqueta/marca**

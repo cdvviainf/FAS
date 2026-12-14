@@ -7,6 +7,7 @@ import {
   ordenCompraGetQuerySchema,
   ordenCompraLineaCreateSchema,
   ordenCompraLineaUpdateSchema,
+  ordenCompraLineaVinculoCierreSchema,
   ordenCompraLineaParamsSchema,
   disponibilidadCierreParamsSchema,
   opcionesSolicitudOcQuerySchema,
@@ -56,6 +57,13 @@ export async function updateLinea(req: FastifyRequest, reply: FastifyReply) {
   const { id, lineaId } = ordenCompraLineaParamsSchema.parse(req.params)
   const body = ordenCompraLineaUpdateSchema.parse(req.body)
   const linea = await service.actualizarLinea(id, lineaId, body)
+  return reply.send({ data: linea })
+}
+
+export async function vincularLineaCierre(req: FastifyRequest, reply: FastifyReply) {
+  const { id, lineaId } = ordenCompraLineaParamsSchema.parse(req.params)
+  const { notaVentaDetalleId } = ordenCompraLineaVinculoCierreSchema.parse(req.body)
+  const linea = await service.vincularLineaCierre(id, lineaId, notaVentaDetalleId)
   return reply.send({ data: linea })
 }
 

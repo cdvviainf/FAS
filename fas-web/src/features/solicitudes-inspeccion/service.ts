@@ -55,6 +55,11 @@ export const solicitudesService = {
     return api.post(`calidad/solicitudes/${id}/cerrar`, { json: data }).json()
   },
 
+  // "Cancelada" (2026-12-14): cierra la solicitud solo con el motivo.
+  async cancelar(id: number, comentario: string): Promise<{ data: SolicitudInspeccion }> {
+    return api.post(`calidad/solicitudes/${id}/cancelar`, { json: { comentario } }).json()
+  },
+
   // Usuarios con permiso "Inspector Calidad" (opciones de "Quién asiste").
   // Plantas activas con sus direcciones (lugar de la visita, 2026-11-30).
   async plantas(): Promise<{ data: { id: number; codigo: string; descripcion: string; direcciones: { id: number; descripcion: string; direccion: string; comuna: { id: number; descripcion: string } | null }[] }[] }> {

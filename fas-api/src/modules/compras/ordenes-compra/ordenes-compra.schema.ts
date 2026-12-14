@@ -117,6 +117,12 @@ export const ordenCompraLineaCreateSchema = lineaSchema.extend({
 })
 export const ordenCompraLineaUpdateSchema = lineaSchema
 
+// Vincular (id) o desvincular (null) una línea existente de la OC a una línea
+// del Cierre Comercial de la OC (2026-12-14).
+export const ordenCompraLineaVinculoCierreSchema = z.object({
+  notaVentaDetalleId: z.number().int().positive().nullable(),
+})
+
 export const ordenCompraParamsSchema = z.object({
   id: z.coerce.number().int().positive(),
 })

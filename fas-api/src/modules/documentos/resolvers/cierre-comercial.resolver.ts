@@ -6,6 +6,7 @@ import type { ResolverOpciones } from '../documentos.types.js'
 import { descripcionComercialArticulo } from '../../../shared/articulo-descripcion.js'
 import { FECHA_REFERENCIA_LABEL, valorIdioma, lineasDireccion } from './orden-compra.resolver.js'
 import type { CierreComercialPdfPayload } from '../schemas/cierre-comercial.schema.js'
+import { textoVariedadesLinea } from '../../../shared/variedades-linea-cierre.js'
 import { textoCalibres } from './calibres-texto.js'
 
 // Resolver del Cierre Comercial (modelo NotaVenta) — mismo criterio que
@@ -42,7 +43,8 @@ export async function resolverCierreComercial(id: number, empresaId: number, opc
 
   const lineas = calculadas.map(({ l, kgNetoEnvase, kgBrutoEnvase, total }) => ({
     especie: tx(l.especie)!,
-    variedad: tx(l.variedad)!,
+    // Varias variedades (2026-12-14): "Todas"/"All" o la lista.
+    variedad: textoVariedadesLinea(l.variedadesTodas, l.variedades.map((v) => tx(v.variedad)!), idioma),
     // Descripción comercial (de venta) del artículo, no la de materiales
     // (2026-11-05); en EN, su descripción extranjera.
     articulo: idioma === 'EN' ? (l.articulo.descripcionExtranjera?.trim() || descripcionComercialArticulo(l.articulo)) : descripcionComercialArticulo(l.articulo),

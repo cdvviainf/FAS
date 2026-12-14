@@ -16,7 +16,11 @@ export const cierreExternoParamsSchema = z.object({
 export const cierreExternoLineaSchema = z.object({
   fechaCompromiso: z.iso.date().describe('YYYY-MM-DD'),
   especieId: id().describe('maestro especies'),
-  variedadId: id().describe('maestro variedades (de la especie)'),
+  // Varias variedades (2026-12-14). variedadId (una sola) se mantiene por
+  // compatibilidad: se usa si no vienen variedadIds ni variedadesTodas.
+  variedadId: idOpcional().describe('maestro variedades (de la especie) — LEGADO: una sola variedad; preferir variedadIds'),
+  variedadIds: z.array(id()).optional().describe('maestro variedades (de la especie); una o más'),
+  variedadesTodas: z.boolean().optional().describe('true = Todas las variedades de la especie (ignora variedadIds)'),
   articuloId: id().describe('maestro embalajes'),
   etiquetaId: idOpcional().describe('Una de las etiquetaIds del embalaje; omitible si el embalaje tiene una sola'),
   categoriaId: idOpcional().describe('maestro categorias (de la especie)'),
@@ -66,7 +70,9 @@ export const cierreExternoResponseSchema = z.object({
       z.object({
         id: z.number().int(),
         especieId: z.number().int(),
-        variedadId: z.number().int(),
+        variedadesTodas: z.boolean(),
+        variedadIds: z.array(z.number().int()).describe('vacío si variedadesTodas'),
+        variedadId: z.number().int().nullable().describe('LEGADO: la variedad si la línea tiene exactamente una; si no, null'),
         articuloId: z.number().int(),
         etiquetaId: z.number().int().nullable(),
         cantidadPallets: z.number().int(),

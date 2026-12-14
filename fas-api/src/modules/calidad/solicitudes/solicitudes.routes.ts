@@ -36,6 +36,8 @@ export async function solicitudesRoutes(app: FastifyInstance) {
   // "Editar inspección" (2026-11-10): guarda sin cerrar; mismo control que cerrar.
   app.put('/solicitudes/:id/cierre', { preHandler: [requireAuth, requireAnyLevel(ITEMS_LECTURA, 'LECTURA')] }, ctrl.guardarCierre)
   app.post('/solicitudes/:id/cerrar', { preHandler: [requireAuth, requireAnyLevel(ITEMS_LECTURA, 'LECTURA')] }, ctrl.cerrar)
+  // "Cancelada" (2026-12-14): mismo control que cerrar; solo exige comentario.
+  app.post('/solicitudes/:id/cancelar', { preHandler: [requireAuth, requireAnyLevel(ITEMS_LECTURA, 'LECTURA')] }, ctrl.cancelar)
   app.post('/solicitudes/:id/adjuntos', { preHandler: [requireAuth, requireAnyLevel(ITEMS_LECTURA, 'LECTURA')] }, ctrl.subirAdjunto)
   app.delete('/solicitudes/:id/adjuntos/:adjuntoId', { preHandler: [requireAuth, requireAnyLevel(ITEMS_LECTURA, 'LECTURA')] }, ctrl.eliminarAdjunto)
 }

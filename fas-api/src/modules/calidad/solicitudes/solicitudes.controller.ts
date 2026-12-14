@@ -5,6 +5,7 @@ import {
   solicitudParamsSchema,
   solicitudListQuerySchema,
   solicitudCerrarSchema,
+  solicitudCancelarSchema,
   solicitudCierreBorradorSchema,
   adjuntoParamsSchema,
 } from './solicitudes.schema.js'
@@ -82,6 +83,13 @@ export async function cerrar(req: FastifyRequest, reply: FastifyReply) {
   const { id } = solicitudParamsSchema.parse(req.params)
   const body = solicitudCerrarSchema.parse(req.body ?? {})
   const solicitud = await service.cerrarSolicitud(id, body, req.fasUserId!, tieneNivelTotal(req))
+  return reply.send({ data: solicitud })
+}
+
+export async function cancelar(req: FastifyRequest, reply: FastifyReply) {
+  const { id } = solicitudParamsSchema.parse(req.params)
+  const { comentario } = solicitudCancelarSchema.parse(req.body ?? {})
+  const solicitud = await service.cancelarSolicitud(id, comentario, req.fasUserId!, tieneNivelTotal(req))
   return reply.send({ data: solicitud })
 }
 

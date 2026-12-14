@@ -55,6 +55,8 @@ import type {
 } from '../types'
 import { ESTADO_OC_LABELS, MODALIDAD_COMPRA_LABELS } from '../types'
 import { articuloDescripcionComercial } from '@/lib/articulo'
+import { VinculoCierreCard } from './vinculo-cierre-card'
+import { textoVariedades } from '@/lib/variedades-linea'
 
 const monedasService = createMantenedorService('monedas')
 const especiesService = createMantenedorService('especies')
@@ -165,6 +167,7 @@ const ESTADO_INSPECCION_OC: Record<string, string> = {
   MIXTO: 'Parcialmente rechazada',
   OBJETADA: 'Objetada',
   CERRADA: 'Cerrada',
+  CANCELADA: 'Cancelada',
 }
 
 export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
@@ -647,7 +650,9 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
     setEditingLineaId(null)
     setLinea({
       especieId: detalle.especieId,
-      variedadId: detalle.variedadId,
+      // Varias variedades (2026-12-14): si la línea del Cierre tiene una sola,
+      // se precarga; si tiene varias (o Todas), el usuario elige una.
+      variedadId: !detalle.variedadesTodas && detalle.variedades.length === 1 ? detalle.variedades[0].variedadId : 0,
       categoriaId: detalle.categoriaId ?? 0,
       articuloId: detalle.articuloId,
       // Precarga la etiqueta (Marca) del Cierre como valor inicial; editable y
@@ -725,6 +730,16 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
   // el backend los re-copia de todos modos, esto solo evita que el usuario
   // los toque y se lleve una sorpresa al guardar.
   const lineaBloqueadaPorCierre = !!linea.notaVentaDetalleId
+  // Varias variedades (2026-12-14): en una línea tomada del Cierre la variedad
+  // se elige entre las de esa línea (cualquiera de la especie si es "Todas");
+  // solo queda bloqueada si la línea del Cierre tiene una sola.
+  const detalleCierreDeLinea = linea.notaVentaDetalleId
+    ? (disponibilidadCierreData?.data ?? []).find((d) => d.id === linea.notaVentaDetalleId)
+    : undefined
+  const variedadElegibleEnCierre = !!detalleCierreDeLinea && (detalleCierreDeLinea.variedadesTodas || detalleCierreDeLinea.variedades.length > 1)
+  const variedadesOpciones = detalleCierreDeLinea && !detalleCierreDeLinea.variedadesTodas
+    ? (variedadesData?.data ?? []).filter((v) => detalleCierreDeLinea.variedades.some((x) => x.variedadId === v.id))
+    : (variedadesData?.data ?? [])
 
   return (
     <div className='space-y-6'>
@@ -1153,7 +1168,7 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
                         const puedeUsar = d.categoriaId != null && (soloRemanente || (pallets > 0 && pallets <= palletsDisponibles))
                         return (
                           <TableRow key={d.id}>
-                            <TableCell className='font-medium whitespace-nowrap'>{d.especie.descripcion} / {d.variedad.descripcion}</TableCell>
+                            <TableCell className='font-medium'>{d.especie.descripcion} / {textoVariedades(d)}</TableCell>
                             <TableCell className='whitespace-nowrap text-muted-foreground'>{d.articulo.codigo}</TableCell>
                             <TableCell className='whitespace-nowrap text-muted-foreground'>{d.categoria?.descripcion ?? '—'}</TableCell>
                             <TableCell className='max-w-[180px] align-top text-muted-foreground'>
@@ -1286,11 +1301,11 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
                   <Select
                     value={linea.variedadId ? String(linea.variedadId) : ''}
                     onValueChange={(v) => setLinea((l) => ({ ...l, variedadId: Number(v) }))}
-                    disabled={!linea.especieId || lineaBloqueadaPorCierre}
+                    disabled={!linea.especieId || (lineaBloqueadaPorCierre && !variedadElegibleEnCierre)}
                   >
                     <SelectTrigger><SelectValue placeholder='Seleccionar...' /></SelectTrigger>
                     <SelectContent>
-                      {(variedadesData?.data ?? []).map((v) => (
+                      {variedadesOpciones.map((v) => (
                         <SelectItem key={v.id} value={String(v.id)}>{v.descripcion}</SelectItem>
                       ))}
                     </SelectContent>
@@ -1596,6 +1611,16 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
           </CardContent>
         </Card>
         </fieldset>
+      )}
+
+      {isEdit && ordenCompra?.data.notaVentaId != null && ordenCompra.data.modalidad === 'CAJAS' && ordenCompra.data.lineas.length > 0 && (
+        <VinculoCierreCard
+          ordenCompraId={ordenCompraId!}
+          notaVentaId={ordenCompra.data.notaVentaId}
+          lineas={ordenCompra.data.lineas}
+          detallesCierre={disponibilidadCierreData?.data ?? []}
+          puedeEditar={puedeEscribir && !eliminada}
+        />
       )}
 
       <AvisoSinTemporada mostrar={sinTemporada && !temporadaCargando} />

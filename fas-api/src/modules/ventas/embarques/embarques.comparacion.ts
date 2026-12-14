@@ -16,7 +16,9 @@ export interface LineaPalletParaComparar {
 
 export interface LineaNotaVentaParaComparar {
   especieId: number
-  variedadId: number
+  // Varias variedades por línea (2026-12-14): null = "Todas" (cualquier
+  // variedad de la especie); si no, el pallet debe ser de una de la lista.
+  variedadIds: number[] | null
   // null = la línea de la NV no exige una categoría puntual (categoriaId es
   // nullable en NotaVentaDetalle, a diferencia de OrdenCompraLinea).
   categoriaId: number | null
@@ -46,7 +48,7 @@ export function lineaAdmiteNotas(ln: LineaNotaVentaParaComparar, notas: NotasPal
 function lineaCalzaCatalogo(ln: LineaNotaVentaParaComparar, lp: LineaPalletParaComparar): boolean {
   return (
     ln.especieId === lp.especieId &&
-    ln.variedadId === lp.variedadId &&
+    (ln.variedadIds === null || ln.variedadIds.includes(lp.variedadId)) &&
     ln.articuloId === lp.articuloId &&
     (ln.categoriaId === null || ln.categoriaId === lp.categoriaId) &&
     ln.calibres.some((c) => c.calibreId === lp.calibreId)
@@ -54,7 +56,8 @@ function lineaCalzaCatalogo(ln: LineaNotaVentaParaComparar, lp: LineaPalletParaC
 }
 
 // Un pallet "calza" con el detalle de la NV si TODAS sus líneas encuentran
-// alguna línea de la NV compatible (especie+variedad+artículo iguales,
+// alguna línea de la NV compatible (especie+artículo iguales, variedad dentro
+// de las de la línea o "Todas",
 // categoría igual o sin exigencia, calibre dentro de la lista de esa línea).
 //
 // `notas` (2026-11-09): si se pasa, la línea de la NV que calza debe además

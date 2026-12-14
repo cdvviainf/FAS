@@ -1,5 +1,5 @@
 import type { FastifyRequest, FastifyReply } from 'fastify'
-import { palletUpdateSchema, palletParamsSchema, loteEditarSchema, stockListQuerySchema, productorParamsSchema } from './stock.schema.js'
+import { palletUpdateSchema, palletsNotasMasivasSchema, palletParamsSchema, loteEditarSchema, stockListQuerySchema, productorParamsSchema } from './stock.schema.js'
 import * as service from './stock.service.js'
 
 export async function listar(req: FastifyRequest, reply: FastifyReply) {
@@ -13,6 +13,11 @@ export async function actualizarPallet(req: FastifyRequest, reply: FastifyReply)
   const body = palletUpdateSchema.parse(req.body)
   const pallet = await service.actualizarPallet(id, body)
   return reply.send({ data: pallet })
+}
+
+export async function asignarNotasMasivo(req: FastifyRequest, reply: FastifyReply) {
+  const body = palletsNotasMasivasSchema.parse(req.body)
+  return reply.send({ data: await service.asignarNotasMasivo(body) })
 }
 
 export async function obtenerLote(req: FastifyRequest, reply: FastifyReply) {

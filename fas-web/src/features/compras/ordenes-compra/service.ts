@@ -55,6 +55,11 @@ export const ordenesCompraService = {
     await api.delete(`compras/ordenes-compra/${id}/lineas/${lineaId}`)
   },
 
+  // Vincular (id) o desvincular (null) una línea existente al Cierre de la OC (2026-12-14).
+  async vincularLineaCierre(id: number, lineaId: number, notaVentaDetalleId: number | null): Promise<{ data: OrdenCompraLineaItem }> {
+    return api.put(`compras/ordenes-compra/${id}/lineas/${lineaId}/cierre`, { json: { notaVentaDetalleId } }).json()
+  },
+
   async getDisponibilidadCierre(notaVentaId: number): Promise<{ data: NotaVentaDetalleDisponibilidad[] }> {
     return api.get(`compras/ordenes-compra/notas-venta/${notaVentaId}/disponibilidad`).json()
   },

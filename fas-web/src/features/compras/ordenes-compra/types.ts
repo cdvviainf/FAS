@@ -71,8 +71,10 @@ export interface NotaVentaDetalleDisponibilidad {
   id: number
   especieId: number
   especie: MantenedorRef
-  variedadId: number
-  variedad: MantenedorRef
+  // Varias variedades (2026-12-14): la línea de OC elige UNA de estas (o
+  // cualquiera de la especie si variedadesTodas).
+  variedadesTodas: boolean
+  variedades: { variedadId: number; variedad: MantenedorRef }[]
   categoriaId: number | null
   categoria: MantenedorRef | null
   articuloId: number

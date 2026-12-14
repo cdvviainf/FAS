@@ -39,8 +39,9 @@ export interface NotaVentaDetalleItem {
   fechaCompromiso: string
   especieId: number
   especie: MantenedorRef
-  variedadId: number
-  variedad: MantenedorRef
+  // Varias variedades (2026-12-14): lista, o variedadesTodas = "Todas".
+  variedadesTodas: boolean
+  variedades: { variedadId: number; variedad: MantenedorRef }[]
   articuloId: number
   articulo: MantenedorRef & { descripcionComercial?: string | null; etiqueta: MantenedorRef | null; kgNetoEnvase: string | null; kgBrutoEnvase: string | null }
   // Etiqueta (Marca) de la línea, resuelta en el backend (FIJA/DINÁMICA).
@@ -195,7 +196,8 @@ export type NotaVentaUpdateInput = Partial<NotaVentaCreateInput>
 export interface NotaVentaDetalleCreateInput {
   fechaCompromiso: string
   especieId: number
-  variedadId: number
+  variedadIds: number[]
+  variedadesTodas: boolean
   articuloId: number
   // Opcional: FIJA la resuelve el backend; DINÁMICA debe venir elegida.
   etiquetaId?: number | null

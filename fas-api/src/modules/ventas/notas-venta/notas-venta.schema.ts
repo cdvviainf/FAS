@@ -43,7 +43,11 @@ export const notaVentaUpdateSchema = notaVentaCreateSchema.partial()
 export const notaVentaDetalleCreateSchema = z.object({
   fechaCompromiso: z.coerce.date(),
   especieId: z.number().int().positive('La especie es requerida'),
-  variedadId: z.number().int().positive('La variedad es requerida'),
+  // Varias variedades por línea (2026-12-14): lista, o variedadesTodas = true
+  // ("Todas", dinámico — cualquier variedad de la especie). Con "Todas" la
+  // lista se ignora.
+  variedadIds: z.array(z.number().int().positive()).optional().default([]),
+  variedadesTodas: z.boolean().optional().default(false),
   articuloId: z.number().int().positive('El artículo de embalaje es requerido'),
   // Etiqueta (Marca) de la línea: opcional en el request — si el artículo tiene
   // etiqueta FIJA se resuelve en el service; si es DINÁMICA debe venir elegida.

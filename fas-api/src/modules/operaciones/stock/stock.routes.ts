@@ -20,6 +20,8 @@ export async function stockRoutes(app: FastifyInstance) {
 
   app.get('/stock/pallets', { preHandler: [requireAuth, requireLevel(ITEM_GESTION, 'LECTURA')] }, ctrl.listar)
   app.patch('/stock/pallets/:id', { preHandler: [requireAuth, requireLevel(ITEM_GESTION, 'TOTAL')] }, ctrl.actualizarPallet)
+  // Asignación masiva de notas a los pallets filtrados (2026-12-14).
+  app.post('/stock/pallets/notas-masivas', { preHandler: [requireAuth, requireLevel(ITEM_GESTION, 'TOTAL')] }, ctrl.asignarNotasMasivo)
 
   // Edición de lote — permiso especial. Lectura del lote para el formulario y
   // guardado (cambiar datos, agregar/eliminar líneas).

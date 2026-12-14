@@ -75,7 +75,7 @@ export const solicitudListQuerySchema = z.object({
   q: z.string().max(200).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(500).default(20),
-  estado: z.enum(['PENDIENTE', 'NOTIFICADA', 'APROBADA', 'RECHAZADA', 'OBJETADA', 'MIXTO']).optional(),
+  estado: z.enum(['PENDIENTE', 'NOTIFICADA', 'APROBADA', 'RECHAZADA', 'OBJETADA', 'MIXTO', 'CANCELADA']).optional(),
   temporadaId: z.coerce.number().int().positive().optional(),
   entidadProductorId: z.coerce.number().int().positive().optional(),
   usuarioAsignadoId: z.string().optional(),
@@ -201,6 +201,11 @@ export const solicitudCierreBorradorSchema = z.object({
 export const solicitudCerrarSchema = z
   .object({ resultado: z.enum(['APROBADA', 'RECHAZADA', 'OBJETADA']).optional() })
   .default({})
+
+// "Cancelada" (2026-12-14): solo exige el comentario (motivo).
+export const solicitudCancelarSchema = z.object({
+  comentario: z.string().trim().min(1, 'Indica el motivo de la cancelación').max(5000),
+})
 
 export type SolicitudLineaBody = z.infer<typeof solicitudLineaSchema>
 export type SolicitudCreateBody = z.infer<typeof solicitudCreateSchema>

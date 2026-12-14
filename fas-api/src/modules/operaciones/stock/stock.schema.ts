@@ -6,6 +6,25 @@ export const palletUpdateSchema = z.object({
   completo: z.boolean().optional(),
 })
 
+// Asignación masiva (2026-12-14): una Nota de Calidad y/o Condición a todos los
+// pallets filtrados en Calificación de Pallets. undefined = no tocar esa nota;
+// null = quitarla. Debe venir al menos una de las dos.
+export const palletsNotasMasivasSchema = z
+  .object({
+    palletIds: z
+      .array(z.number().int().positive())
+      .min(1, 'No hay pallets para actualizar')
+      .max(5000, 'Demasiados pallets en una sola asignación (máx. 5000)')
+      .refine((ids) => new Set(ids).size === ids.length, { message: 'Hay pallets repetidos' }),
+    notaCalidadId: z.number().int().positive().nullable().optional(),
+    notaCondicionId: z.number().int().positive().nullable().optional(),
+  })
+  .refine((b) => b.notaCalidadId !== undefined || b.notaCondicionId !== undefined, {
+    message: 'Indica la Nota de Calidad y/o la Nota de Condición a asignar',
+  })
+
+export type PalletsNotasMasivasBody = z.infer<typeof palletsNotasMasivasSchema>
+
 export const palletParamsSchema = z.object({
   id: z.coerce.number().int().positive(),
 })

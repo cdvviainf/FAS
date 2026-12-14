@@ -17,6 +17,7 @@ const ESTADO_LABELS: Record<string, string> = {
   RECHAZADA: 'Rechazada',
   OBJETADA: 'Objetada',
   MIXTO: 'Mixto', // rollup del cierre por línea (2026-11-03)
+  CANCELADA: 'Cancelada', // la inspección no se realiza (2026-12-14)
   CERRADA: 'Cerrada', // valor legado del enum, ver schema.prisma
 }
 const FUNCION_LABELS: Record<string, string> = {
@@ -27,7 +28,7 @@ const TIPO_INSPECCION_LABELS: Record<string, string> = {
   PRODUCTO_TERMINADO: 'Producto Terminado',
   PROCESO: 'Proceso',
 }
-const ESTADOS_CON_CIERRE = new Set(['APROBADA', 'RECHAZADA', 'OBJETADA', 'MIXTO'])
+const ESTADOS_CON_CIERRE = new Set(['APROBADA', 'RECHAZADA', 'OBJETADA', 'MIXTO', 'CANCELADA'])
 
 // Formatea un defecto/característica a texto para el PDF (la plantilla no formatea).
 function fmtDefecto(d: { grupoDefecto: { descripcion: string }; defecto: { descripcion: string; tipoMedida: string }; valor: unknown }): string {

@@ -15,6 +15,7 @@ import {
 } from '../../../shared/advisory-locks.js'
 import { palletCalzaConDetalleNV, type LineaNotaVentaParaComparar, type NotasPalletParaComparar } from './embarques.comparacion.js'
 import type { DatoPalletReconciliado } from './embarques.packing-list.motor.js'
+import { variedadesLineaCierreSelect, variedadIdsDeLinea } from '../../../shared/variedades-linea-cierre.js'
 import type { DatosReservaManualInput, DatosReservaBaseInput, DatosInstructivoInput, InstructivoHijoUpdateInput, DatosContenedorInput, DatosComercialesInput } from './embarques.types.js'
 
 // 502: la integración externa (no FAS) fue la que falló — distingue este
@@ -345,6 +346,7 @@ export async function getNotaVentaConDetalle(id: number) {
         where: { eliminadoEn: null },
         include: {
           calibres: { select: { calibreId: true } },
+          variedades: variedadesLineaCierreSelect.variedades,
           // Calidad / Condición "hasta" por línea (2026-11-09): restringen qué
           // pallets se pueden reservar contra esa línea (orden <= hasta).
           notaCalidadHasta: { select: { orden: true } },
@@ -362,7 +364,7 @@ type DetalleNVConHasta = NonNullable<Awaited<ReturnType<typeof getNotaVentaConDe
 export function detalleParaComparar(detalleNV: DetalleNVConHasta): LineaNotaVentaParaComparar[] {
   return detalleNV.map((d) => ({
     especieId: d.especieId,
-    variedadId: d.variedadId,
+    variedadIds: variedadIdsDeLinea(d),
     categoriaId: d.categoriaId,
     articuloId: d.articuloId,
     calibres: d.calibres,

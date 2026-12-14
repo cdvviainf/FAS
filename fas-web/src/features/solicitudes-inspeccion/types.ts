@@ -1,4 +1,5 @@
-export type EstadoSolicitud = 'PENDIENTE' | 'NOTIFICADA' | 'APROBADA' | 'RECHAZADA' | 'OBJETADA' | 'MIXTO'
+// CANCELADA (2026-12-14): la inspección no se realiza; cerrada y no seleccionable.
+export type EstadoSolicitud = 'PENDIENTE' | 'NOTIFICADA' | 'APROBADA' | 'RECHAZADA' | 'OBJETADA' | 'MIXTO' | 'CANCELADA'
 export type ResultadoCierre = 'APROBADA' | 'RECHAZADA' | 'OBJETADA'
 // Veredicto por LÍNEA del cierre (2026-11-03).
 export type EstadoLineaInspeccion = 'APROBADA' | 'RECHAZADA' | 'OBJETADA'
@@ -18,6 +19,7 @@ export const ESTADO_LABELS: Record<EstadoSolicitud, string> = {
   RECHAZADA: 'Rechazada',
   OBJETADA: 'Objetada',
   MIXTO: 'Mixto',
+  CANCELADA: 'Cancelada',
 }
 
 export const RESULTADO_CIERRE_LABELS: Record<ResultadoCierre, string> = {

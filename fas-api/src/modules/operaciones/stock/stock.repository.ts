@@ -67,6 +67,52 @@ export async function updatePalletNotas(id: number, data: PalletUpdateInput) {
   })
 }
 
+// Asignación masiva de notas (2026-12-14). Atómica: valida bajo transacción
+// que todos los pallets sigan libres (sin Embarque, no eliminados) y que la
+// nota sea válida para la especie de cada pallet (la de su primera línea,
+// mismo criterio que la pantalla); si algo falla no se toca ninguno.
+export async function asignarNotasMasivo(
+  palletIds: number[],
+  data: { notaCalidadId?: number | null; notaCondicionId?: number | null },
+  validarEspecies: (especiePorPallet: Map<number, number>) => void,
+) {
+  return prisma.$transaction(async (tx) => {
+    const pallets = await tx.pallet.findMany({
+      where: { id: { in: palletIds }, eliminadoEn: null, embarqueId: null },
+      select: {
+        id: true,
+        lineas: { where: { eliminadoEn: null }, select: { especieId: true }, orderBy: { id: 'asc' }, take: 1 },
+      },
+    })
+    if (pallets.length !== palletIds.length) {
+      const faltan = palletIds.length - pallets.length
+      throw new ValidationError(
+        `${faltan} pallet(s) ya no están disponibles (reservados a un Embarque o eliminados). Recarga la pantalla e intenta de nuevo.`,
+      )
+    }
+    validarEspecies(new Map(pallets.filter((p) => p.lineas.length > 0).map((p) => [p.id, p.lineas[0].especieId])))
+    const res = await tx.pallet.updateMany({
+      where: { id: { in: palletIds }, eliminadoEn: null, embarqueId: null },
+      data,
+    })
+    return res.count
+  })
+}
+
+export async function getNotaCalidadConEspecies(id: number) {
+  return prisma.notaCalidad.findFirst({
+    where: { id, eliminadoEn: null },
+    select: { id: true, descripcion: true, bloqueado: true, especies: { select: { especieId: true } } },
+  })
+}
+
+export async function getNotaCondicionConEspecies(id: number) {
+  return prisma.notaCondicion.findFirst({
+    where: { id, eliminadoEn: null },
+    select: { id: true, descripcion: true, bloqueado: true, especies: { select: { especieId: true } } },
+  })
+}
+
 export async function getNotaCalidadById(id: number) {
   return prisma.notaCalidad.findFirst({ where: { id, eliminadoEn: null } })
 }

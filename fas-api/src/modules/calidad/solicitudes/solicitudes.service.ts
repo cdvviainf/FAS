@@ -15,8 +15,9 @@ type SolicitudDetalle = NonNullable<Awaited<ReturnType<typeof repo.getSolicitudB
 
 // APROBADA/RECHAZADA/OBJETADA son los tres estados terminales tras el cierre
 // (OBJETADA agregada 2026-08-10) — CERRADA queda obsoleto (ver schema.prisma).
+// CANCELADA (2026-12-14) también es terminal (se puede reabrir).
 function estaCerrada(estado: string): boolean {
-  return estado === 'APROBADA' || estado === 'RECHAZADA' || estado === 'OBJETADA' || estado === 'MIXTO'
+  return estado === 'APROBADA' || estado === 'RECHAZADA' || estado === 'OBJETADA' || estado === 'MIXTO' || estado === 'CANCELADA'
 }
 
 // ─── Helpers de correo ───────────────────────────────────────────────────────
@@ -716,6 +717,35 @@ export async function cerrarSolicitud(
   })
 
   return cerrada
+}
+
+// "Cancelada" (2026-12-14): la inspección no se realiza. Desde "Editar
+// inspección" (mismos permisos que cerrar), solo exige un comentario — no
+// pide fecha, asistentes ni veredictos — y deja la solicitud cerrada en
+// CANCELADA, que ya no se ofrece para seleccionar (selector de la OC). No se
+// puede cancelar una solicitud ya vinculada a una OC.
+export async function cancelarSolicitud(id: number, comentario: string, userId: string, tieneNivelTotal: boolean) {
+  if (!comentario.trim()) throw new ValidationError('Indica el motivo de la cancelación')
+  const previa = await obtenerSolicitud(id)
+  const esInspectorCalidad = await esUsuarioInspectorCalidad(userId)
+  requireNotificada(previa)
+  requireInspectorOTotal(previa, userId, tieneNivelTotal, 'cancelar', esInspectorCalidad)
+
+  const cancelada = await repo.cancelarConValidacion(id, userId, comentario.trim(), (solicitud) => {
+    requireNotificada(solicitud as SolicitudDetalle)
+    requireInspectorOTotal(solicitud as SolicitudDetalle, userId, tieneNivelTotal, 'cancelar', esInspectorCalidad)
+  })
+  await cancelarCorreoDiferido(recordatorioJobId(id))
+
+  const { subject, html } = emails.correoCancelacion(cancelada, cancelada.comentariosCierre ?? '')
+  await encolarCorreo({
+    to: await destinatariosDe(cancelada),
+    subject,
+    html,
+    empresaId: getEmpresaIdActual(),
+    origen: origenCorreo(cancelada, 'Cancelación'),
+  })
+  return cancelada
 }
 
 // Opciones de "Quién asiste": usuarios con el permiso Inspector Calidad.

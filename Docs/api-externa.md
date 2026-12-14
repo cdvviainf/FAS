@@ -117,7 +117,7 @@ Campos comunes: `id`, `codigo`, `descripcion`. Adicionales por maestro:
 |---|---|---|
 | `especies` | — | `detalles[].especieId` |
 | `grupos-variedad` | `especieId` | — |
-| `variedades` | `especieId`, `grupoVariedadId` | `detalles[].variedadId` |
+| `variedades` | `especieId`, `grupoVariedadId` | `detalles[].variedadIds` (o `variedadesTodas: true`; `variedadId` único = legado, 2026-12-14) |
 | `categorias` | `especieId`, `orden` | `detalles[].categoriaId` |
 | `calibres` | `especieId`, `orden` | `detalles[].calibreIds` |
 | `alturas` | — | — |

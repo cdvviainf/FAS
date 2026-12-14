@@ -8,7 +8,10 @@ import {
   notificarSolicitud as notificarSolicitudSvc,
   guardarCierreBorrador as guardarCierreBorradorSvc,
   cerrarSolicitud as cerrarSolicitudSvc,
+  cancelarSolicitud as cancelarSolicitudSvc,
+  reabrirSolicitud as reabrirSolicitudSvc,
 } from '../../src/modules/calidad/solicitudes/solicitudes.service.js'
+import { listarOpcionesSolicitudInspeccion as listarOpcionesSolicitudInspeccionSvc } from '../../src/modules/compras/ordenes-compra/ordenes-compra.service.js'
 import { eliminarMantenedor as eliminarMantenedorSvc } from '../../src/modules/config/config.service.js'
 import type { SolicitudCreateBody, SolicitudUpdateBody, SolicitudCierreBorradorBody, SolicitudCerrarBody } from '../../src/modules/calidad/solicitudes/solicitudes.schema.js'
 import type { MantenedorModelo } from '../../src/modules/config/config.types.js'
@@ -36,6 +39,15 @@ async function guardarCierreBorrador(empresaId: number, id: number, body: Solici
 }
 async function cerrarSolicitud(empresaId: number, id: number, body: SolicitudCerrarBody, userId: string, tieneNivelTotal = false) {
   return empresaContext.run({ empresaId }, () => cerrarSolicitudSvc(id, body, userId, tieneNivelTotal))
+}
+async function cancelarSolicitud(empresaId: number, id: number, comentario: string, userId: string, tieneNivelTotal = false) {
+  return empresaContext.run({ empresaId }, () => cancelarSolicitudSvc(id, comentario, userId, tieneNivelTotal))
+}
+async function reabrirSolicitud(empresaId: number, id: number, userId: string) {
+  return empresaContext.run({ empresaId }, () => reabrirSolicitudSvc(id, userId))
+}
+async function listarOpcionesOc(empresaId: number, entidadProductorId: number) {
+  return empresaContext.run({ empresaId }, () => listarOpcionesSolicitudInspeccionSvc(entidadProductorId))
 }
 async function eliminarMantenedor(empresaId: number, modelo: MantenedorModelo, id: number) {
   return empresaContext.run({ empresaId }, () => eliminarMantenedorSvc(modelo, id))
@@ -449,5 +461,42 @@ describe('Solicitud de Inspección — cabecera + detalle (especie por línea) c
 
     const cerrada = await cerrarSolicitud(f.empresa.id, solicitud.id, {}, f.inspector.id)
     expect(cerrada.estado).toBe('APROBADA')
+  })
+
+  // "Cancelada" (2026-12-14): la inspección no se realiza.
+  it('cancela una solicitud notificada solo con el comentario, sin fecha, asistentes ni veredictos', async () => {
+    const f = await crearFixtures()
+    const solicitud = await crearNotificada(f)
+    await expect(cancelarSolicitud(f.empresa.id, solicitud.id, '   ', f.inspector.id)).rejects.toMatchObject({ statusCode: 422 })
+
+    const cancelada = await cancelarSolicitud(f.empresa.id, solicitud.id, 'El productor suspendió la cosecha', f.inspector.id)
+    expect(cancelada.estado).toBe('CANCELADA')
+    expect(cancelada.comentariosCierre).toBe('El productor suspendió la cosecha')
+    expect(cancelada.fechaCierre).not.toBeNull()
+    expect(cancelada.asignados.some((a) => a.funcion === 'ACUDIR')).toBe(false)
+    expect(cancelada.lineas.every((l) => l.estadoCierre == null)).toBe(true)
+
+    // Ya cerrada: no se puede cerrar ni cancelar de nuevo.
+    await expect(cancelarSolicitud(f.empresa.id, solicitud.id, 'otra vez', f.inspector.id)).rejects.toMatchObject({ statusCode: 409 })
+  })
+
+  it('no cancela una solicitud que aún no fue notificada', async () => {
+    const f = await crearFixtures()
+    const pendiente = await crearSolicitud(f.empresa.id, payloadBase(f), 'test')
+    await expect(cancelarSolicitud(f.empresa.id, pendiente.id, 'motivo', f.inspector.id)).rejects.toMatchObject({ statusCode: 409 })
+  })
+
+  it('una solicitud cancelada no se ofrece en el selector de la OC, y vuelve a ofrecerse al reabrirla', async () => {
+    const f = await crearFixtures()
+    const solicitud = await crearNotificada(f)
+    expect((await listarOpcionesOc(f.empresa.id, f.productor.id)).map((s) => s.id)).toContain(solicitud.id)
+
+    await cancelarSolicitud(f.empresa.id, solicitud.id, 'No se realiza', f.inspector.id)
+    expect((await listarOpcionesOc(f.empresa.id, f.productor.id)).map((s) => s.id)).not.toContain(solicitud.id)
+
+    const reabierta = await reabrirSolicitud(f.empresa.id, solicitud.id, 'test')
+    expect(reabierta.estado).toBe('NOTIFICADA')
+    expect(reabierta.comentariosCierre).toBeNull()
+    expect((await listarOpcionesOc(f.empresa.id, f.productor.id)).map((s) => s.id)).toContain(solicitud.id)
   })
 })

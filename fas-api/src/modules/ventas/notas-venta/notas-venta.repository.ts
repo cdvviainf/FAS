@@ -6,6 +6,7 @@ import { separarEstados, type ESTADO_ELIMINADO } from '../../../shared/estados-l
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import { ConflictError, ValidationError } from '../../../shared/errors.js'
 import { LOCK_NAMESPACE_CIERRE_EXTERNO, LOCK_NAMESPACE_NOTA_VENTA_DETALLE } from '../../../shared/advisory-locks.js'
+import { variedadesCubren, variedadesLineaCierreInclude, variedadesLineaCierreSelect } from '../../../shared/variedades-linea-cierre.js'
 import type { NotaVentaCreateInput, NotaVentaDetalleCreateInput, NotaVentaDetalleUpdateInput, NotaVentaUpdateInput } from './notas-venta.types.js'
 
 const entidadSelect = { id: true, codigo: true, descripcion: true, razonSocial: true }
@@ -48,7 +49,7 @@ const includeDetalle = {
     where: { eliminadoEn: null },
     include: {
       especie: { select: { id: true, codigo: true, descripcion: true, descripcionExtranjera: true } },
-      variedad: { select: { id: true, codigo: true, descripcion: true, descripcionExtranjera: true } },
+      ...variedadesLineaCierreInclude,
       articulo: { select: { id: true, codigo: true, descripcion: true, descripcionComercial: true, descripcionExtranjera: true, etiqueta: true, kgNetoEnvase: true, kgBrutoEnvase: true } },
       etiqueta: { select: { id: true, codigo: true, descripcion: true, descripcionExtranjera: true } },
       categoria: { select: { id: true, codigo: true, descripcion: true, descripcionExtranjera: true } },
@@ -227,7 +228,7 @@ export async function getCajasComprometidas(notaVentaDetalleId: number) {
 export async function getDetalleParaComparar(id: number) {
   return prisma.notaVentaDetalle.findFirst({
     where: { id, eliminadoEn: null },
-    include: { calibres: { select: { calibreId: true } } },
+    include: { calibres: { select: { calibreId: true } }, variedades: variedadesLineaCierreSelect.variedades },
   })
 }
 
@@ -397,7 +398,7 @@ export async function duplicarNotaVenta(origenId: number, creadoPor: string, res
 
     const origen = await tx.notaVenta.findFirst({
       where: { id: origenId, eliminadoEn: null },
-      include: { detalles: { where: { eliminadoEn: null }, include: { calibres: { select: { calibreId: true } } } } },
+      include: { detalles: { where: { eliminadoEn: null }, include: { calibres: { select: { calibreId: true } }, variedades: variedadesLineaCierreSelect.variedades } } },
     })
     if (!origen) throw new ValidationError('El Cierre Comercial a duplicar no existe')
 
@@ -441,7 +442,8 @@ export async function duplicarNotaVenta(origenId: number, creadoPor: string, res
           create: origen.detalles.map((d) => ({
             fechaCompromiso: d.fechaCompromiso,
             especieId: d.especieId,
-            variedadId: d.variedadId,
+            variedadesTodas: d.variedadesTodas,
+            variedades: { create: d.variedadesTodas ? [] : d.variedades.map((v) => ({ variedadId: v.variedadId })) },
             articuloId: d.articuloId,
             etiquetaId: d.etiquetaId,
             categoriaId: d.categoriaId,
@@ -492,7 +494,7 @@ export async function reabrirNotaVenta(id: number, actualizadoPor: string) {
 
 const detalleInclude = {
   especie: { select: { id: true, codigo: true, descripcion: true } },
-  variedad: { select: { id: true, codigo: true, descripcion: true } },
+  ...variedadesLineaCierreInclude,
   articulo: { select: { id: true, codigo: true, descripcion: true, descripcionComercial: true, etiqueta: true, kgNetoEnvase: true, kgBrutoEnvase: true } },
   etiqueta: { select: { id: true, codigo: true, descripcion: true } },
   categoria: { select: { id: true, codigo: true, descripcion: true } },
@@ -502,11 +504,40 @@ const detalleInclude = {
   notaCondicionHasta: { select: { id: true, codigo: true, descripcion: true, orden: true } },
 }
 
+// Variedades de la línea (2026-12-14): con "Todas" la N:M queda vacía.
+function variedadesCreate(d: { variedadesTodas: boolean; variedadIds: number[] }) {
+  return d.variedadesTodas ? [] : [...new Set(d.variedadIds)].map((variedadId) => ({ variedadId }))
+}
+
+// Sincroniza la N:M con soft delete (nunca borrado físico): anula las que
+// salen y crea las que entran.
+async function sincronizarVariedades(tx: Tx, detalleId: number, d: { variedadesTodas: boolean; variedadIds: number[] }, por: string) {
+  const objetivo = new Set(variedadesCreate(d).map((v) => v.variedadId))
+  const vigentes: { id: number; variedadId: number }[] = await tx.notaVentaDetalleVariedad.findMany({
+    where: { notaVentaDetalleId: detalleId, eliminadoEn: null },
+    select: { id: true, variedadId: true },
+  })
+  const salen = vigentes.filter((v) => !objetivo.has(v.variedadId)).map((v) => v.id)
+  if (salen.length > 0) {
+    await tx.notaVentaDetalleVariedad.updateMany({ where: { id: { in: salen } }, data: { eliminadoEn: new Date(), eliminadoPor: por } })
+  }
+  const actuales = new Set(vigentes.map((v) => v.variedadId))
+  const entran = [...objetivo].filter((id) => !actuales.has(id))
+  if (entran.length > 0) {
+    await tx.notaVentaDetalleVariedad.createMany({ data: entran.map((variedadId) => ({ notaVentaDetalleId: detalleId, variedadId })) })
+  }
+}
+
 export async function addDetalle(notaVentaId: number, data: NotaVentaDetalleCreateInput) {
-  const { calibreIds, ...resto } = data
+  const { calibreIds, variedadIds, ...resto } = data
   return prisma.$transaction(async (tx) => {
     const detalle = await tx.notaVentaDetalle.create({
-      data: { ...resto, notaVentaId, calibres: { create: calibreIds.map((calibreId) => ({ calibreId })) } },
+      data: {
+        ...resto,
+        notaVentaId,
+        calibres: { create: calibreIds.map((calibreId) => ({ calibreId })) },
+        variedades: { create: variedadesCreate({ variedadesTodas: resto.variedadesTodas, variedadIds }) },
+      },
       include: detalleInclude,
     })
     await recalcularCuotasMontoUnitario(tx, notaVentaId)
@@ -544,28 +575,28 @@ async function getComprometidoBajoLock(tx: Tx, detalleId: number): Promise<numbe
   return result._sum.cajas ?? 0
 }
 
-export async function updateDetalle(id: number, data: NotaVentaDetalleUpdateInput) {
-  const { calibreIds, ...resto } = data
+export async function updateDetalle(id: number, data: NotaVentaDetalleUpdateInput, actualizadoPor: string) {
+  const { calibreIds, variedadIds, ...resto } = data
   return prisma.$transaction(async (tx) => {
     const comprometido = await getComprometidoBajoLock(tx, id)
     await exigirDetalleVigente(tx, id)
     if (comprometido > 0) {
       const actual = await tx.notaVentaDetalle.findFirst({
         where: { id, eliminadoEn: null },
-        include: { calibres: { select: { calibreId: true } } },
+        include: { calibres: { select: { calibreId: true } }, variedades: variedadesLineaCierreSelect.variedades },
       })
       if (!actual) throw new ValidationError('La línea de detalle ya no existe')
       const calibresActuales = actual.calibres.map((c: { calibreId: number }) => c.calibreId)
       const cambiaIdentidad =
         resto.especieId !== actual.especieId ||
-        resto.variedadId !== actual.variedadId ||
+        !variedadesCubren({ variedadesTodas: resto.variedadesTodas, variedadIds }, actual) ||
         (resto.categoriaId ?? null) !== actual.categoriaId ||
         resto.articuloId !== actual.articuloId ||
         (resto.tipoPalletId ?? null) !== actual.tipoPalletId ||
         !calibresIguales(calibreIds, calibresActuales)
       if (cambiaIdentidad) {
         throw new ValidationError(
-          'No se puede modificar especie, variedad, categoría, artículo, tipo de pallet o calibres: esta línea ya tiene cajas comprometidas por una Orden de Compra',
+          'No se puede modificar especie, quitar variedades, ni cambiar categoría, artículo, tipo de pallet o calibres: esta línea ya tiene cajas comprometidas por una Orden de Compra',
         )
       }
       if (resto.cajas < comprometido) {
@@ -578,10 +609,10 @@ export async function updateDetalle(id: number, data: NotaVentaDetalleUpdateInpu
         ...resto,
         calibres: { deleteMany: {}, create: calibreIds.map((calibreId) => ({ calibreId })) },
       },
-      include: detalleInclude,
     })
+    await sincronizarVariedades(tx, id, { variedadesTodas: resto.variedadesTodas, variedadIds }, actualizadoPor)
     await recalcularCuotasMontoUnitario(tx, detalle.notaVentaId)
-    return detalle
+    return tx.notaVentaDetalle.findUniqueOrThrow({ where: { id }, include: detalleInclude })
   })
 }
 
@@ -698,9 +729,9 @@ export async function getEspecie(especieId: number) {
   return prisma.especie.findFirst({ where: { id: especieId, eliminadoEn: null, bloqueado: false }, select: { id: true } })
 }
 
-export async function getVariedad(variedadId: number) {
-  return prisma.variedad.findFirst({
-    where: { id: variedadId, eliminadoEn: null, bloqueado: false },
+export async function getVariedades(ids: number[]) {
+  return prisma.variedad.findMany({
+    where: { id: { in: ids }, eliminadoEn: null, bloqueado: false },
     select: { id: true, especieId: true },
   })
 }
@@ -841,7 +872,8 @@ export interface CierreExternoHeader {
 export interface CierreExternoLinea {
   fechaCompromiso: Date
   especieId: number
-  variedadId: number
+  variedadIds: number[]
+  variedadesTodas: boolean
   articuloId: number
   etiquetaId: number
   categoriaId: number | null
@@ -879,9 +911,10 @@ export async function guardarCierreExterno(input: GuardarCierreExternoInput): Pr
       select: { id: true, cerradoEn: true, temporadaId: true, condicionPagoId: true, detalles: { where: { eliminadoEn: null }, select: { id: true } } },
     })
     const lineasCuota = detalles.map((d) => ({ cajas: d.cajas, articuloId: d.articuloId }))
-    const lineasCreate = detalles.map(({ calibreIds, ...resto }) => ({
+    const lineasCreate = detalles.map(({ calibreIds, variedadIds, ...resto }) => ({
       ...resto,
       calibres: { create: calibreIds.map((calibreId) => ({ calibreId })) },
+      variedades: { create: variedadesCreate({ variedadesTodas: resto.variedadesTodas, variedadIds }) },
     }))
 
     if (!existente) {
@@ -963,7 +996,7 @@ export async function getCierreExternoRespuesta(id: number) {
         where: { eliminadoEn: null },
         orderBy: { id: 'asc' },
         select: {
-          id: true, especieId: true, variedadId: true, articuloId: true, etiquetaId: true,
+          id: true, especieId: true, ...variedadesLineaCierreSelect, articuloId: true, etiquetaId: true,
           cantidadPallets: true, cajas: true, precio: true,
           calibres: { select: { calibreId: true } },
         },

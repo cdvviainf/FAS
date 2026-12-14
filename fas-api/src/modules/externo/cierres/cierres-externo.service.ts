@@ -38,8 +38,11 @@ export async function guardarCierreExterno(codigoExterno: string, body: CierreEx
 
   const detalles: nvRepo.CierreExternoLinea[] = []
   for (const d of body.detalles) {
+    const { variedadId, variedadIds, variedadesTodas, ...resto } = d
     const linea = {
-      ...d,
+      ...resto,
+      variedadesTodas: variedadesTodas ?? false,
+      variedadIds: variedadIds ?? (variedadId != null ? [variedadId] : []),
       fechaCompromiso: soloFecha(d.fechaCompromiso),
       etiquetaId: d.etiquetaId ?? null,
       categoriaId: d.categoriaId ?? null,
@@ -70,8 +73,10 @@ export async function guardarCierreExterno(codigoExterno: string, body: CierreEx
       codigoExterno: nv.codigoExterno!,
       temporadaId: nv.temporadaId,
       creado,
-      detalles: nv.detalles.map(({ calibres, precio, ...d }) => ({
+      detalles: nv.detalles.map(({ calibres, precio, variedades, ...d }) => ({
         ...d,
+        variedadIds: variedades.map((v) => v.variedadId),
+        variedadId: !d.variedadesTodas && variedades.length === 1 ? variedades[0].variedadId : null,
         precio: precio.toFixed(4),
         calibreIds: calibres.map((c) => c.calibreId),
       })),

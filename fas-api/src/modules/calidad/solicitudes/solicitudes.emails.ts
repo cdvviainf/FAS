@@ -197,6 +197,20 @@ ${bloqueArchivosCierre(archivos)}`,
   }
 }
 
+// Cancelada (2026-12-14): la inspección no se realiza.
+export function correoCancelacion(s: SolicitudParaCorreo, comentarios: string) {
+  return {
+    subject: `[FAS] Solicitud de inspección ${s.codigo} CANCELADA`,
+    html: envolver(
+      'Inspección cancelada',
+      `<p>La inspección <strong>no se realizará</strong>: la solicitud quedó <strong>cancelada</strong>.</p>
+${cuerpoDetalle(s)}
+<h4 style="margin-bottom:4px">Motivo</h4>
+<p>${esc(comentarios).replace(/\n/g, '<br>')}</p>`,
+    ),
+  }
+}
+
 export function correoReapertura(s: SolicitudParaCorreo) {
   return {
     subject: `[FAS] Solicitud de inspección ${s.codigo} REABIERTA`,

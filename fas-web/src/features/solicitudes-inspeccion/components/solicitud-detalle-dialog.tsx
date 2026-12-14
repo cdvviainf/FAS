@@ -169,6 +169,21 @@ export function SolicitudDetalleDialog({ solicitud, open, onOpenChange }: Solici
             </div>
           </div>
 
+          {/* Cancelada (2026-12-14): sin resultado de inspección, solo el motivo. */}
+          {solicitud.estado === 'CANCELADA' && (
+            <div className='rounded-md border bg-muted/40 p-3'>
+              <h4 className='mb-1 text-sm font-medium'>
+                Cierre — <Badge variant='secondary'>{ESTADO_LABELS[solicitud.estado]}</Badge>
+              </h4>
+              {solicitud.fechaCierre && (
+                <p className='text-xs text-muted-foreground'>Cancelada el {fmt.format(new Date(solicitud.fechaCierre))}</p>
+              )}
+              {solicitud.comentariosCierre && (
+                <p className='mt-1 whitespace-pre-wrap text-sm'>{solicitud.comentariosCierre}</p>
+              )}
+            </div>
+          )}
+
           {['APROBADA', 'RECHAZADA', 'OBJETADA', 'MIXTO'].includes(solicitud.estado) && (
             <div className='rounded-md border bg-muted/40 p-3'>
               <h4 className='mb-1 text-sm font-medium'>

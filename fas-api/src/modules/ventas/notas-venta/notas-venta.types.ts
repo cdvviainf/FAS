@@ -32,7 +32,9 @@ export type NotaVentaUpdateInput = Partial<NotaVentaCreateInput>
 export interface NotaVentaDetalleCreateInput {
   fechaCompromiso: Date
   especieId: number
-  variedadId: number
+  // Varias variedades (2026-12-14); variedadesTodas = "Todas" (lista ignorada).
+  variedadIds: number[]
+  variedadesTodas: boolean
   articuloId: number
   // Etiqueta (Marca): opcional en el request; el service la resuelve (FIJA) o
   // exige elegirla (DINÁMICA) según el set permitido del artículo.

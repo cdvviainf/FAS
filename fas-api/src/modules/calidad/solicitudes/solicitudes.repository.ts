@@ -3,7 +3,7 @@ import { filtroTemporadaActiva } from '../../../shared/temporada-documento.js'
 import { buscarEntidad } from '../../../shared/busqueda-listado.js'
 import { Prisma } from '@prisma/client'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
-import { ConflictError } from '../../../shared/errors.js'
+import { ConflictError, ValidationError } from '../../../shared/errors.js'
 import type { ParCalidad } from '../../../shared/calidades-permitidas.js'
 import type {
   AsignadoInput,
@@ -525,6 +525,42 @@ export async function cerrarConValidacion(
   })
 }
 
+// Cancelar (2026-12-14): mismo bloqueo + relectura que cerrarConValidacion.
+// Se rechaza si la solicitud ya está vinculada a una OC (el puente solo tiene
+// filas de OC vigentes: eliminar la OC las libera).
+export async function cancelarConValidacion(
+  id: number,
+  userId: string,
+  comentario: string,
+  validar: (solicitud: SolicitudConDetalle) => void,
+) {
+  const empresaId = getEmpresaIdActual()!
+  return prisma.$transaction(async (tx) => {
+    const bloqueada = await tx.$queryRaw<{ id: number }[]>(
+      Prisma.sql`SELECT id FROM solicitudes_inspeccion WHERE id = ${id} AND "empresaId" = ${empresaId} AND "eliminadoEn" IS NULL FOR UPDATE`,
+    )
+    if (bloqueada.length === 0) {
+      throw new ConflictError('La solicitud ya no existe o fue eliminada. Recarga e intenta de nuevo.')
+    }
+    const actual = await tx.solicitudInspeccion.findUniqueOrThrow({ where: { id }, include: includeDetalle })
+    validar(actual)
+    const enOc = await tx.ordenCompraSolicitudInspeccion.count({ where: { solicitudInspeccionId: id } })
+    if (enOc > 0) {
+      throw new ValidationError('No se puede cancelar: la solicitud está vinculada a una Orden de Compra. Desvincúlala primero.')
+    }
+    const result = await tx.solicitudInspeccion.updateMany({
+      where: { id, estado: 'NOTIFICADA', eliminadoEn: null },
+      data: { estado: 'CANCELADA', comentariosCierre: comentario, fechaCierre: new Date(), cerradaPor: userId, actualizadoPor: userId },
+    })
+    if (result.count === 0) {
+      throw new ConflictError(
+        'La solicitud ya no está en el estado esperado: probablemente fue modificada por otro usuario. Recarga e intenta de nuevo.',
+      )
+    }
+    return tx.solicitudInspeccion.findUniqueOrThrow({ where: { id }, include: includeDetalle })
+  })
+}
+
 // Usuarios con el permiso "Inspector Calidad" (2026-11-10): opciones de "Quién
 // asiste". Activos (no eliminados) y con email (los asignados reciben correos).
 // Plantas activas con sus direcciones (2026-11-30): opciones de "Planta" y
@@ -604,7 +640,7 @@ export async function reabrirSolicitud(id: number, userId: string) {
   // haberse fijado antes del cierre.
   return prisma.$transaction(async (tx) => {
     const result = await tx.solicitudInspeccion.updateMany({
-      where: { id, estado: { in: ['APROBADA', 'RECHAZADA', 'OBJETADA', 'MIXTO'] }, eliminadoEn: null },
+      where: { id, estado: { in: ['APROBADA', 'RECHAZADA', 'OBJETADA', 'MIXTO', 'CANCELADA'] }, eliminadoEn: null },
       data: { estado: 'NOTIFICADA', comentariosCierre: null, fechaCierre: null, cerradaPor: null, actualizadoPor: userId },
     })
     if (result.count === 0) {

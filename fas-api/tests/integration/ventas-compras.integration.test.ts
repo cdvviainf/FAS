@@ -20,6 +20,7 @@ import {
   actualizarLinea as actualizarLineaSvc,
   eliminarLinea as eliminarLineaSvc,
   obtenerDisponibilidadCierre as obtenerDisponibilidadCierreSvc,
+  vincularLineaCierre as vincularLineaCierreSvc,
   listarOpcionesSolicitudInspeccion as listarOpcionesSolicitudInspeccionSvc,
 } from '../../src/modules/compras/ordenes-compra/ordenes-compra.service.js'
 import {
@@ -96,6 +97,9 @@ async function actualizarLinea(empresaId: number, ordenCompraId: number, lineaId
 }
 async function eliminarLineaOc(empresaId: number, ordenCompraId: number, lineaId: number) {
   return empresaContext.run({ empresaId }, () => eliminarLineaSvc(ordenCompraId, lineaId, 'test'))
+}
+async function vincularLineaCierre(empresaId: number, ordenCompraId: number, lineaId: number, notaVentaDetalleId: number | null) {
+  return empresaContext.run({ empresaId }, () => vincularLineaCierreSvc(ordenCompraId, lineaId, notaVentaDetalleId))
 }
 async function obtenerDisponibilidadCierre(empresaId: number, notaVentaId: number) {
   return empresaContext.run({ empresaId }, () => obtenerDisponibilidadCierreSvc(notaVentaId))
@@ -371,7 +375,8 @@ describe('Nota de Venta e Instructivo de Embalaje contra PostgreSQL', () => {
       agregarDetalle(f.empresa.id, nv.id, {
         fechaCompromiso: new Date(),
         especieId: f.especie.id,
-        variedadId: variedadOtraEspecie.id,
+        variedadIds: [variedadOtraEspecie.id],
+        variedadesTodas: false,
         articuloId: f.articulo.id,
         cantidadPallets: 1,
         cajasPorPallet: 1,
@@ -388,7 +393,8 @@ describe('Nota de Venta e Instructivo de Embalaje contra PostgreSQL', () => {
       agregarDetalle(f.empresa.id, nv.id, {
         fechaCompromiso: new Date(),
         especieId: f.especie.id,
-        variedadId: f.variedad.id,
+        variedadIds: [f.variedad.id],
+        variedadesTodas: false,
         articuloId: noEmbalaje.id,
         cantidadPallets: 1,
         cajasPorPallet: 1,
@@ -401,7 +407,8 @@ describe('Nota de Venta e Instructivo de Embalaje contra PostgreSQL', () => {
     const detalle = await agregarDetalle(f.empresa.id, nv.id, {
       fechaCompromiso: new Date(),
       especieId: f.especie.id,
-      variedadId: f.variedad.id,
+      variedadIds: [f.variedad.id],
+      variedadesTodas: false,
       articuloId: f.articulo.id,
       cantidadPallets: 1,
       cajasPorPallet: 1,
@@ -687,7 +694,8 @@ describe('Orden de Compra ↔ Cierre Comercial: línea tomada de una línea del 
     const detalle = await agregarDetalle(f.empresa.id, nv.id, {
       fechaCompromiso: new Date(),
       especieId: f.especie.id,
-      variedadId: f.variedad.id,
+      variedadIds: [f.variedad.id],
+      variedadesTodas: false,
       articuloId: f.articulo.id,
       categoriaId: f.categoria.id,
       cantidadPallets: 4,
@@ -701,7 +709,7 @@ describe('Orden de Compra ↔ Cierre Comercial: línea tomada de una línea del 
     return { nv, detalle }
   }
 
-  it('toma una línea completa del Cierre: copia especie/variedad/categoría/artículo server-side e ignora lo que mande el cliente', async () => {
+  it('toma una línea completa del Cierre: copia especie/categoría/artículo server-side e ignora lo que mande el cliente', async () => {
     const f = await crearFixtures()
     const { nv, detalle } = await crearCierreConDetalle(f)
     const oc = await crearOrdenCompra(f.empresa.id, {
@@ -718,7 +726,9 @@ describe('Orden de Compra ↔ Cierre Comercial: línea tomada de una línea del 
     const linea = await agregarLinea(f.empresa.id, oc.id, {
       ...ocLinea(f),
       especieId: 999999,
-      variedadId: 999999,
+      // Varias variedades (2026-12-14): la variedad la elige la OC entre las
+      // de la línea del Cierre (ya no se copia server-side).
+      variedadId: f.variedad.id,
       categoriaId: 999999,
       articuloId: 999999,
       calibreIds: [f.calibreChico.id],
@@ -859,7 +869,8 @@ describe('Orden de Compra ↔ Cierre Comercial: línea tomada de una línea del 
     const detalleSinCategoria = await agregarDetalle(f.empresa.id, nv.id, {
       fechaCompromiso: new Date(),
       especieId: f.especie.id,
-      variedadId: f.variedad.id,
+      variedadIds: [f.variedad.id],
+      variedadesTodas: false,
       articuloId: f.articulo.id,
       cantidadPallets: 4,
       cajasPorPallet: 114,
@@ -898,7 +909,8 @@ describe('Orden de Compra ↔ Cierre Comercial: línea tomada de una línea del 
     const detalleBase: NotaVentaDetalleCreateInput = {
       fechaCompromiso: new Date(),
       especieId: f.especie.id,
-      variedadId: f.variedad.id,
+      variedadIds: [f.variedad.id],
+      variedadesTodas: false,
       articuloId: f.articulo.id,
       categoriaId: f.categoria.id,
       tipoPalletId: f.tipoPallet.id,
@@ -973,6 +985,196 @@ describe('Orden de Compra ↔ Cierre Comercial: línea tomada de una línea del 
     await expect(eliminarLineaOc(f.empresa.id, oc.id, linea.id)).rejects.toMatchObject({ statusCode: 404 })
     // Las cajas quedan libres: la línea del Cierre ya se puede eliminar.
     await eliminarDetalleNV(f.empresa.id, nv.id, detalle.id, 'test')
+  })
+
+  // OC armada a mano a la que se le asocia el Cierre después (2026-12-14).
+  async function crearOcManualConLineas(f: Awaited<ReturnType<typeof crearFixtures>>, lineas: Partial<OrdenCompraLineaCreateInput>[]) {
+    const oc = await crearOrdenCompra(f.empresa.id, {
+      entidadProductorId: f.productor.id,
+      solicitudInspeccionIds: [f.solicitudInspeccionCompraAprobada.id],
+      monedaId: f.moneda.id,
+    }, 'test')
+    const creadas = []
+    for (const l of lineas) creadas.push(await agregarLinea(f.empresa.id, oc.id, { ...ocLinea(f), ...l }))
+    return { oc, lineas: creadas }
+  }
+
+  it('al asociar el Cierre a una OC con líneas manuales, vincula sola la línea que calza exacto y el Cierre pasa a Completa', async () => {
+    const f = await crearFixtures()
+    const { nv, detalle } = await crearCierreConDetalle(f) // 456 cajas
+    const { oc, lineas } = await crearOcManualConLineas(f, [
+      { cantidadPallets: 1, cajas: 168 },
+      { cantidadPallets: 3, cajas: 288 },
+    ])
+    expect(lineas.every((l) => l.notaVentaDetalleId == null)).toBe(true)
+
+    const actualizada = await actualizarOrdenCompra(f.empresa.id, oc.id, { notaVentaId: nv.id }, 'test')
+    expect(actualizada.lineas.map((l) => l.notaVentaDetalleId)).toEqual([detalle.id, detalle.id])
+
+    const listado = await listarNotasVenta(f.empresa.id, 'test')
+    expect(listado.data.find((n) => n.id === nv.id)?.estadoOc).toBe('COMPLETA')
+    const disponibilidad = await obtenerDisponibilidadCierre(f.empresa.id, nv.id)
+    expect(disponibilidad.find((d) => d.id === detalle.id)?.cajasDisponibles).toBe(0)
+  })
+
+  it('el vínculo automático no vincula una línea que excede el disponible que queda', async () => {
+    const f = await crearFixtures()
+    const { nv } = await crearCierreConDetalle(f) // 456 cajas
+    const { oc } = await crearOcManualConLineas(f, [
+      { cantidadPallets: 4, cajas: 456 },
+      { cantidadPallets: 1, cajas: 10 }, // calza, pero ya no queda disponible
+    ])
+    const actualizada = await actualizarOrdenCompra(f.empresa.id, oc.id, { notaVentaId: nv.id }, 'test')
+    const vinculadas = actualizada.lineas.filter((l) => l.notaVentaDetalleId != null)
+    expect(vinculadas).toHaveLength(1)
+    expect(vinculadas[0].cajas).toBe(456)
+  })
+
+  it('no vincula solo si la línea calza con 2 líneas del Cierre; se vincula a mano y valida coincidencia y disponible', async () => {
+    const f = await crearFixtures()
+    const { nv, detalle } = await crearCierreConDetalle(f) // 456 cajas
+    const detalle2 = await agregarDetalle(f.empresa.id, nv.id, {
+      fechaCompromiso: new Date(),
+      especieId: f.especie.id,
+      variedadIds: [f.variedad.id],
+      variedadesTodas: false,
+      articuloId: f.articulo.id,
+      categoriaId: f.categoria.id,
+      cantidadPallets: 1,
+      cajasPorPallet: 114,
+      cajas: 114,
+      precio: 12,
+      calibreIds: [f.calibreChico.id, f.calibreGrande.id],
+      tipoPalletId: f.tipoPallet.id,
+    }, 'test')
+    const { oc, lineas } = await crearOcManualConLineas(f, [{ cantidadPallets: 2, cajas: 228 }])
+    const actualizada = await actualizarOrdenCompra(f.empresa.id, oc.id, { notaVentaId: nv.id }, 'test')
+    expect(actualizada.lineas[0].notaVentaDetalleId).toBeNull()
+
+    // Excede el disponible de la línea chica (114 < 228).
+    await expect(vincularLineaCierre(f.empresa.id, oc.id, lineas[0].id, detalle2.id)).rejects.toMatchObject({ statusCode: 422 })
+    const vinculada = await vincularLineaCierre(f.empresa.id, oc.id, lineas[0].id, detalle.id)
+    expect(vinculada.notaVentaDetalleId).toBe(detalle.id)
+    // Ya vinculada: hay que desvincular antes de cambiarla.
+    await expect(vincularLineaCierre(f.empresa.id, oc.id, lineas[0].id, detalle2.id)).rejects.toMatchObject({ statusCode: 422 })
+
+    const disponibilidad = await obtenerDisponibilidadCierre(f.empresa.id, nv.id)
+    expect(disponibilidad.find((d) => d.id === detalle.id)?.cajasDisponibles).toBe(228)
+  })
+
+  it('rechaza vincular una línea que difiere de la línea del Cierre, indicando en qué difiere', async () => {
+    const f = await crearFixtures()
+    const { nv, detalle } = await crearCierreConDetalle(f, { calibreIds: [f.calibreChico.id] })
+    const { oc, lineas } = await crearOcManualConLineas(f, [{ cantidadPallets: 1, cajas: 114 }]) // ambos calibres
+    await actualizarOrdenCompra(f.empresa.id, oc.id, { notaVentaId: nv.id }, 'test')
+    await expect(vincularLineaCierre(f.empresa.id, oc.id, lineas[0].id, detalle.id)).rejects.toMatchObject({
+      statusCode: 422,
+      message: expect.stringContaining('calibres'),
+    })
+  })
+
+  it('permite vincular y desvincular en una OC Recepcionada (solo declara la cobertura del Cierre)', async () => {
+    const f = await crearFixtures()
+    const { nv, detalle } = await crearCierreConDetalle(f)
+    const { oc, lineas } = await crearOcManualConLineas(f, [{ cantidadPallets: 1, cajas: 114 }])
+    // El Cierre quedó asociado sin vínculo en las líneas (datos previos a 2026-12-14).
+    await prisma.ordenCompra.update({ where: { id: oc.id }, data: { notaVentaId: nv.id, estado: 'RECEPCIONADA' } })
+
+    const vinculada = await vincularLineaCierre(f.empresa.id, oc.id, lineas[0].id, detalle.id)
+    expect(vinculada.notaVentaDetalleId).toBe(detalle.id)
+    const desvinculada = await vincularLineaCierre(f.empresa.id, oc.id, lineas[0].id, null)
+    expect(desvinculada.notaVentaDetalleId).toBeNull()
+    await expect(vincularLineaCierre(f.empresa.id, oc.id, lineas[0].id, null)).rejects.toMatchObject({ statusCode: 422 })
+  })
+
+  // Varias variedades por línea del Cierre (2026-12-14).
+  async function crearOtraVariedad(f: Awaited<ReturnType<typeof crearFixtures>>, codigo: string) {
+    return prisma.variedad.create({
+      data: { empresaId: f.empresa.id, codigo, descripcion: `Var ${codigo}`, especieId: f.especie.id, grupoVariedadId: f.variedad.grupoVariedadId, creadoPor: 'test' },
+    })
+  }
+
+  it('línea del Cierre con varias variedades o Todas; rechaza sin variedades', async () => {
+    const f = await crearFixtures()
+    const otra = await crearOtraVariedad(f, 'CR')
+    const { nv, detalle } = await crearCierreConDetalle(f, { variedadIds: [f.variedad.id, otra.id] })
+    expect(detalle.variedadesTodas).toBe(false)
+    expect(detalle.variedades.map((v) => v.variedadId).sort()).toEqual([f.variedad.id, otra.id].sort())
+
+    const todas = await agregarDetalle(f.empresa.id, nv.id, {
+      fechaCompromiso: new Date(), especieId: f.especie.id, variedadIds: [f.variedad.id], variedadesTodas: true,
+      articuloId: f.articulo.id, categoriaId: f.categoria.id, cantidadPallets: 1, cajasPorPallet: 114, cajas: 114,
+      precio: 12, calibreIds: [f.calibreChico.id], tipoPalletId: f.tipoPallet.id,
+    }, 'test')
+    expect(todas.variedadesTodas).toBe(true)
+    expect(todas.variedades).toHaveLength(0)
+
+    await expect(agregarDetalle(f.empresa.id, nv.id, {
+      fechaCompromiso: new Date(), especieId: f.especie.id, variedadIds: [], variedadesTodas: false,
+      articuloId: f.articulo.id, categoriaId: f.categoria.id, cantidadPallets: 1, cajasPorPallet: 114, cajas: 114,
+      precio: 12, calibreIds: [f.calibreChico.id], tipoPalletId: f.tipoPallet.id,
+    }, 'test')).rejects.toMatchObject({ statusCode: 422 })
+  })
+
+  it('la OC elige una variedad de la línea del Cierre; con Todas acepta cualquiera de la especie', async () => {
+    const f = await crearFixtures()
+    const otra = await crearOtraVariedad(f, 'CR')
+    const fuera = await crearOtraVariedad(f, 'TH')
+    const { nv, detalle } = await crearCierreConDetalle(f, { variedadIds: [f.variedad.id, otra.id] })
+    const oc = await crearOrdenCompra(f.empresa.id, {
+      entidadProductorId: f.productor.id, notaVentaId: nv.id,
+      solicitudInspeccionIds: [f.solicitudInspeccionCompraAprobada.id], monedaId: f.moneda.id,
+    }, 'test')
+    const linea = await agregarLinea(f.empresa.id, oc.id, { ...ocLinea(f), variedadId: otra.id, cantidadPallets: 1, cajas: 114, notaVentaDetalleId: detalle.id })
+    expect(linea.variedadId).toBe(otra.id)
+    await expect(
+      agregarLinea(f.empresa.id, oc.id, { ...ocLinea(f), variedadId: fuera.id, cantidadPallets: 1, cajas: 114, notaVentaDetalleId: detalle.id }),
+    ).rejects.toMatchObject({ statusCode: 422 })
+
+    const { nv: nvTodas, detalle: detalleTodas } = await crearCierreConDetalle(f, { variedadIds: [], variedadesTodas: true })
+    const oc2 = await crearOrdenCompra(f.empresa.id, {
+      entidadProductorId: f.productor.id, notaVentaId: nvTodas.id,
+      solicitudInspeccionIds: [(await crearOtraSolicitudAprobada(f)).id], monedaId: f.moneda.id,
+    }, 'test')
+    const lineaTodas = await agregarLinea(f.empresa.id, oc2.id, { ...ocLinea(f), variedadId: fuera.id, cantidadPallets: 1, cajas: 114, notaVentaDetalleId: detalleTodas.id })
+    expect(lineaTodas.variedadId).toBe(fuera.id)
+  })
+
+  it('con cajas comprometidas se pueden agregar variedades o pasar a Todas, pero no quitar', async () => {
+    const f = await crearFixtures()
+    const otra = await crearOtraVariedad(f, 'CR')
+    const { nv, detalle } = await crearCierreConDetalle(f)
+    const oc = await crearOrdenCompra(f.empresa.id, {
+      entidadProductorId: f.productor.id, notaVentaId: nv.id,
+      solicitudInspeccionIds: [f.solicitudInspeccionCompraAprobada.id], monedaId: f.moneda.id,
+    }, 'test')
+    await agregarLinea(f.empresa.id, oc.id, { ...ocLinea(f), cantidadPallets: 1, cajas: 114, notaVentaDetalleId: detalle.id })
+    const base: NotaVentaDetalleCreateInput = {
+      fechaCompromiso: new Date(), especieId: f.especie.id, variedadIds: [f.variedad.id], variedadesTodas: false,
+      articuloId: f.articulo.id, categoriaId: f.categoria.id, cantidadPallets: 4, cajasPorPallet: 114, cajas: 456,
+      precio: 12, calibreIds: [f.calibreChico.id, f.calibreGrande.id], tipoPalletId: f.tipoPallet.id,
+    }
+    const ampliada = await actualizarDetalleNV(f.empresa.id, nv.id, detalle.id, { ...base, variedadIds: [f.variedad.id, otra.id] }, 'test')
+    expect(ampliada.variedades).toHaveLength(2)
+    await expect(
+      actualizarDetalleNV(f.empresa.id, nv.id, detalle.id, { ...base, variedadIds: [otra.id] }, 'test'),
+    ).rejects.toMatchObject({ statusCode: 422 })
+    const aTodas = await actualizarDetalleNV(f.empresa.id, nv.id, detalle.id, { ...base, variedadesTodas: true }, 'test')
+    expect(aTodas.variedadesTodas).toBe(true)
+    expect(aTodas.variedades).toHaveLength(0)
+    // La N:M se anula con soft delete, nunca se borra.
+    const filas = await prisma.notaVentaDetalleVariedad.findMany({ where: { notaVentaDetalleId: detalle.id } })
+    expect(filas).toHaveLength(2)
+    expect(filas.every((v) => v.eliminadoEn != null)).toBe(true)
+  })
+
+  it('el vínculo automático acepta una línea de OC cuya variedad está entre las de la línea del Cierre', async () => {
+    const f = await crearFixtures()
+    const otra = await crearOtraVariedad(f, 'CR')
+    const { nv, detalle } = await crearCierreConDetalle(f, { variedadIds: [f.variedad.id, otra.id] })
+    const { oc } = await crearOcManualConLineas(f, [{ variedadId: otra.id, cantidadPallets: 1, cajas: 114 }])
+    const actualizada = await actualizarOrdenCompra(f.empresa.id, oc.id, { notaVentaId: nv.id }, 'test')
+    expect(actualizada.lineas[0].notaVentaDetalleId).toBe(detalle.id)
   })
 
   it('bloquea cambiar o quitar el Cierre Comercial de una OC que ya tiene líneas tomadas de él', async () => {

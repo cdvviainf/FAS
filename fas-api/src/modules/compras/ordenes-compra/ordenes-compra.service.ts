@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { NotFoundError, ValidationError } from '../../../shared/errors.js'
+import { lineaCierreAdmiteVariedad } from '../../../shared/variedades-linea-cierre.js'
 import { rechazarCambioTemporada, temporadaDelRegistro } from '../../../shared/temporada-documento.js'
 import * as repo from './ordenes-compra.repository.js'
 import type {
@@ -158,6 +159,9 @@ async function resolverLineaDesdeCierre(
   if (linea.calibreIds.some((id) => !calibresPermitidos.has(id))) {
     throw new ValidationError(`${prefijo} uno o más calibres no están permitidos por la línea del Cierre Comercial`)
   }
+  if (!lineaCierreAdmiteVariedad(detalle, linea.variedadId)) {
+    throw new ValidationError(`${prefijo} la variedad no está entre las de la línea del Cierre Comercial`)
+  }
   const comprometido = await repo.getCajasComprometidas(notaVentaDetalleId, excluirLineaId)
   const disponible = detalle.cajas - comprometido
   // Líneas de Cierre solo existen en modalidad CAJAS (el service bloquea el
@@ -169,7 +173,8 @@ async function resolverLineaDesdeCierre(
   return {
     ...linea,
     especieId: detalle.especieId,
-    variedadId: detalle.variedadId,
+    // Varias variedades (2026-12-14): la elige la OC, validada arriba.
+    variedadId: linea.variedadId,
     categoriaId: detalle.categoriaId,
     articuloId: detalle.articuloId,
     tipoPalletId: detalle.tipoPalletId,
@@ -230,6 +235,10 @@ async function validarReferenciasHeader(data: {
     const encontradosIds = new Set(solicitudes.map((s) => s.id))
     if (solicitudInspeccionIdsEfectivos.some((id) => !encontradosIds.has(id))) {
       throw new ValidationError('Una o más inspecciones de compra seleccionadas no existen')
+    }
+    // Canceladas (2026-12-14): no son válidas para seleccionar.
+    if (data.solicitudInspeccionIds != null && solicitudes.some((s) => s.estado === 'CANCELADA')) {
+      throw new ValidationError('Una o más inspecciones de compra seleccionadas están canceladas')
     }
     if (productorIdEfectivo != null && solicitudes.some((s) => s.entidadProductorId !== productorIdEfectivo)) {
       throw new ValidationError('Una o más inspecciones de compra seleccionadas no corresponden al productor de esta Orden de Compra')
@@ -494,6 +503,17 @@ export async function actualizarLinea(ordenCompraId: number, lineaId: number, bo
   const { etiquetaId } = await validarLinea(lineaResuelta, 0, orden.modalidad)
   const normalizada = normalizarLineaPorModalidad(lineaResuelta, orden.modalidad)
   return repo.updateLinea(ordenCompraId, lineaId, { ...normalizada, etiquetaId }, orden.modalidad)
+}
+
+// Vincular / desvincular una línea existente de la OC a una línea del Cierre
+// Comercial de la OC (2026-12-14): para OC armadas a mano a las que el Cierre
+// se asoció después. Coincidencia exacta y cualquier estado de la OC (también
+// RECEPCIONADA) — la autoridad (lock + validación) está en el repository.
+export async function vincularLineaCierre(ordenCompraId: number, lineaId: number, notaVentaDetalleId: number | null) {
+  await obtenerLineaDeOrdenCompra(ordenCompraId, lineaId)
+  return notaVentaDetalleId == null
+    ? repo.desvincularLineaCierre(ordenCompraId, lineaId)
+    : repo.vincularLineaCierre(ordenCompraId, lineaId, notaVentaDetalleId)
 }
 
 export async function eliminarLinea(ordenCompraId: number, lineaId: number, userId: string) {

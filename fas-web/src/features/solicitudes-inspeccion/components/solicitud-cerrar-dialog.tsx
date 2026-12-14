@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Select,
   SelectContent,
@@ -402,6 +403,9 @@ export function SolicitudCerrarDialog({ solicitud, open, onOpenChange }: Solicit
   const sinLineas = solicitud.lineas.length === 0
   const [pendientes, setPendientes] = useState<File[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
+  // "Cancelada" (2026-12-14): la inspección no se realiza. Oculta el resto del
+  // formulario y solo exige el comentario; al confirmar queda cerrada.
+  const [cancelada, setCancelada] = useState(false)
 
   // Notificados: lista fija (no editable aquí; el backend la conserva).
   const notificados = solicitud.asignados.filter((a) => a.funcion === 'NOTIFICAR')
@@ -419,6 +423,7 @@ export function SolicitudCerrarDialog({ solicitud, open, onOpenChange }: Solicit
     const acude = solicitud.asignados.filter((a) => a.funcion === 'ACUDIR').map((a) => a.usuarioId)
     setAcudeIds(solicitud.servicioTercero ? [...acude, SERVICIO_TERCERO] : acude)
     setPendientes([])
+    setCancelada(false)
     const porLinea: Record<number, LineaCierreState> = {}
     for (const l of solicitud.lineas) {
       porLinea[l.id] = {
@@ -548,6 +553,24 @@ export function SolicitudCerrarDialog({ solicitud, open, onOpenChange }: Solicit
     },
   })
 
+  const cancelarMutation = useMutation({
+    mutationFn: () => solicitudesService.cancelar(solicitud.id, comentarios.trim()),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: solicitudesKeys.all })
+      toast.success('Inspección cancelada: la solicitud quedó cerrada.')
+      onOpenChange(false)
+    },
+    onError: (e: Error) => toast.error(e.message || 'Error al cancelar la inspección'),
+  })
+
+  function handleCancelarInspeccion() {
+    if (!comentarios.trim()) {
+      toast.error('Indica en el comentario el motivo de la cancelación')
+      return
+    }
+    cancelarMutation.mutate()
+  }
+
   function agregarArchivos(files: FileList | null) {
     if (!files) return
     const validos: File[] = []
@@ -589,6 +612,25 @@ export function SolicitudCerrarDialog({ solicitud, open, onOpenChange }: Solicit
         </DialogHeader>
 
         <div className='space-y-4 py-2'>
+          {/* Opción "Cancelada" (2026-12-14). */}
+          <label className='flex items-start gap-2 rounded-md border p-3'>
+            <Checkbox checked={cancelada} onCheckedChange={(v) => setCancelada(v === true)} className='mt-0.5' />
+            <span className='space-y-0.5'>
+              <span className='block text-sm font-medium'>Cancelada</span>
+              <span className='block text-xs text-muted-foreground'>
+                La inspección no se realiza. La solicitud queda cerrada como Cancelada y ya no se puede seleccionar
+                en el sistema. Solo se exige el comentario con el motivo.
+              </span>
+            </span>
+          </label>
+
+          {cancelada ? (
+            <div className='space-y-1.5'>
+              <Label>Comentario (motivo) <span className='text-destructive'>*</span></Label>
+              <Textarea rows={4} value={comentarios} onChange={(e) => setComentarios(e.target.value)} placeholder='Motivo de la cancelación...' />
+            </div>
+          ) : (
+          <>
           <div className='grid gap-4 sm:grid-cols-2'>
             <div className='space-y-1.5'>
               <Label>Fecha y hora de visita <span className='text-destructive'>*</span></Label>
@@ -740,13 +782,21 @@ export function SolicitudCerrarDialog({ solicitud, open, onOpenChange }: Solicit
               </div>
             )}
           </div>
+          </>
+          )}
         </div>
 
         <DialogFooter>
-          <Button variant='outline' onClick={() => onOpenChange(false)} disabled={guardarMutation.isPending}>Cancelar</Button>
-          <Button onClick={handleGuardar} isLoading={guardarMutation.isPending}>
-            <Icons.check className='mr-1 h-4 w-4' /> Guardar
-          </Button>
+          <Button variant='outline' onClick={() => onOpenChange(false)} disabled={guardarMutation.isPending || cancelarMutation.isPending}>Cerrar</Button>
+          {cancelada ? (
+            <Button variant='destructive' onClick={handleCancelarInspeccion} isLoading={cancelarMutation.isPending}>
+              <Icons.check className='mr-1 h-4 w-4' /> Confirmar cancelación
+            </Button>
+          ) : (
+            <Button onClick={handleGuardar} isLoading={guardarMutation.isPending}>
+              <Icons.check className='mr-1 h-4 w-4' /> Guardar
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

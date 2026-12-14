@@ -3,6 +3,7 @@ import { prisma } from '../../../lib/prisma.js'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import type { DimensionProforma, ProformasListFilters } from './proforma.types.js'
 import { temporadaDeEmbarque } from '../../../shared/temporada-padre.repository.js'
+import { variedadesLineaCierreSelect } from '../../../shared/variedades-linea-cierre.js'
 import { filtroTemporadaActiva } from '../../../shared/temporada-documento.js'
 
 const mantenedorSelect = { id: true, codigo: true, descripcion: true }
@@ -99,7 +100,7 @@ export async function getNotaVentaParaPrecios(notaVentaId: number) {
         where: { eliminadoEn: null },
         select: {
           especieId: true,
-          variedadId: true,
+          ...variedadesLineaCierreSelect,
           articuloId: true,
           categoriaId: true,
           precio: true,

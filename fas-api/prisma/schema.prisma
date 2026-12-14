@@ -1372,7 +1372,8 @@ model Variedad {
   eliminadoEn           DateTime?
   eliminadoPor          String?
 
-  notaVentaDetalles                   NotaVentaDetalle[]
+  notaVentaDetallesLegacy             NotaVentaDetalle[]           @relation("NotaVentaDetalleVariedadLegacy")
+  notaVentaDetalleVariedades          NotaVentaDetalleVariedad[]
   instructivoEmbalajeDetalles         InstructivoEmbalajeDetalle[] @relation("InstructivoEmbalajeDetalleVariedad")
   instructivoEmbalajeDetallesRotulada InstructivoEmbalajeDetalle[] @relation("InstructivoEmbalajeDetalleVariedadRotulada")
   ordenCompraLineas                   OrdenCompraLinea[]
@@ -2070,6 +2071,9 @@ enum EstadoSolicitudInspeccion {
   // Cierre por línea (2026-11-03): rollup de la cabecera cuando las líneas tienen
   // veredictos distintos (ni todas APROBADA, ni todas RECHAZADA, ni todas OBJETADA).
   MIXTO
+  // Cancelada (2026-12-14): la inspección no se realiza. Cierra la solicitud
+  // solo con un comentario y la excluye de toda selección (p. ej. la OC).
+  CANCELADA
 }
 
 // Veredicto por LÍNEA del cierre de inspección (2026-11-03). null = pendiente.
@@ -3698,22 +3702,30 @@ model NotaVentaDetalle {
   notaVentaId Int
   notaVenta   NotaVenta @relation(fields: [notaVentaId], references: [id], onDelete: Cascade)
 
-  fechaCompromiso DateTime
-  especieId       Int
-  especie         Especie     @relation(fields: [especieId], references: [id])
-  variedadId      Int
-  variedad        Variedad    @relation(fields: [variedadId], references: [id])
-  articuloId      Int
-  articulo        Articulo    @relation(fields: [articuloId], references: [id])
+  fechaCompromiso  DateTime
+  especieId        Int
+  especie          Especie                    @relation(fields: [especieId], references: [id])
+  // Variedades de la línea (2026-12-14): N:M NotaVentaDetalleVariedad, o
+  // variedadesTodas = true ("Todas", dinámico: cualquier variedad de la
+  // especie, también las creadas después; la N:M queda vacía).
+  variedadesTodas  Boolean                    @default(false)
+  variedades       NotaVentaDetalleVariedad[]
+  // LEGADO (2026-12-14): antes la línea tenía una sola variedad. Columna
+  // nullable que el código ya no lee ni escribe; se conserva solo porque la
+  // vista BI th_gc dependía de ella. Migrada a NotaVentaDetalleVariedad.
+  variedadIdLegacy Int?                       @map("variedadId")
+  variedadLegacy   Variedad?                  @relation("NotaVentaDetalleVariedadLegacy", fields: [variedadIdLegacy], references: [id], onDelete: Restrict)
+  articuloId       Int
+  articulo         Articulo                   @relation(fields: [articuloId], references: [id])
   // Etiqueta (Marca) de la línea (2026-10-18): una sola, dentro del set permitido
   // del artículo (principal ∪ adicionales). FK simple, mismo patrón que
   // OrdenCompraLinea.etiquetaId / InstructivoEmbalajeDetalle.etiquetaId.
-  etiquetaId      Int?
-  etiqueta        Etiqueta?   @relation(fields: [etiquetaId], references: [id])
-  categoriaId     Int?
-  categoria       Categoria?  @relation(fields: [categoriaId], references: [id])
-  tipoPalletId    Int?
-  tipoPallet      TipoPallet? @relation(fields: [tipoPalletId], references: [id])
+  etiquetaId       Int?
+  etiqueta         Etiqueta?                  @relation(fields: [etiquetaId], references: [id])
+  categoriaId      Int?
+  categoria        Categoria?                 @relation(fields: [categoriaId], references: [id])
+  tipoPalletId     Int?
+  tipoPallet       TipoPallet?                @relation(fields: [tipoPalletId], references: [id])
 
   cantidadPallets Int
   cajasPorPallet  Int
@@ -3755,6 +3767,24 @@ model NotaVentaDetalle {
 enum CalibreModo {
   ESPECIFICOS
   RANGO
+}
+
+// Variedades de una línea del Cierre (2026-12-14). Soft delete como toda
+// tabla (CLAUDE.md regla 8): único parcial (detalle, variedad) WHERE
+// "eliminadoEn" IS NULL en la migración.
+model NotaVentaDetalleVariedad {
+  id                 Int              @id @default(autoincrement())
+  notaVentaDetalleId Int
+  notaVentaDetalle   NotaVentaDetalle @relation(fields: [notaVentaDetalleId], references: [id])
+  variedadId         Int
+  variedad           Variedad         @relation(fields: [variedadId], references: [id])
+  creadoEn           DateTime         @default(now())
+  eliminadoEn        DateTime?
+  eliminadoPor       String?
+
+  @@index([notaVentaDetalleId])
+  @@index([variedadId])
+  @@map("notas_venta_detalle_variedad")
 }
 
 model NotaVentaDetalleCalibre {
