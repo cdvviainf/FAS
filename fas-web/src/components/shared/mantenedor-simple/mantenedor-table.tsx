@@ -5,7 +5,8 @@ import { DataTableToolbar } from '@/components/ui/table/data-table-toolbar'
 import { DataTableSkeleton } from '@/components/ui/table/data-table-skeleton'
 import { useDataTable } from '@/hooks/use-data-table'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
-import { parseAsArrayOf, parseAsInteger, parseAsString, useQueryStates } from 'nuqs'
+import { parseAsInteger, parseAsString, useQueryStates } from 'nuqs'
+import { FiltroEspecie } from '@/components/shared/filtro-especie'
 import { getSortingStateParser } from '@/lib/parsers'
 import { createMantenedorQueries } from '@/features/mantenedor-simple/queries'
 import { createMantenedorColumns } from './mantenedor-columns'
@@ -18,31 +19,19 @@ interface MantenedorTableProps {
   extraColumns?: ColumnDef<MantenedorSimple>[]
   renderEditSheet?: (props: { item: MantenedorSimple; open: boolean; onOpenChange: (v: boolean) => void }) => React.ReactNode
   mostrarCodigoAduana?: boolean
-  // Filtro por Especie (2026-12-14): convierte la columna extra con id
-  // 'especie' en filtro de la barra; el valor viaja en la URL como `especie`
-  // y se envía al backend como `especieId` (ya soportado en config.repository).
+  // Filtro por Especie (2026-12-14): mismo selector que los listados de
+  // Compras/Ventas (FiltroEspecie); viaja en la URL como `especieId` y el
+  // backend ya lo soporta (config.repository, filtros FK).
   filtroEspecie?: boolean
 }
 
 export function MantenedorTable({ recurso, titulo, extraColumns, renderEditSheet, mostrarCodigoAduana, filtroEspecie }: MantenedorTableProps) {
   const { listOptions } = createMantenedorQueries(recurso)
 
-  const { data: especiesData } = useQuery({
-    ...createMantenedorQueries('especies').listOptions({ limit: 300, soloActivos: true }),
-    enabled: !!filtroEspecie
-  })
-  const opcionesEspecie = (especiesData?.data ?? []).map((e) => ({ label: e.descripcion, value: String(e.id) }))
-
-  // options siempre definido (aunque vacío) para que useDataTable use desde el
-  // primer render el parser de arreglo de la URL.
-  const columns = createMantenedorColumns(recurso, titulo, extraColumns, renderEditSheet, mostrarCodigoAduana).map((c) =>
-    filtroEspecie && c.id === 'especie'
-      ? { ...c, enableColumnFilter: true, meta: { ...c.meta, label: 'Especie', variant: 'select' as const, options: opcionesEspecie } }
-      : c
-  )
+  const columns = createMantenedorColumns(recurso, titulo, extraColumns, renderEditSheet, mostrarCodigoAduana)
   const columnIds = columns.map((c) => c.id).filter(Boolean) as string[]
 
-  const [params] = useQueryStates({
+  const [params, setParams] = useQueryStates({
     page: parseAsInteger.withDefault(1),
     perPage: parseAsInteger.withDefault(10),
     // El input de búsqueda escribe en la URL con la clave del id de la columna
@@ -50,7 +39,7 @@ export function MantenedorTable({ recurso, titulo, extraColumns, renderEditSheet
     // lee con esa misma clave y se reenvía al backend como `q` (búsqueda OR en
     // código/descripción). Si no coinciden, el término nunca llega a la API.
     codigo: parseAsString,
-    especie: parseAsArrayOf(parseAsString, ','),
+    especieId: parseAsInteger,
     sort: getSortingStateParser(columnIds).withDefault([])
   })
 
@@ -58,7 +47,7 @@ export function MantenedorTable({ recurso, titulo, extraColumns, renderEditSheet
     page: params.page,
     limit: params.perPage,
     ...(params.codigo ? { q: params.codigo } : {}),
-    ...(filtroEspecie && params.especie?.[0] ? { especieId: Number(params.especie[0]) } : {}),
+    ...(filtroEspecie && params.especieId ? { especieId: params.especieId } : {}),
     ...(params.sort.length > 0 ? { sort: JSON.stringify(params.sort) } : {})
   }
 
@@ -88,7 +77,11 @@ export function MantenedorTable({ recurso, titulo, extraColumns, renderEditSheet
 
   return (
     <DataTable table={table}>
-      <DataTableToolbar table={table} />
+      <DataTableToolbar table={table}>
+        {filtroEspecie && (
+          <FiltroEspecie conEtiqueta={false} value={params.especieId} onChange={(especieId) => setParams({ especieId, page: 1 })} />
+        )}
+      </DataTableToolbar>
     </DataTable>
   )
 }
