@@ -140,12 +140,13 @@ Propiedades para DataNorm *(2026-12-14)*, traídas en la misma consulta del maes
 
 - `codigosEquivalentes: string[]` (especies, variedades, categorias, calibres,
   embalajes): códigos alternativos vigentes del registro (cliente, proveedor,
-  planta), en orden de alta; `[]` si no tiene. DataNorm (1.M3) reconoce con ellos
+  planta), en orden de alta y sin repetidos; `[]` si no tiene. Solo códigos de 1
+  a 100 caracteres y hasta 100 por registro (límites de DataNorm). DataNorm (1.M3) reconoce con ellos
   los códigos externos del Excel, con el mismo criterio que el motor de Recepción
   (`condicionCodigosEquivalentes`). Se mantienen en la ficha del maestro.
 - `cajasPorPallet: number[]` (embalajes): cantidades **distintas** de Cajas por
   Pallet vigentes del artículo en la empresa, de todos los tipos de pallet,
-  ascendente; `[]` si no hay. DataNorm (1.R8) marca un pallet como completo cuando
+  ascendente, enteros positivos, hasta 100; `[]` si no hay. DataNorm (1.R8) marca un pallet como completo cuando
   la suma de sus cajas es una de esas cantidades.
 
 ### 4.2 `PUT /api/externo/cierres/{codigoExterno}`

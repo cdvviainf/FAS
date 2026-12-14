@@ -27,7 +27,11 @@ const entidadVigente = (tipos: string[]) => ({ eliminadoEn: null, activo: true, 
 //   CajasPorPallet vigentes del artículo, de todos los tipos de pallet, asc (1.R8).
 const CODIGOS_EQ_SELECT = { select: { codigo: true }, orderBy: { id: 'asc' as const } }
 const CODIGOS_EQ = { codigosEquivalentes: { where: { eliminadoEn: null }, ...CODIGOS_EQ_SELECT } }
-const aCodigos = (v: unknown) => (v as { codigo: string }[]).map((c) => c.codigo)
+// Límites de DataNorm (fuera de ellos ignora la propiedad del registro): hasta
+// 100 valores; códigos de 1 a 100 caracteres. Sin repetidos.
+const MAX_VALORES_DATANORM = 100
+const aCodigos = (v: unknown) =>
+  [...new Set((v as { codigo: string }[]).map((c) => c.codigo).filter((c) => c.length >= 1 && c.length <= 100))].slice(0, MAX_VALORES_DATANORM)
 const conCodigos = ({ codigosEquivalentes, ...resto }: Record<string, unknown>) => ({ ...resto, codigosEquivalentes: aCodigos(codigosEquivalentes) })
 const soloFecha = (d: unknown) => (d instanceof Date ? d.toISOString().slice(0, 10) : d)
 
@@ -55,7 +59,10 @@ const MAESTROS: Record<MaestroExterno, DefinicionMaestro> = {
       const ids = new Set<number>()
       if (typeof etiquetaId === 'number') ids.add(etiquetaId)
       for (const e of etiquetasAdicionales as { etiquetaId: number }[]) ids.add(e.etiquetaId)
-      const cajas = [...new Set((cajasPorPallet as { cajasPorPallet: number }[]).map((c) => c.cajasPorPallet))].sort((a, b) => a - b)
+      const cajas = [...new Set((cajasPorPallet as { cajasPorPallet: number }[]).map((c) => c.cajasPorPallet))]
+        .filter((n) => Number.isInteger(n) && n > 0)
+        .sort((a, b) => a - b)
+        .slice(0, MAX_VALORES_DATANORM)
       return {
         ...resto,
         etiquetaIds: [...ids].sort((a, b) => a - b),

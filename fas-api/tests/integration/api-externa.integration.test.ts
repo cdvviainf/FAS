@@ -302,6 +302,8 @@ describe('API Externa', () => {
     await prisma.variedadCodigoEquivalente.createMany({
       data: [
         { variedadId: f.variedad.id, codigo: 'RGL', descripcion: 'Cliente X' },
+        // Repetido (otro cliente con el mismo código) → sale una sola vez.
+        { variedadId: f.variedad.id, codigo: 'RGL', descripcion: 'Cliente Y' },
         { variedadId: f.variedad.id, codigo: 'VIEJO', eliminadoEn: new Date(), eliminadoPor: 'test' },
       ],
     })
