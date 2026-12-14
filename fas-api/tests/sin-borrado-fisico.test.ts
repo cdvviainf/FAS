@@ -100,8 +100,9 @@ function borradosEnCodigo(): Record<string, Record<string, number>> {
       if (m[1] === 'app') continue // app.delete(...) = ruta HTTP de Fastify, no un borrado
       sumar(archivo, m[1])
     }
-    // relacion: { deleteMany: ... } / { delete: ... } dentro de un create/update
-    for (const m of s.matchAll(/(\w+)\s*:\s*\{\s*(deleteMany|delete)\s*:/g)) sumar(archivo, `${m[1]} (anidado)`)
+    // relacion: { deleteMany: ... } / { delete: ... } dentro de un create/update,
+    // también asignado: data.relacion = { deleteMany: ... } (caso códigos alternativos 2026-12-14)
+    for (const m of s.matchAll(/(\w+)\s*\)?\s*[:=]\s*\{\s*(deleteMany|delete)\s*:/g)) sumar(archivo, `${m[1]} (anidado)`)
     // SQL crudo
     for (const m of s.matchAll(/\b(DELETE\s+FROM|TRUNCATE)\b/gi)) sumar(archivo, `SQL ${m[1].toUpperCase()}`)
   }

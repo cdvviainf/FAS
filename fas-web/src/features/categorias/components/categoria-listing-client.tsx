@@ -17,6 +17,7 @@ export function CategoriaListingClient() {
     <MantenedorListing
       recurso='categorias'
       titulo='Categoría'
+      filtroEspecie
       extraColumns={categoriaExtraColumns}
       renderEditSheet={({ item, open, onOpenChange }) => (
         <CategoriaFormSheet

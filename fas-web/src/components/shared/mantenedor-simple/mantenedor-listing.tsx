@@ -11,6 +11,7 @@ interface MantenedorListingProps {
   extraColumns?: ColumnDef<MantenedorSimple>[]
   renderEditSheet?: (props: { item: MantenedorSimple; open: boolean; onOpenChange: (v: boolean) => void }) => React.ReactNode
   mostrarCodigoAduana?: boolean
+  filtroEspecie?: boolean
 }
 
 export default function MantenedorListing({
@@ -18,7 +19,8 @@ export default function MantenedorListing({
   titulo,
   extraColumns,
   renderEditSheet,
-  mostrarCodigoAduana
+  mostrarCodigoAduana,
+  filtroEspecie
 }: MantenedorListingProps) {
-  return <MantenedorTable recurso={recurso} titulo={titulo} extraColumns={extraColumns} renderEditSheet={renderEditSheet} mostrarCodigoAduana={mostrarCodigoAduana} />
+  return <MantenedorTable recurso={recurso} titulo={titulo} extraColumns={extraColumns} renderEditSheet={renderEditSheet} mostrarCodigoAduana={mostrarCodigoAduana} filtroEspecie={filtroEspecie} />
 }

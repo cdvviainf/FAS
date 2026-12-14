@@ -17,6 +17,7 @@ export function CalibreListingClient() {
     <MantenedorListing
       recurso='calibres'
       titulo='Calibre'
+      filtroEspecie
       extraColumns={calibreExtraColumns}
       renderEditSheet={({ item, open, onOpenChange }) => (
         <CalibreFormSheet

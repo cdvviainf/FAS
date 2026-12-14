@@ -193,4 +193,32 @@ describe('mantenedores contra PostgreSQL', () => {
 
     expect(reemplazo.id).not.toBe(pais.id)
   })
+
+  it('editar un calibre reemplaza sus códigos alternativos en soft delete', async () => {
+    // Regresión 2026-12-14: el reemplazo era un deleteMany anidado y el candado
+    // sin-borrado-físico rechazaba CUALQUIER edición (ej. cambiar el orden).
+    const empresa = await obtenerEmpresaTest()
+    await empresaContext.run({ empresaId: empresa.id }, async () => {
+      const sufijo = String(Date.now())
+      const especie = await crearMantenedor('especie', { codigo: `ESP-${sufijo}`, descripcion: 'Ciruela test' } as never)
+      const calibre = await crearMantenedor('calibre', {
+        codigo: `CAL-${sufijo}`,
+        descripcion: '78',
+        especieId: especie.id,
+        orden: 10,
+        control: [],
+        codigosEquivalentes: [{ codigo: 'X78' }],
+      } as never)
+
+      const actualizado = (await actualizarMantenedor('calibre', calibre.id, {
+        orden: 15,
+        codigosEquivalentes: [{ codigo: 'Y78', descripcion: 'cliente' }],
+      } as never)) as unknown as { orden: number; codigosEquivalentes: { codigo: string }[] }
+
+      expect(actualizado.orden).toBe(15)
+      expect(actualizado.codigosEquivalentes.map((c) => c.codigo)).toEqual(['Y78'])
+      const filas = await prisma.calibreCodigoEquivalente.findMany({ where: { calibreId: calibre.id }, orderBy: { id: 'asc' } })
+      expect(filas.map((f) => [f.codigo, f.eliminadoEn !== null])).toEqual([['X78', true], ['Y78', false]])
+    })
+  })
 })

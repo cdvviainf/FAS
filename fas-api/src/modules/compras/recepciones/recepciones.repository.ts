@@ -331,10 +331,12 @@ function condicionesPorCampos(campos: readonly string[], texto: string) {
 // acepta que el Excel traiga un código externo (cliente/proveedor) registrado en
 // la lista `codigosEquivalentes` del maestro. Mismo criterio insensible/espacios
 // que condicionesPorCampos, pero contra la relación hija.
-function condicionCodigosEquivalentes(texto: string) {
+// conSoftDelete: Especie/Variedad/Categoría/Calibre tienen soft delete en sus
+// códigos (2026-12-14); ArticuloCodigoEquivalente aún no.
+function condicionCodigosEquivalentes(texto: string, conSoftDelete = true) {
   return {
     codigosEquivalentes: {
-      some: { OR: candidatosTexto(texto).map((c) => ({ codigo: { equals: c, ...insensible } })) },
+      some: { ...(conSoftDelete ? { eliminadoEn: null } : {}), OR: candidatosTexto(texto).map((c) => ({ codigo: { equals: c, ...insensible } })) },
     },
   }
 }
@@ -402,7 +404,7 @@ export async function findArticuloByTexto(texto: string) {
   })
   if (principal) return principal
   const alias = await prisma.articulo.findMany({
-    where: { tipo: 'EMBALAJE', activo: true, ...condicionCodigosEquivalentes(texto) },
+    where: { tipo: 'EMBALAJE', activo: true, ...condicionCodigosEquivalentes(texto, false) },
     include: incluir,
     take: 2,
   })

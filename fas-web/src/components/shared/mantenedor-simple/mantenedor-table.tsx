@@ -5,7 +5,7 @@ import { DataTableToolbar } from '@/components/ui/table/data-table-toolbar'
 import { DataTableSkeleton } from '@/components/ui/table/data-table-skeleton'
 import { useDataTable } from '@/hooks/use-data-table'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
-import { parseAsInteger, parseAsString, useQueryStates } from 'nuqs'
+import { parseAsArrayOf, parseAsInteger, parseAsString, useQueryStates } from 'nuqs'
 import { getSortingStateParser } from '@/lib/parsers'
 import { createMantenedorQueries } from '@/features/mantenedor-simple/queries'
 import { createMantenedorColumns } from './mantenedor-columns'
@@ -18,12 +18,28 @@ interface MantenedorTableProps {
   extraColumns?: ColumnDef<MantenedorSimple>[]
   renderEditSheet?: (props: { item: MantenedorSimple; open: boolean; onOpenChange: (v: boolean) => void }) => React.ReactNode
   mostrarCodigoAduana?: boolean
+  // Filtro por Especie (2026-12-14): convierte la columna extra con id
+  // 'especie' en filtro de la barra; el valor viaja en la URL como `especie`
+  // y se envía al backend como `especieId` (ya soportado en config.repository).
+  filtroEspecie?: boolean
 }
 
-export function MantenedorTable({ recurso, titulo, extraColumns, renderEditSheet, mostrarCodigoAduana }: MantenedorTableProps) {
+export function MantenedorTable({ recurso, titulo, extraColumns, renderEditSheet, mostrarCodigoAduana, filtroEspecie }: MantenedorTableProps) {
   const { listOptions } = createMantenedorQueries(recurso)
 
-  const columns = createMantenedorColumns(recurso, titulo, extraColumns, renderEditSheet, mostrarCodigoAduana)
+  const { data: especiesData } = useQuery({
+    ...createMantenedorQueries('especies').listOptions({ limit: 300, soloActivos: true }),
+    enabled: !!filtroEspecie
+  })
+  const opcionesEspecie = (especiesData?.data ?? []).map((e) => ({ label: e.descripcion, value: String(e.id) }))
+
+  // options siempre definido (aunque vacío) para que useDataTable use desde el
+  // primer render el parser de arreglo de la URL.
+  const columns = createMantenedorColumns(recurso, titulo, extraColumns, renderEditSheet, mostrarCodigoAduana).map((c) =>
+    filtroEspecie && c.id === 'especie'
+      ? { ...c, enableColumnFilter: true, meta: { ...c.meta, label: 'Especie', variant: 'select' as const, options: opcionesEspecie } }
+      : c
+  )
   const columnIds = columns.map((c) => c.id).filter(Boolean) as string[]
 
   const [params] = useQueryStates({
@@ -34,6 +50,7 @@ export function MantenedorTable({ recurso, titulo, extraColumns, renderEditSheet
     // lee con esa misma clave y se reenvía al backend como `q` (búsqueda OR en
     // código/descripción). Si no coinciden, el término nunca llega a la API.
     codigo: parseAsString,
+    especie: parseAsArrayOf(parseAsString, ','),
     sort: getSortingStateParser(columnIds).withDefault([])
   })
 
@@ -41,6 +58,7 @@ export function MantenedorTable({ recurso, titulo, extraColumns, renderEditSheet
     page: params.page,
     limit: params.perPage,
     ...(params.codigo ? { q: params.codigo } : {}),
+    ...(filtroEspecie && params.especie?.[0] ? { especieId: Number(params.especie[0]) } : {}),
     ...(params.sort.length > 0 ? { sort: JSON.stringify(params.sort) } : {})
   }
 

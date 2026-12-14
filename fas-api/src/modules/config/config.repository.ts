@@ -49,21 +49,21 @@ const includeMap: Partial<Record<MantenedorModelo, object>> = {
   comuna: { provincia: { select: { id: true, descripcion: true, region: { select: { id: true, descripcion: true } } } } },
   especie: {
     unidadMedidaCalidad: { select: { id: true, descripcion: true, codigo: true } },
-    codigosEquivalentes: { select: { id: true, codigo: true, descripcion: true }, orderBy: { id: 'asc' as const } },
+    codigosEquivalentes: { where: { eliminadoEn: null }, select: { id: true, codigo: true, descripcion: true }, orderBy: { id: 'asc' as const } },
   },
   grupoVariedad: { especie: { select: { id: true, descripcion: true } } },
   variedad: {
     especie: { select: { id: true, descripcion: true } },
     grupoVariedad: { select: { id: true, descripcion: true } },
-    codigosEquivalentes: { select: { id: true, codigo: true, descripcion: true }, orderBy: { id: 'asc' as const } },
+    codigosEquivalentes: { where: { eliminadoEn: null }, select: { id: true, codigo: true, descripcion: true }, orderBy: { id: 'asc' as const } },
   },
   categoria: {
     especie: { select: { id: true, descripcion: true } },
-    codigosEquivalentes: { select: { id: true, codigo: true, descripcion: true }, orderBy: { id: 'asc' as const } },
+    codigosEquivalentes: { where: { eliminadoEn: null }, select: { id: true, codigo: true, descripcion: true }, orderBy: { id: 'asc' as const } },
   },
   calibre: {
     especie: { select: { id: true, descripcion: true } },
-    codigosEquivalentes: { select: { id: true, codigo: true, descripcion: true }, orderBy: { id: 'asc' as const } },
+    codigosEquivalentes: { where: { eliminadoEn: null }, select: { id: true, codigo: true, descripcion: true }, orderBy: { id: 'asc' as const } },
   },
   defecto: {
     grupoDefecto: { select: { id: true, descripcion: true } },
@@ -521,6 +521,48 @@ export async function updateMantenedor(
       ...data,
       actualizadoPor: userId,
     },
+  })
+}
+
+// Códigos alternativos de Especie/Variedad/Categoría/Calibre (2026-12-14):
+// reemplazo ATÓMICO en soft delete — se marcan eliminados los vigentes y se
+// crean los nuevos en la misma transacción que el update del maestro (antes era
+// un deleteMany anidado, rechazado por el candado sin-borrado-físico).
+const CODIGOS_EQUIVALENTES: Partial<Record<MantenedorModelo, { delegate: string; fk: string }>> = {
+  especie: { delegate: 'especieCodigoEquivalente', fk: 'especieId' },
+  variedad: { delegate: 'variedadCodigoEquivalente', fk: 'variedadId' },
+  categoria: { delegate: 'categoriaCodigoEquivalente', fk: 'categoriaId' },
+  calibre: { delegate: 'calibreCodigoEquivalente', fk: 'calibreId' },
+}
+
+export function admiteCodigosEquivalentes(modelo: MantenedorModelo): boolean {
+  return modelo in CODIGOS_EQUIVALENTES
+}
+
+export async function updateMantenedorConCodigos(
+  modelo: MantenedorModelo,
+  id: number,
+  data: Partial<MantenedorCreateInput>,
+  codigos: Array<{ codigo: string; descripcion?: string | null }>,
+  userId: string,
+) {
+  const cfg = CODIGOS_EQUIVALENTES[modelo]
+  if (!cfg) throw new ValidationError('Este maestro no admite códigos alternativos')
+  return prisma.$transaction(async (tx) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const t = tx as unknown as Record<string, any>
+    // Primero el maestro: valida tenant/existencia antes de tocar los hijos.
+    const updated = await t[modelMap[modelo]].update({ where: { id }, data: { ...data, actualizadoPor: userId } })
+    await t[cfg.delegate].updateMany({
+      where: { [cfg.fk]: id, eliminadoEn: null },
+      data: { eliminadoEn: new Date(), eliminadoPor: userId },
+    })
+    if (codigos.length > 0) {
+      await t[cfg.delegate].createMany({
+        data: codigos.map((c) => ({ [cfg.fk]: id, codigo: c.codigo, descripcion: c.descripcion ?? null })),
+      })
+    }
+    return updated
   })
 }
 

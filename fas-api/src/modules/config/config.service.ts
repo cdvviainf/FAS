@@ -590,13 +590,11 @@ export async function actualizarMantenedor(
     return repo.updateBodegaConContactos(id, coreData, contactos, userId)
   }
 
-  // Códigos alternativos: reemplazo ATÓMICO junto al update (deleteMany + create
-  // en la misma operación, QAS-CAMS-002). undefined = no tocar la lista.
-  if (codigosEquivalentes !== undefined) {
-    ;(coreData as AnyRecord).codigosEquivalentes = {
-      deleteMany: {},
-      create: codigosEquivalentes.map((c) => ({ codigo: c.codigo, descripcion: c.descripcion ?? null })),
-    }
+  // Códigos alternativos: reemplazo ATÓMICO junto al update (QAS-CAMS-002), en
+  // soft delete (2026-12-14). undefined = no tocar la lista.
+  if (codigosEquivalentes !== undefined && repo.admiteCodigosEquivalentes(modelo)) {
+    await repo.updateMantenedorConCodigos(modelo, id, coreData, codigosEquivalentes, userId)
+    return repo.getMantenedorById(modelo, id)
   }
 
   // R6 (FAS-PP-QA-002): editar un ConceptoCtaCte es ATÓMICO y serializado con la

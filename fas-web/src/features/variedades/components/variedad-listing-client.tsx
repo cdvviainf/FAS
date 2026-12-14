@@ -17,6 +17,7 @@ export function VariedadListingClient() {
     <MantenedorListing
       recurso='variedades'
       titulo='Variedad'
+      filtroEspecie
       extraColumns={variedadExtraColumns}
       renderEditSheet={({ item, open, onOpenChange }) => (
         <VariedadFormSheet
