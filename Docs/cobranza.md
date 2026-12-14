@@ -141,7 +141,8 @@
 >
 > - **El DTE del SII (110 y NC 112) va siempre en español.** El `NmbItem` se arma con `descripcion` (ES) independiente de `FacturaExportacion.idioma`, que queda solo para la pantalla. Se **retira** la barrera "emitir en inglés exige `descripcionExtranjera`" al enviar al SII (backend `requireIdiomaEmitible` y bloqueo del editor). La glosa de la NC parcial por reclamo también va en español. *(Supersede §0.d "Descripción por idioma" para el DTE.)*
 > - **Nombre del ítem = nombre de venta** (dimensiones de agrupación de la Factura + descripción comercial del artículo, sin cambio de criterio). Si supera **80** caracteres (límite SII de `NmbItem`) se corta en un espacio sin separador colgante y el nombre de venta **completo** va en `DscItem` (≤ 1000), que LibreDTE imprime bajo el nombre. No bloquea.
-> - **Unidad de medida:** `UnmdItem = 'CAJA'` en cada línea de fruta (y su sublínea "Separar cantidades"); la NC parcial por reclamo no lleva unidad. Claves del `Detalle` en orden XSD (`NroLinDet, IndExe, NmbItem, DscItem, QtyItem, UnmdItem, PrcItem`).
+> - **Unidad de medida:** `UnmdItem = 'CAJA'` en cada línea de fruta; la NC parcial por reclamo no lleva unidad. Claves del `Detalle` en orden XSD (`NroLinDet, IndExe, NmbItem, DscItem, QtyItem, UnmdItem, PrcItem`).
+> - **"Separar cantidades" solo en la Proforma (2026-12-14, supersede la sublínea en la Factura).** La separación del envase (texto libre + valor por caja) es un desglose comercial de la **Proforma**. La **Factura de Exportación** (documento legal del SII) lleva una línea por fruta con el **precio completo por caja** (fruta + valor separado): se une al crear la Factura desde la Proforma, al guardarla y al armar el DTE 110 (un borrador antiguo con separación se emite unido). El editor de la Factura ya no ofrece la separación. Las Facturas ya timbradas no cambian.
 > - **Países:** `Extranjero.Nacionalidad`, `CodPaisRecep` y `CodPaisDestin` son **el mismo país de destino del Cierre** (`NotaVenta.paisDestino.codigoAduana`). Se reconfirma el comportamiento existente; la frase "país del cliente" de §0.f debe leerse como "país de destino del Cierre".
 > - **DUS obligatorio:** `Embarque.numeroDus` va como `Referencia` con `TpoDocRef = 807` (`FchRef` = fecha del documento, igual que el B/L; `RazonRef = 'DUS'`). Sin DUS no se puede enviar la 110.
 > - **Instructivo:** sigue como `Referencia` con código libre `INS` (sin cambio).
@@ -615,6 +616,8 @@ model FacturaNacionalDetalle {
 - **CB11** — Al registrar un `Pago`, el usuario elige uno o varios `facturaId` destino con un monto por cada uno (`PagoAplicacionDocumento`). El backend distribuye ese monto por `numeroCuota` ascendente (la más antigua primero) generando los `PagoAplicacionCuota` correspondientes, en cascada hacia la siguiente cuota si sobra saldo.
 - **CB12** — Si `Σ(montoAplicado de PagoAplicacionDocumento) < Pago.monto`, la diferencia genera un `SaldoAFavorCliente` en la misma moneda del pago.
 - **CB13** — `SaldoAFavorCliente.montoDisponible` solo puede aplicarse a facturas del mismo `clienteId` y en la misma `moneda`.
+- **CB13b** *(2026-12-14)* — Un saldo a favor **sin usar** (`montoDisponible = montoOriginal`, sin `SaldoAFavorAplicacion`) cuyo Pago de origen fue **íntegro** a saldo a favor (sin `PagoAplicacionDocumento`) se puede **eliminar**: soft delete del saldo y del Pago (`eliminadoEn`/`eliminadoPor`), bajo el mismo lock del saldo que la aplicación. Si el saldo ya se aplicó, o el pago también abonó facturas, la API rechaza. Ninguna cuota cambia.
+- **CB13c** *(2026-12-14)* — La cartera por cliente (`GET /clientes/cartera-resumen`) suma por cliente los saldos a favor disponibles de la temporada activa en la columna **Anticipos** (USD, mismo tipo de cambio que el resto); un cliente solo con anticipos también aparece.
 - **CB14** — Estado de `Cuota` recalculado tras cada mutación: `saldoPendiente = 0` → `PAGADA`; `0 < saldoPendiente < montoCuota` → `PARCIAL`; `saldoPendiente = montoCuota` y vencida → `VENCIDA`; si no vencida → `PENDIENTE`.
 - **CB15** — Estado de `Factura` derivado del agregado de sus cuotas: todas `PAGADA` → `PAGADA_TOTAL`; alguna con pago parcial → `PAGADA_PARCIAL`; ninguna pagada y alguna `VENCIDA` → `VENCIDA`; ninguna pagada y ninguna vencida → `EMITIDA`; NC de anulación total aplicada → `ANULADA`.
 - **CB16** — No se permite eliminar (hard delete) ningún documento tributario, Cuota o Pago ya registrado. Toda corrección se hace con un documento de ajuste nuevo.
@@ -660,6 +663,7 @@ Prefijo: `/api/ventas/cobranza`
 | GET | `/pagos` | Lista pagos. Filtros: `clienteId`, `desde`, `hasta`. |
 | GET | `/clientes/:id/saldo-a-favor` | Saldos a favor vigentes del cliente, por moneda. |
 | POST | `/saldo-a-favor/:id/aplicar` | Aplica un saldo a favor existente a una factura (CB13). |
+| POST | `/saldo-a-favor/:id/eliminar` | Elimina (soft delete) un saldo a favor sin usar y su pago de origen (CB13b). |
 
 ---
 

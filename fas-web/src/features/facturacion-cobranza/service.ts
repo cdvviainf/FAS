@@ -39,6 +39,10 @@ export const cobranzaService = {
   async aplicarSaldo(saldoId: number, body: AplicarSaldoInput): Promise<{ data: unknown }> {
     return api.post(`ventas/cobranza/saldo-a-favor/${saldoId}/aplicar`, { json: body }).json()
   },
+  // Elimina (soft delete) un saldo a favor sin usar y su pago de origen (2026-12-14).
+  async eliminarSaldoAFavor(saldoId: number): Promise<{ data: { id: number; pagoId: number | null } }> {
+    return api.post(`ventas/cobranza/saldo-a-favor/${saldoId}/eliminar`).json()
+  },
   // Cartera por cliente (landing): facturado/pagado/pendiente/vencido en USD.
   async carteraResumen(): Promise<CarteraResumenResponse> {
     return api.get('ventas/cobranza/clientes/cartera-resumen').json()

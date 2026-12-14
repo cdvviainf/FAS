@@ -54,3 +54,8 @@ export async function aplicarSaldoAFavor(req: FastifyRequest, reply: FastifyRepl
   const body = aplicarSaldoAFavorSchema.parse(req.body)
   return reply.send({ data: await service.aplicarSaldoAFavor(id, body) })
 }
+
+export async function eliminarSaldoAFavor(req: FastifyRequest, reply: FastifyReply) {
+  const { id } = saldoAFavorParamsSchema.parse(req.params)
+  return reply.send({ data: await service.eliminarSaldoAFavor(id, req.fasUserId!) })
+}

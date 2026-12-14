@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { InputMonto } from '@/components/shared/input-monto'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -193,7 +194,7 @@ export function RegistrarPagoDialog({ open, onOpenChange, clienteId, clienteNomb
             </div>
             <div className='space-y-1.5'>
               <Label>Monto</Label>
-              <Input type='number' value={monto} onChange={(e) => setMonto(e.target.value)} placeholder='0' className='h-9 text-right tabular-nums' />
+              <InputMonto value={monto} onChange={setMonto} placeholder='0' className='h-9 text-right tabular-nums' />
             </div>
             <div className='space-y-1.5'>
               <Label>Medio</Label>
@@ -258,11 +259,10 @@ export function RegistrarPagoDialog({ open, onOpenChange, clienteId, clienteNomb
                           <TableCell>{doc.moneda.codigo}</TableCell>
                           <TableCell className='text-right tabular-nums'>{formatMonto(doc.saldoPendiente)}</TableCell>
                           <TableCell className='text-right'>
-                            <Input
-                              type='number'
+                            <InputMonto
                               value={sel?.montoAplicado ?? ''}
                               disabled={!sel}
-                              onChange={(e) => setCampo(clave, 'montoAplicado', e.target.value)}
+                              onChange={(v) => setCampo(clave, 'montoAplicado', v)}
                               className='h-8 w-28 text-right tabular-nums'
                             />
                           </TableCell>

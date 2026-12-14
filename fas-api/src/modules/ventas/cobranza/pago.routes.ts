@@ -24,5 +24,8 @@ export async function pagoRoutes(app: FastifyInstance) {
   app.get('/pagos/:id', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.getById)
 
   // Aplicar un saldo a favor existente a una factura (CB13).
+  // Eliminar (soft delete) un saldo a favor sin usar junto con su pago de origen
+  // (2026-12-14): solo si el pago fue íntegro a saldo a favor y nada se aplicó.
+  app.post('/saldo-a-favor/:id/eliminar', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.eliminarSaldoAFavor)
   app.post('/saldo-a-favor/:id/aplicar', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.aplicarSaldoAFavor)
 }

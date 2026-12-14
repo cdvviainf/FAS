@@ -113,6 +113,8 @@ export interface CarteraClienteRow {
   pagado: number
   pendiente: number
   vencido: number
+  // Saldo a favor disponible del cliente (anticipos), en USD (2026-12-14).
+  anticipos: number
   estado: EstadoDeuda
 }
 

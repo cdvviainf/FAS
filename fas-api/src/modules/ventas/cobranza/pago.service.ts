@@ -7,7 +7,7 @@ import type { AplicarSaldoAFavorInput, CrearPagoInput, PagosListFilters } from '
 // Cartera por cliente (landing de Pagos) con todos los montos convertidos a USD
 // (dólar/euro observado del Banco Central). Una fila por cliente.
 export async function resumenCartera() {
-  const facturas = await repo.getCarteraFacturasRaw()
+  const [facturas, saldos] = await Promise.all([repo.getCarteraFacturasRaw(), repo.getCarteraSaldosRaw()])
 
   // Tipo de cambio = CLP por unidad de cada moneda (CLP = 1). USD es obligatorio
   // para expresar la cartera en dólares; el resto se pide por cada moneda presente.
@@ -17,7 +17,7 @@ export async function resumenCartera() {
     throw new ValidationError(`No se pudo obtener el tipo de cambio del dólar para expresar la cartera en USD: ${tcUsd.error}`)
   }
   rateClp.USD = tcUsd.valor
-  for (const cod of new Set(facturas.map((f) => f.monedaCodigo.toUpperCase()))) {
+  for (const cod of new Set([...facturas, ...saldos].map((f) => f.monedaCodigo.toUpperCase()))) {
     if (rateClp[cod] != null) continue
     const tc = await obtenerTipoCambio(cod)
     if (!('error' in tc)) rateClp[cod] = tc.valor
@@ -34,6 +34,8 @@ export async function resumenCartera() {
     pagado: number
     pendiente: number
     vencido: number
+    // Anticipos (2026-12-14): saldo a favor disponible del cliente, en USD.
+    anticipos: number
   }
   const porCliente = new Map<number, Acumulado>()
   const monedasSinTc = new Set<string>()
@@ -45,12 +47,24 @@ export async function resumenCartera() {
     }
     const pendienteUsd = toUsd(f.saldoPendiente, f.monedaCodigo) ?? 0
     const vencidoUsd = toUsd(f.vencido, f.monedaCodigo) ?? 0
-    const acc = porCliente.get(f.clienteId) ?? { cliente: f.cliente, facturado: 0, pagado: 0, pendiente: 0, vencido: 0 }
+    const acc = porCliente.get(f.clienteId) ?? { cliente: f.cliente, facturado: 0, pagado: 0, pendiente: 0, vencido: 0, anticipos: 0 }
     acc.facturado += facturadoUsd
     acc.pagado += facturadoUsd - pendienteUsd
     acc.pendiente += pendienteUsd
     acc.vencido += vencidoUsd
     porCliente.set(f.clienteId, acc)
+  }
+
+  // Un cliente con anticipos y sin facturas también aparece (en 0 lo demás).
+  for (const sf of saldos) {
+    const usd = toUsd(sf.monto, sf.monedaCodigo)
+    if (usd == null) {
+      monedasSinTc.add(sf.monedaCodigo)
+      continue
+    }
+    const acc = porCliente.get(sf.clienteId) ?? { cliente: sf.cliente, facturado: 0, pagado: 0, pendiente: 0, vencido: 0, anticipos: 0 }
+    acc.anticipos += usd
+    porCliente.set(sf.clienteId, acc)
   }
 
   const round2 = (n: number) => Math.round(n * 100) / 100
@@ -62,6 +76,7 @@ export async function resumenCartera() {
       pagado: round2(a.pagado),
       pendiente: round2(a.pendiente),
       vencido: round2(a.vencido),
+      anticipos: round2(a.anticipos),
       // Estado de deuda derivado del agregado.
       estado: a.vencido > 0.005 ? ('VENCIDA' as const) : a.pendiente > 0.005 ? ('PENDIENTE' as const) : ('AL_DIA' as const),
     }))
@@ -126,6 +141,11 @@ export async function saldosAFavor(clienteId: number) {
   const cliente = await repo.getClienteCobranza(clienteId)
   if (!cliente) throw new NotFoundError('Cliente', String(clienteId))
   return repo.getSaldosAFavorCliente(clienteId)
+}
+
+// Eliminar (soft delete) un saldo a favor sin usar y su pago de origen (2026-12-14).
+export async function eliminarSaldoAFavor(saldoId: number, userId: string) {
+  return repo.eliminarSaldoAFavorTransaccional(saldoId, userId)
 }
 
 export async function aplicarSaldoAFavor(saldoId: number, input: AplicarSaldoAFavorInput) {

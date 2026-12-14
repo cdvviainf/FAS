@@ -1,7 +1,9 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { AlertModal } from '@/components/modal/alert-modal'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
@@ -17,7 +19,9 @@ import {
   documentosPendientesOptions,
   pagosListOptions,
   saldosAFavorOptions,
+  cobranzaKeys,
 } from '../queries'
+import { cobranzaService } from '../service'
 import type { EstadoCobranza, EstadoDeuda, SaldoAFavor } from '../types'
 import { RegistrarPagoDialog } from './registrar-pago-dialog'
 import { AplicarSaldoDialog } from './aplicar-saldo-dialog'
@@ -50,6 +54,19 @@ export function CobranzaClient() {
   const [clienteId, setClienteId] = useState<number>(0)
   const [pagoOpen, setPagoOpen] = useState(false)
   const [saldoAAplicar, setSaldoAAplicar] = useState<SaldoAFavor | null>(null)
+  // Eliminar saldo a favor (2026-12-14): soft delete del saldo y de su pago de
+  // origen; el backend exige que nada se haya aplicado.
+  const [saldoAEliminar, setSaldoAEliminar] = useState<{ id: number; etiqueta: string } | null>(null)
+  const queryClient = useQueryClient()
+  const eliminarMutation = useMutation({
+    mutationFn: (saldoId: number) => cobranzaService.eliminarSaldoAFavor(saldoId),
+    onSuccess: () => {
+      toast.success('Saldo a favor eliminado')
+      setSaldoAEliminar(null)
+      queryClient.invalidateQueries({ queryKey: cobranzaKeys.all })
+    },
+    onError: (e: Error) => toast.error(e.message || 'No se pudo eliminar el saldo a favor'),
+  })
 
   const { data: clientes } = useQuery(clientesOptions())
   const opcionesCliente = useMemo(
@@ -120,15 +137,16 @@ export function CobranzaClient() {
                   <TableHead className='text-right'>Pagado</TableHead>
                   <TableHead className='text-right'>Pendiente</TableHead>
                   <TableHead className='text-right'>Vencido</TableHead>
+                  <TableHead className='text-right'>Anticipos</TableHead>
                   <TableHead>Estado</TableHead>
                   <TableHead className='text-right'>Acción</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {carteraLoading ? (
-                  <TableRow><TableCell colSpan={7} className='text-muted-foreground py-8 text-center'>Cargando…</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className='text-muted-foreground py-8 text-center'>Cargando…</TableCell></TableRow>
                 ) : cartera.length === 0 ? (
-                  <TableRow><TableCell colSpan={7} className='text-muted-foreground py-8 text-center'>No hay cartera con facturas timbradas.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className='text-muted-foreground py-8 text-center'>No hay cartera con facturas timbradas ni anticipos.</TableCell></TableRow>
                 ) : (
                   cartera.map((c) => (
                     <TableRow key={c.clienteId}>
@@ -137,6 +155,7 @@ export function CobranzaClient() {
                       <TableCell className='text-right tabular-nums whitespace-nowrap'>USD {formatMonto(c.pagado)}</TableCell>
                       <TableCell className='text-right tabular-nums whitespace-nowrap'>USD {formatMonto(c.pendiente)}</TableCell>
                       <TableCell className='text-right tabular-nums whitespace-nowrap'>USD {formatMonto(c.vencido)}</TableCell>
+                      <TableCell className='text-right tabular-nums whitespace-nowrap'>USD {formatMonto(c.anticipos ?? 0)}</TableCell>
                       <TableCell><Badge variant={ESTADO_DEUDA_BADGE[c.estado].variant}>{ESTADO_DEUDA_BADGE[c.estado].label}</Badge></TableCell>
                       <TableCell className='text-right'>
                         <Button size='sm' variant='outline' onClick={() => setClienteId(c.clienteId)}>Ver cobranza</Button>
@@ -233,7 +252,20 @@ export function CobranzaClient() {
                         <TableCell className='text-right font-medium tabular-nums'>{formatMonto(s.montoDisponible)}</TableCell>
                         <TableCell className='text-right'>
                           {puedeEscribir && (
-                            <Button variant='outline' size='sm' onClick={() => setSaldoAAplicar(s)}>Aplicar</Button>
+                            <div className='flex justify-end gap-2'>
+                              <Button variant='outline' size='sm' onClick={() => setSaldoAAplicar(s)}>Aplicar</Button>
+                              {/* Solo un saldo sin usar (el backend revalida que su pago no se aplicó a facturas). */}
+                              {Number(s.montoDisponible) === Number(s.montoOriginal) && (
+                                <Button
+                                  variant='outline'
+                                  size='sm'
+                                  className='text-destructive'
+                                  onClick={() => setSaldoAEliminar({ id: s.id, etiqueta: `${s.pagoOrigen?.codigo ?? 'Saldo'} · ${s.moneda.codigo} ${formatMonto(s.montoDisponible)}` })}
+                                >
+                                  Eliminar
+                                </Button>
+                              )}
+                            </div>
                           )}
                         </TableCell>
                       </TableRow>
@@ -261,6 +293,7 @@ export function CobranzaClient() {
                       <TableHead>Moneda</TableHead>
                       <TableHead className='text-right'>Monto</TableHead>
                       <TableHead>Aplicado a</TableHead>
+                      <TableHead className='text-right'>Acción</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -279,6 +312,22 @@ export function CobranzaClient() {
                                 .join(', ')}
                           {p.saldoAFavorGenerado && p.aplicaciones.length > 0 ? ' + saldo a favor' : ''}
                         </TableCell>
+                        <TableCell className='text-right'>
+                          {/* Pago íntegro a saldo a favor y sin usar → se puede eliminar. */}
+                          {puedeEscribir &&
+                            p.aplicaciones.length === 0 &&
+                            p.saldoAFavorGenerado &&
+                            Number(p.saldoAFavorGenerado.montoDisponible) === Number(p.saldoAFavorGenerado.montoOriginal) && (
+                              <Button
+                                variant='outline'
+                                size='sm'
+                                className='text-destructive'
+                                onClick={() => setSaldoAEliminar({ id: p.saldoAFavorGenerado!.id, etiqueta: `${p.codigo} · ${p.moneda.codigo} ${formatMonto(p.monto)}` })}
+                              >
+                                Eliminar
+                              </Button>
+                            )}
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -292,6 +341,14 @@ export function CobranzaClient() {
       {clienteId > 0 && (
         <RegistrarPagoDialog open={pagoOpen} onOpenChange={setPagoOpen} clienteId={clienteId} clienteNombre={clienteNombre} />
       )}
+      <AlertModal
+        isOpen={!!saldoAEliminar}
+        onClose={() => setSaldoAEliminar(null)}
+        onConfirm={() => saldoAEliminar && eliminarMutation.mutate(saldoAEliminar.id)}
+        loading={eliminarMutation.isPending}
+        title='¿Eliminar el saldo a favor?'
+        description={`Se eliminará el pago ${saldoAEliminar?.etiqueta ?? ''} y su saldo a favor. Queda registrado como eliminado (no se borra).`}
+      />
       <AplicarSaldoDialog
         open={!!saldoAAplicar}
         onOpenChange={(o) => { if (!o) setSaldoAAplicar(null) }}

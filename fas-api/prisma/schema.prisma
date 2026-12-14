@@ -5145,9 +5145,10 @@ model SaldoAFavorCliente {
   fecha        DateTime                @default(now())
   aplicaciones SaldoAFavorAplicacion[]
 
-  creadoPorId String
-  creadoEn    DateTime  @default(now())
-  eliminadoEn DateTime?
+  creadoPorId  String
+  creadoEn     DateTime  @default(now())
+  eliminadoEn  DateTime?
+  eliminadoPor String?
 
   @@unique([empresaId, id])
   @@unique([empresaId, pagoOrigenId])

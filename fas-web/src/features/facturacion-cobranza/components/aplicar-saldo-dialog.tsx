@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
+import { InputMonto } from '@/components/shared/input-monto'
 import { Label } from '@/components/ui/label'
 import { Combobox } from '@/components/ui/combobox'
 import { formatMonto } from '@/lib/format'
@@ -115,13 +115,7 @@ export function AplicarSaldoDialog({ open, onOpenChange, clienteId, saldo }: Pro
           </div>
           <div className='space-y-1.5'>
             <Label>Monto a aplicar</Label>
-            <Input
-              type='number'
-              value={monto}
-              onChange={(e) => setMonto(e.target.value)}
-              className='h-9 text-right tabular-nums'
-              placeholder='0'
-            />
+            <InputMonto value={monto} onChange={setMonto} className='h-9 text-right tabular-nums' placeholder='0' />
             {facturaSel && (
               <p className='text-muted-foreground text-xs'>Máximo aplicable: {formatMonto(tope)} {saldo?.moneda.codigo}</p>
             )}

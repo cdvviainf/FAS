@@ -501,6 +501,58 @@ export async function aplicarSaldoAFavorTransaccional(
   })
 }
 
+// ─── Eliminar un saldo a favor (2026-12-14) ───────────────────────────────────
+// Soft delete del saldo a favor y de su Pago de origen, solo si NADA se usó:
+// el pago no se aplicó a ninguna factura (fue íntegro a saldo a favor) y el
+// saldo no tiene aplicaciones (disponible = original). Así ninguna cuota ni
+// estado de cobranza cambia. Bajo el lock del saldo (mismo que aplicar), para
+// no eliminar un saldo que otra transacción está aplicando.
+export async function eliminarSaldoAFavorTransaccional(saldoId: number, userId: string) {
+  return prisma.$transaction(async (tx) => {
+    await lockSaldo(tx, saldoId)
+    const saldo = await tx.saldoAFavorCliente.findFirst({
+      where: { id: saldoId, eliminadoEn: null },
+      select: {
+        id: true,
+        montoOriginal: true,
+        montoDisponible: true,
+        _count: { select: { aplicaciones: true } },
+        pagoOrigen: { select: { id: true, codigo: true, eliminadoEn: true, _count: { select: { aplicaciones: true } } } },
+      },
+    })
+    if (!saldo) throw new ValidationError('El saldo a favor no existe o ya fue eliminado')
+    if (saldo._count.aplicaciones > 0 || Math.abs(Number(saldo.montoDisponible) - Number(saldo.montoOriginal)) > EPSILON) {
+      throw new ValidationError('El saldo a favor ya se aplicó (total o parcialmente) a facturas: no se puede eliminar')
+    }
+    if (saldo.pagoOrigen && saldo.pagoOrigen._count.aplicaciones > 0) {
+      throw new ValidationError(
+        `El pago ${saldo.pagoOrigen.codigo} también se aplicó a facturas: solo se puede eliminar un pago que quedó completo como saldo a favor`,
+      )
+    }
+    const ahora = new Date()
+    await tx.saldoAFavorCliente.update({ where: { id: saldo.id }, data: { eliminadoEn: ahora, eliminadoPor: userId } })
+    if (saldo.pagoOrigen && saldo.pagoOrigen.eliminadoEn == null) {
+      await tx.pago.update({ where: { id: saldo.pagoOrigen.id }, data: { eliminadoEn: ahora, eliminadoPor: userId } })
+    }
+    return { id: saldo.id, pagoId: saldo.pagoOrigen?.id ?? null }
+  })
+}
+
+// Saldos a favor disponibles de todos los clientes (columna Anticipos de la
+// cartera, 2026-12-14). Temporada del selector superior, como la cartera.
+export async function getCarteraSaldosRaw() {
+  const filas = await prisma.saldoAFavorCliente.findMany({
+    where: { eliminadoEn: null, montoDisponible: { gt: 0 }, ...filtroTemporadaActiva() },
+    select: {
+      clienteId: true,
+      cliente: { select: { id: true, codigo: true, descripcion: true, razonSocial: true } },
+      moneda: { select: { codigo: true } },
+      montoDisponible: true,
+    },
+  })
+  return filas.map((f) => ({ clienteId: f.clienteId, cliente: f.cliente, monedaCodigo: f.moneda.codigo, monto: Number(f.montoDisponible) }))
+}
+
 // ─── Lecturas de pagos / saldo a favor ────────────────────────────────────────
 const pagoInclude = {
   cliente: { select: { id: true, codigo: true, descripcion: true, razonSocial: true } },
