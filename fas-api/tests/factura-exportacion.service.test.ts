@@ -46,6 +46,7 @@ import {
   crearBorradorDesdeProforma,
   enviarBorradorSii,
   firmar,
+  unirSeparacion,
 } from '../src/modules/ventas/cobranza/factura-exportacion.service.js'
 
 const embarqueDespachado = {
@@ -358,5 +359,24 @@ describe('enviarBorradorSii → payload DTE 110 (valor FOB + Aduana)', () => {
   it('bloquea el envío si la glosa (forma de pago + TC + observaciones) supera 100 caracteres', async () => {
     mocksEnvio({ ...facturaCif, observaciones: 'x'.repeat(80) })
     await expect(enviarBorradorSii(20, 'u1')).rejects.toThrow(/acórtalas a 63 caracteres/)
+  })
+})
+
+describe('Separar cantidades solo en la Proforma (2026-12-14)', () => {
+  const base = { cantidadCajas: 1000, precioUnitario: 16.5, montoLinea: 18000, separacionDescripcion: 'CAJAS PLASTICAS', separacionPrecioUnitario: 1.5 }
+
+  it('la Factura une el valor separado al precio de la fruta (una sola línea)', () => {
+    expect(unirSeparacion(base)).toEqual({
+      cantidadCajas: 1000,
+      precioUnitario: 18,
+      montoLinea: 18000,
+      separacionDescripcion: null,
+      separacionPrecioUnitario: null,
+    })
+  })
+
+  it('una línea sin separación queda igual', () => {
+    const sin = { ...base, separacionDescripcion: null, separacionPrecioUnitario: null }
+    expect(unirSeparacion(sin)).toBe(sin)
   })
 })

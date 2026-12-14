@@ -122,7 +122,9 @@ export async function crearBorradorDesdeProforma(proformaId: number, userId: str
     )
   }
 
-  const lineas = proforma.lineas.map((l) => ({
+  // "Separar cantidades" es SOLO de la Proforma (2026-12-14): en la Factura
+  // (documento legal del SII) el valor separado vuelve al precio de la fruta.
+  const lineas = proforma.lineas.map((l) => unirSeparacion({
     descripcion: l.descripcion,
     especieId: l.especieId,
     variedadId: l.variedadId,
@@ -209,11 +211,11 @@ export async function actualizarBorrador(id: number, body: FacturaExportacionAct
 
   // Reusa el motor de agrupación canónica de la Proforma: revalida las líneas
   // contra los pallets reales del Embarque y deriva montoLinea = precio × cajas.
-  const lineas = await validarYCompletarLineas(
-    factura.embarqueId,
-    body.dimensiones as DimensionProforma[],
-    body.lineas as ProformaLineaInput[],
-  )
+  // La Factura no lleva "Separar cantidades" (solo la Proforma, 2026-12-14): si
+  // llega, se une al precio de la fruta.
+  const lineas = (
+    await validarYCompletarLineas(factura.embarqueId, body.dimensiones as DimensionProforma[], body.lineas as ProformaLineaInput[])
+  ).map(unirSeparacion)
   const montoTotal = sumarMontos(lineas.map((l) => l.montoLinea))
 
   // Flete/Seguro según la cláusula de venta (flags en la Nota de Venta del
@@ -277,6 +279,28 @@ export async function actualizarBorrador(id: number, body: FacturaExportacionAct
 // Misma cuenta que los ítems del DTE (construirPayloadDte): fruta (a FOB si
 // resta, a precio de cierre si suma) + ítems FLETE/SEGURO siempre. Redondeo por
 // ítem a 2 decimales, como el MontoItem del SII.
+// "Separar cantidades" (2026-11-10) aplica SOLO a la Proforma (2026-12-14): la
+// Factura de Exportación es el documento legal del SII y lleva UNA línea por
+// fruta con el precio completo por caja (fruta + valor separado). Se une al
+// crear la Factura desde la Proforma, al guardarla y —por si un borrador antiguo
+// aún la trae— al armar el DTE 110.
+const round4 = (n: number) => Math.round(n * 10_000) / 10_000
+function precioUnido(l: { precioUnitario: unknown; separacionDescripcion?: string | null; separacionPrecioUnitario?: unknown }): number {
+  const sep = l.separacionDescripcion != null && l.separacionPrecioUnitario != null ? Number(l.separacionPrecioUnitario) : 0
+  return round4(Number(l.precioUnitario) + sep)
+}
+export function unirSeparacion<T extends { cantidadCajas: number; precioUnitario: number; montoLinea: number; separacionDescripcion: string | null; separacionPrecioUnitario: number | null }>(l: T): T {
+  if (l.separacionDescripcion == null || l.separacionPrecioUnitario == null) return l
+  const precioUnitario = precioUnido(l)
+  return {
+    ...l,
+    precioUnitario,
+    montoLinea: Math.round(precioUnitario * l.cantidadCajas * 100) / 100,
+    separacionDescripcion: null,
+    separacionPrecioUnitario: null,
+  }
+}
+
 interface FacturaTotalDocumento {
   montoTotal: unknown
   montoFlete: unknown
@@ -294,10 +318,7 @@ function totalDocumento110(factura: FacturaTotalDocumento): number {
   let total = 0
   for (const l of factura.lineas) {
     const cajas = Number(l.cantidadCajas)
-    total += r2(cajas * unitarioFob(Number(l.precioUnitario), factor, DECIMALES_PRECIO_DTE))
-    if (l.separacionDescripcion != null && l.separacionPrecioUnitario != null) {
-      total += r2(cajas * unitarioFob(Number(l.separacionPrecioUnitario), factor, DECIMALES_PRECIO_DTE))
-    }
+    total += r2(cajas * unitarioFob(precioUnido(l), factor, DECIMALES_PRECIO_DTE))
   }
   total += (flete ?? 0) + (seguro ?? 0)
   return r2(total)
@@ -769,31 +790,19 @@ export async function construirPayloadDte(
   }
   if (opts?.referenciasExtra?.length) referencias.push(...opts.referenciasExtra)
 
-  // Ítems del DTE: cada línea de fruta y, si tiene "Separar cantidades"
-  // (2026-11-10), su sublínea a continuación (texto libre, misma cantidad, su
-  // propio valor unitario a FOB). Los bultos siguen contando solo la fruta.
+  // Ítems del DTE: una línea por fruta con su precio completo por caja a FOB. La
+  // separación de cantidades es solo de la Proforma (2026-12-14): si un borrador
+  // antiguo la trae, se suma al precio de la fruta (un solo ítem).
   const itemsDte: LineaFacturaExportacion[] = parcial
     ? [{ descripcion: parcial.glosa, cantidadCajas: 1, precioUnitario: Math.round(parcial.monto * 100) / 100 }]
-    : factura.lineas.flatMap((l) => {
+    : factura.lineas.map((l) => ({
         // Nombre de venta (dimensiones de agrupación de la Factura + descripción
         // comercial), siempre en español en el DTE.
-        const fruta = {
-          descripcion: descripcionLinea(l, IDIOMA_DTE),
-          cantidadCajas: l.cantidadCajas,
-          precioUnitario: unitarioFob(Number(l.precioUnitario), factor, DECIMALES_PRECIO_DTE),
-          unidad: UNIDAD_ITEM_DTE,
-        }
-        if (l.separacionDescripcion == null || l.separacionPrecioUnitario == null) return [fruta]
-        return [
-          fruta,
-          {
-            descripcion: l.separacionDescripcion,
-            cantidadCajas: l.cantidadCajas,
-            precioUnitario: unitarioFob(Number(l.separacionPrecioUnitario), factor, DECIMALES_PRECIO_DTE),
-            unidad: UNIDAD_ITEM_DTE,
-          },
-        ]
-      })
+        descripcion: descripcionLinea(l, IDIOMA_DTE),
+        cantidadCajas: l.cantidadCajas,
+        precioUnitario: unitarioFob(precioUnido(l), factor, DECIMALES_PRECIO_DTE),
+        unidad: UNIDAD_ITEM_DTE,
+      }))
   // Flete y Seguro SIEMPRE como ítems exentos propios (2026-11-17), sin recargo
   // global: suma → cierre + flete = total; resta → FOB + flete = cierre.
   if (!parcial) {

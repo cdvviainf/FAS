@@ -22,14 +22,8 @@ import { facturasKeys } from '../queries'
 import { facturaExportacionService, hoyFecha, proformaService } from '../service'
 import { DIMENSION_LABELS } from '../types'
 import type { DimensionProforma, FacturaExportacion, ProformaLineaSugerida } from '../types'
-import { FilaSeparacion, formatUnitarioSii, IncluirLoteCheckbox, SeparacionCantidadesControl } from './separacion-lote-controles'
-import {
-  aplicarSeparacionGeneral,
-  aplicarSeparacionLinea,
-  hayPrecioNegativo,
-  montoLinea as calcularMontoLinea,
-  separacionGeneral,
-} from '../separacion-lote'
+import { formatUnitarioSii, IncluirLoteCheckbox } from './separacion-lote-controles'
+import { montoLinea as calcularMontoLinea } from '../separacion-lote'
 
 // "YYYY-MM-DD" para el input date desde una fecha ISO (o null).
 function aFechaInput(iso: string | null): string {
@@ -39,8 +33,15 @@ function aFechaInput(iso: string | null): string {
 const ITEM = 'FACT_EXPORTACION'
 const TODAS_LAS_DIMENSIONES: DimensionProforma[] = ['VARIEDAD', 'ARTICULO', 'CALIBRE', 'CATEGORIA', 'MARCA']
 
+// "Separar cantidades" es SOLO de la Proforma (2026-12-14): la Factura es el
+// documento legal del SII y lleva el precio completo por caja. Un borrador
+// antiguo con separación se muestra ya unido (fruta + valor separado).
+const round4 = (n: number) => Math.round(n * 10_000) / 10_000
 function lineasDesdeFactura(factura: FacturaExportacion): ProformaLineaSugerida[] {
-  return factura.lineas.map((l) => ({
+  return factura.lineas.map((l) => {
+    const sep = l.separacionDescripcion != null && l.separacionPrecioUnitario != null ? Number(l.separacionPrecioUnitario) : 0
+    const precioUnitario = round4(Number(l.precioUnitario) + sep)
+    return {
     descripcion: l.descripcion,
     especieId: l.especieId,
     variedadId: l.variedadId,
@@ -49,22 +50,11 @@ function lineasDesdeFactura(factura: FacturaExportacion): ProformaLineaSugerida[
     categoriaId: l.categoriaId,
     etiquetaId: l.etiquetaId,
     cantidadCajas: l.cantidadCajas,
-    montoLinea: Number(l.montoLinea),
-    precioUnitario: Number(l.precioUnitario),
-    separacion:
-      l.separacionDescripcion != null && l.separacionPrecioUnitario != null
-        ? { descripcion: l.separacionDescripcion, precioUnitario: Number(l.separacionPrecioUnitario) }
-        : null,
-  }))
-}
-
-// Separación general inicial = la de la primera línea separada (todas nacen con
-// el mismo texto/valor general; el valor puede ajustarse por línea).
-function separacionInicial(factura: FacturaExportacion): { activa: boolean; texto: string; valor: string } {
-  const l = factura.lineas.find((x) => x.separacionDescripcion != null && x.separacionPrecioUnitario != null)
-  return l
-    ? { activa: true, texto: l.separacionDescripcion ?? '', valor: String(Number(l.separacionPrecioUnitario)) }
-    : { activa: false, texto: '', valor: '' }
+    montoLinea: sep ? calcularMontoLinea(l.cantidadCajas, precioUnitario, null) : Number(l.montoLinea),
+    precioUnitario,
+    separacion: null,
+    }
+  })
 }
 
 export function FacturaEditor({ factura }: { factura: FacturaExportacion }) {
@@ -75,11 +65,6 @@ export function FacturaEditor({ factura }: { factura: FacturaExportacion }) {
   const [dimensiones, setDimensiones] = useState<DimensionProforma[]>(factura.dimensionesAgrupacion)
   const [lineas, setLineas] = useState<ProformaLineaSugerida[]>(() => lineasDesdeFactura(factura))
   const [regrupando, setRegrupando] = useState(false)
-  // "Separar cantidades" (2026-11-10): texto y valor general aplicados a cada línea.
-  const [sepInicial] = useState(() => separacionInicial(factura))
-  const [sepActiva, setSepActiva] = useState(sepInicial.activa)
-  const [sepTexto, setSepTexto] = useState(sepInicial.texto)
-  const [sepValor, setSepValor] = useState(sepInicial.valor)
   const [confirmarFirma, setConfirmarFirma] = useState(false)
   // Cambios locales sin persistir: mientras `dirty`, el temporal enviado no
   // refleja la pantalla, así que Firmar se bloquea y Enviar guarda primero
@@ -134,8 +119,7 @@ export function FacturaEditor({ factura }: { factura: FacturaExportacion }) {
     lineas.reduce(
       (acc, l) =>
         acc +
-        r2(l.cantidadCajas * unitarioSii(l.precioUnitario)) +
-        (l.separacion ? r2(l.cantidadCajas * unitarioSii(l.separacion.precioUnitario)) : 0),
+        r2(l.cantidadCajas * unitarioSii(l.precioUnitario)),
       0,
     ) +
       fleteNum +
@@ -151,8 +135,7 @@ export function FacturaEditor({ factura }: { factura: FacturaExportacion }) {
     setRegrupando(true)
     try {
       const res = await proformaService.sugerirLineas(embarqueId, nuevas)
-      // Las líneas nuevas vuelven a llevar la separación general vigente.
-      setLineas(aplicarSeparacionGeneral(res.data, separacionGeneral(sepActiva, sepTexto, sepValor)))
+      setLineas(res.data.map((l) => ({ ...l, separacion: null })))
     } catch {
       toast.error('No se pudieron recalcular las líneas')
     } finally {
@@ -172,43 +155,8 @@ export function FacturaEditor({ factura }: { factura: FacturaExportacion }) {
     )
   }
 
-  function cambiarSeparacion(cambios: { activa?: boolean; texto?: string; valor?: string }) {
-    const activa = cambios.activa ?? sepActiva
-    const texto = cambios.texto ?? sepTexto
-    const valor = cambios.valor ?? sepValor
-    setSepActiva(activa)
-    setSepTexto(texto)
-    setSepValor(valor)
-    setDirty(true)
-    setLineas((prev) => aplicarSeparacionGeneral(prev, separacionGeneral(activa, texto, valor)))
-  }
-
-  function cambiarValorSeparacion(index: number, valor: number) {
-    setDirty(true)
-    setLineas((prev) =>
-      prev.map((l, i) =>
-        i === index && l.separacion ? aplicarSeparacionLinea(l, { descripcion: l.separacion.descripcion, precioUnitario: valor }) : l,
-      ),
-    )
-  }
-
-  // Validación local de "Separar cantidades" antes de guardar (el backend
-  // también la exige). Devuelve el mensaje de error o null.
-  function errorSeparacion(): string | null {
-    if (sepActiva && !separacionGeneral(sepActiva, sepTexto, sepValor)) {
-      return 'Separar cantidades: indica el texto y un valor unitario mayor a 0'
-    }
-    if (lineas.some((l) => l.separacion && !(l.separacion.precioUnitario > 0))) {
-      return 'Separar cantidades: el valor separado de cada línea debe ser mayor a 0'
-    }
-    if (hayPrecioNegativo(lineas)) return 'Separar cantidades: el valor separado no puede superar el precio de la línea'
-    return null
-  }
-
   const guardar = useMutation({
     mutationFn: () => {
-      const errSep = errorSeparacion()
-      if (errSep) return Promise.reject(new Error(errSep))
       return facturaExportacionService.actualizar(factura.id, {
         dimensiones,
         lineas: lineas.map((l) => ({
@@ -221,7 +169,7 @@ export function FacturaEditor({ factura }: { factura: FacturaExportacion }) {
           etiquetaId: l.etiquetaId,
           cantidadCajas: l.cantidadCajas,
           precioUnitario: l.precioUnitario,
-          separacion: l.separacion ?? null,
+          separacion: null,
         })),
         idioma,
         fechaDocumento: fechaDocumento || null,
@@ -570,13 +518,9 @@ export function FacturaEditor({ factura }: { factura: FacturaExportacion }) {
               </label>
             ))}
           </div>
-          <SeparacionCantidadesControl
-            activa={sepActiva}
-            texto={sepTexto}
-            valor={sepValor}
-            disabled={regrupando || !puedeEscribir}
-            onChange={cambiarSeparacion}
-          />
+          <p className='text-muted-foreground text-xs'>
+            «Separar cantidades» se usa solo en la Proforma: la Factura del SII lleva el precio completo por caja.
+          </p>
         </CardContent>
       </Card>
 
@@ -621,15 +565,9 @@ export function FacturaEditor({ factura }: { factura: FacturaExportacion }) {
                     <TableCell className='text-right tabular-nums'>
                       {conFleteSeguro
                         ? formatMonto(r2(l.cantidadCajas * unitarioSii(l.precioUnitario)))
-                        : formatMonto(l.separacion ? Math.round(l.precioUnitario * l.cantidadCajas * 100) / 100 : l.montoLinea)}
+                        : formatMonto(l.montoLinea)}
                     </TableCell>
                   </TableRow>
-                  <FilaSeparacion
-                    linea={l}
-                    disabled={!puedeEscribir}
-                    onValorChange={(v) => cambiarValorSeparacion(i, v)}
-                    unitarioSii={conFleteSeguro ? unitarioSii : undefined}
-                  />
                   </Fragment>
                 ))}
                 {/* Flete/Seguro como ítems propios del documento del SII. */}
