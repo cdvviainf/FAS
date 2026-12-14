@@ -25,6 +25,10 @@ export interface DocumentoPendiente {
   tipoFactura: TipoFacturaCobranza
   id: number
   codigo: string
+  // Folio SII (si está timbrada) y N° de la Proforma de origen (2026-12-14).
+  folio: number | null
+  tipoDte: number
+  proformaCodigo: string | null
   moneda: MonedaRef
   montoTotal: string
   estadoCobranza: EstadoCobranza | null

@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { AlertModal } from '@/components/modal/alert-modal'
@@ -22,7 +22,8 @@ import {
   cobranzaKeys,
 } from '../queries'
 import { cobranzaService } from '../service'
-import type { EstadoCobranza, EstadoDeuda, SaldoAFavor } from '../types'
+import { numeroFactura } from '../numero-factura'
+import type { EstadoCobranza, EstadoCuota, EstadoDeuda, SaldoAFavor } from '../types'
 import { RegistrarPagoDialog } from './registrar-pago-dialog'
 import { AplicarSaldoDialog } from './aplicar-saldo-dialog'
 
@@ -33,6 +34,13 @@ const ESTADO_BADGE: Record<EstadoCobranza, { label: string; variant: 'default' |
   PENDIENTE: { label: 'Pendiente', variant: 'outline' },
   PARCIAL: { label: 'Parcial', variant: 'default' },
   PAGADA: { label: 'Pagada', variant: 'default' },
+  VENCIDA: { label: 'Vencida', variant: 'destructive' },
+}
+
+const ESTADO_CUOTA_BADGE: Record<EstadoCuota, { label: string; variant: 'default' | 'secondary' | 'outline' | 'destructive' }> = {
+  PENDIENTE: { label: 'Pendiente', variant: 'outline' },
+  PARCIAL: { label: 'Parcial', variant: 'default' },
+  PAGADA: { label: 'Pagada', variant: 'secondary' },
   VENCIDA: { label: 'Vencida', variant: 'destructive' },
 }
 
@@ -54,6 +62,15 @@ export function CobranzaClient() {
   const [clienteId, setClienteId] = useState<number>(0)
   const [pagoOpen, setPagoOpen] = useState(false)
   const [saldoAAplicar, setSaldoAAplicar] = useState<SaldoAFavor | null>(null)
+  // Facturas de la Cartera abiertas para ver sus cuotas.
+  const [abiertas, setAbiertas] = useState<Set<string>>(new Set())
+  const toggleAbierta = (clave: string) =>
+    setAbiertas((prev) => {
+      const next = new Set(prev)
+      if (next.has(clave)) next.delete(clave)
+      else next.add(clave)
+      return next
+    })
   // Eliminar saldo a favor (2026-12-14): soft delete del saldo y de su pago de
   // origen; el backend exige que nada se haya aplicado.
   const [saldoAEliminar, setSaldoAEliminar] = useState<{ id: number; etiqueta: string } | null>(null)
@@ -193,6 +210,7 @@ export function CobranzaClient() {
                 <Table>
                   <TableHeader>
                     <TableRow>
+                      <TableHead className='w-8' />
                       <TableHead>Factura</TableHead>
                       <TableHead>Tipo</TableHead>
                       <TableHead>Moneda</TableHead>
@@ -205,16 +223,64 @@ export function CobranzaClient() {
                   <TableBody>
                     {documentos.map((doc) => {
                       const badge = doc.estadoCobranza ? ESTADO_BADGE[doc.estadoCobranza] : null
+                      const clave = `${doc.tipoFactura}:${doc.id}`
+                      const abierta = abiertas.has(clave)
+                      const numero = numeroFactura(doc)
                       return (
-                        <TableRow key={`${doc.tipoFactura}:${doc.id}`}>
-                          <TableCell className='font-medium'>{doc.codigo}</TableCell>
-                          <TableCell><Badge variant='outline'>{doc.tipoFactura === 'EXPORTACION' ? 'Export' : 'Nacional'}</Badge></TableCell>
-                          <TableCell>{doc.moneda.codigo}</TableCell>
-                          <TableCell className='text-muted-foreground'>{doc.fechaEmision ? formatFechaCorta(doc.fechaEmision) : '—'}</TableCell>
-                          <TableCell className='text-right tabular-nums'>{formatMonto(doc.montoTotal)}</TableCell>
-                          <TableCell className='text-right font-medium tabular-nums'>{formatMonto(doc.saldoPendiente)}</TableCell>
-                          <TableCell>{badge ? <Badge variant={badge.variant}>{badge.label}</Badge> : '—'}</TableCell>
-                        </TableRow>
+                        <Fragment key={clave}>
+                          <TableRow className='cursor-pointer' onClick={() => toggleAbierta(clave)}>
+                            <TableCell className='w-8 pr-0'>
+                              <Icons.chevronRight className={`h-4 w-4 transition-transform ${abierta ? 'rotate-90' : ''}`} />
+                            </TableCell>
+                            <TableCell className='font-medium whitespace-nowrap'>
+                              {numero.principal}
+                              {numero.secundario && <span className='text-muted-foreground ml-2 text-xs font-normal'>{numero.secundario}</span>}
+                            </TableCell>
+                            <TableCell><Badge variant='outline'>{doc.tipoFactura === 'EXPORTACION' ? 'Export' : 'Nacional'}</Badge></TableCell>
+                            <TableCell>{doc.moneda.codigo}</TableCell>
+                            <TableCell className='text-muted-foreground'>{doc.fechaEmision ? formatFechaCorta(doc.fechaEmision) : '—'}</TableCell>
+                            <TableCell className='text-right tabular-nums'>{formatMonto(doc.montoTotal)}</TableCell>
+                            <TableCell className='text-right font-medium tabular-nums'>{formatMonto(doc.saldoPendiente)}</TableCell>
+                            <TableCell>{badge ? <Badge variant={badge.variant}>{badge.label}</Badge> : '—'}</TableCell>
+                          </TableRow>
+                          {abierta && (
+                            <TableRow className='bg-muted/30 hover:bg-muted/30'>
+                              <TableCell />
+                              <TableCell colSpan={7} className='py-2'>
+                                {doc.cuotas.length === 0 ? (
+                                  <p className='text-muted-foreground text-xs'>Sin cuotas.</p>
+                                ) : (
+                                  <Table>
+                                    <TableHeader>
+                                      <TableRow>
+                                        <TableHead className='h-8 text-xs'>Cuota</TableHead>
+                                        <TableHead className='h-8 text-xs'>Vencimiento</TableHead>
+                                        <TableHead className='h-8 text-right text-xs'>Monto</TableHead>
+                                        <TableHead className='h-8 text-right text-xs'>Pagado</TableHead>
+                                        <TableHead className='h-8 text-right text-xs'>Saldo</TableHead>
+                                        <TableHead className='h-8 text-xs'>Estado</TableHead>
+                                      </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                      {doc.cuotas.map((c) => (
+                                        <TableRow key={c.id}>
+                                          <TableCell className='text-xs'>{c.numeroCuota} de {doc.cuotas.length}</TableCell>
+                                          <TableCell className='text-xs'>{c.fechaVencimiento ? formatFechaCorta(c.fechaVencimiento) : '—'}</TableCell>
+                                          <TableCell className='text-right text-xs tabular-nums'>{formatMonto(c.montoCuota)}</TableCell>
+                                          <TableCell className='text-right text-xs tabular-nums'>{formatMonto(c.montoPagado)}</TableCell>
+                                          <TableCell className='text-right text-xs font-medium tabular-nums'>{formatMonto(c.saldoPendiente)}</TableCell>
+                                          <TableCell>
+                                            <Badge variant={ESTADO_CUOTA_BADGE[c.estado].variant} className='text-[10px]'>{ESTADO_CUOTA_BADGE[c.estado].label}</Badge>
+                                          </TableCell>
+                                        </TableRow>
+                                      ))}
+                                    </TableBody>
+                                  </Table>
+                                )}
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </Fragment>
                       )
                     })}
                   </TableBody>

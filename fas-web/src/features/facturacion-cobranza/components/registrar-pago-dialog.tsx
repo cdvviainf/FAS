@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { InputMonto } from '@/components/shared/input-monto'
+import { numeroFactura } from '../numero-factura'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -158,9 +159,9 @@ export function RegistrarPagoDialog({ open, onOpenChange, clienteId, clienteNomb
     const doc = documentos.find((d) => claveDoc(d) === clave)
     if (!doc) continue
     const m = num(l.montoAplicado)
-    if (m <= 0) errores.push(`Monto inválido en ${doc.codigo}`)
-    if (m > doc.saldoPendiente + 0.005) errores.push(`${doc.codigo}: excede su saldo`)
-    if (monedaPagoId !== doc.moneda.id && num(l.tipoCambio) <= 0) errores.push(`${doc.codigo}: falta tipo de cambio`)
+    if (m <= 0) errores.push(`Monto inválido en ${numeroFactura(doc).principal}`)
+    if (m > doc.saldoPendiente + 0.005) errores.push(`${numeroFactura(doc).principal}: excede su saldo`)
+    if (monedaPagoId !== doc.moneda.id && num(l.tipoCambio) <= 0) errores.push(`${numeroFactura(doc).principal}: falta tipo de cambio`)
   }
   if (consumido > montoNum + 0.005) errores.push('Las aplicaciones superan el monto del pago')
   const puedeGuardar = errores.length === 0 && !mutation.isPending
@@ -252,7 +253,7 @@ export function RegistrarPagoDialog({ open, onOpenChange, clienteId, clienteNomb
                           <TableCell>
                             <input type='checkbox' checked={!!sel} onChange={() => toggleDoc(doc)} className='h-4 w-4' />
                           </TableCell>
-                          <TableCell className='font-medium'>{doc.codigo}</TableCell>
+                          <TableCell className='font-medium whitespace-nowrap'>{numeroFactura(doc).principal}</TableCell>
                           <TableCell>
                             <Badge variant='outline'>{doc.tipoFactura === 'EXPORTACION' ? 'Export' : 'Nacional'}</Badge>
                           </TableCell>

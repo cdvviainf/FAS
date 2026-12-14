@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { InputMonto } from '@/components/shared/input-monto'
+import { numeroFactura } from '../numero-factura'
 import { Label } from '@/components/ui/label'
 import { Combobox } from '@/components/ui/combobox'
 import { formatMonto } from '@/lib/format'
@@ -48,7 +49,7 @@ export function AplicarSaldoDialog({ open, onOpenChange, clienteId, saldo }: Pro
     () =>
       documentos.map((d) => ({
         value: `${d.tipoFactura}:${d.id}`,
-        label: `${d.codigo} · saldo ${formatMonto(d.saldoPendiente)} ${d.moneda.codigo}`,
+        label: `${numeroFactura(d).principal} · saldo ${formatMonto(d.saldoPendiente)} ${d.moneda.codigo}`,
       })),
     [documentos],
   )

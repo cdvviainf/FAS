@@ -139,6 +139,9 @@ export async function getDocumentosPendientesCliente(clienteId: number, monedaId
       select: {
         id: true,
         codigo: true,
+        folio: true,
+        tipoDte: true,
+        proforma: { select: { codigo: true } },
         monedaId: true,
         moneda: { select: { id: true, codigo: true } },
         montoTotal: true,
@@ -153,6 +156,10 @@ export async function getDocumentosPendientesCliente(clienteId: number, monedaId
       select: {
         id: true,
         codigo: true,
+        folio: true,
+        tipoDte: true,
+        proformaMaterial: { select: { numero: true } },
+        proformaProductor: { select: { numero: true } },
         monedaId: true,
         moneda: { select: { id: true, codigo: true } },
         montoTotal: true,
@@ -164,12 +171,18 @@ export async function getDocumentosPendientesCliente(clienteId: number, monedaId
     }),
   ])
 
-  const normalizar = (tipoFactura: TipoFacturaCobranza) => (f: (typeof exp)[number]) => {
+  // N° a mostrar (2026-12-14): folio SII si la factura lo tiene; si no, el N° de
+  // la Proforma de origen.
+  type FilaBase = Omit<(typeof exp)[number], 'proforma'>
+  const normalizar = (tipoFactura: TipoFacturaCobranza, proformaCodigo: (f: FilaBase) => string | null) => (f: FilaBase) => {
     const saldoTotal = sumarMontos(f.cuotas.map((c) => Number(c.saldoPendiente)))
     return {
       tipoFactura,
       id: f.id,
       codigo: f.codigo,
+      folio: f.folio,
+      tipoDte: f.tipoDte,
+      proformaCodigo: proformaCodigo(f),
       moneda: f.moneda,
       montoTotal: f.montoTotal,
       estadoCobranza: f.estadoCobranza,
@@ -178,7 +191,10 @@ export async function getDocumentosPendientesCliente(clienteId: number, monedaId
       cuotas: f.cuotas,
     }
   }
-  return [...exp.map(normalizar('EXPORTACION')), ...(nac as typeof exp).map(normalizar('NACIONAL'))]
+  return [
+    ...exp.map((f) => normalizar('EXPORTACION', () => f.proforma.codigo)(f)),
+    ...nac.map((f) => normalizar('NACIONAL', () => f.proformaMaterial?.numero ?? f.proformaProductor?.numero ?? null)(f)),
+  ]
 }
 
 // ─── Cartera por cliente (landing de Pagos) ───────────────────────────────────
