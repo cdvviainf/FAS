@@ -295,6 +295,46 @@ describe('API Externa', () => {
     expect((await get('/api/externo/maestros/monedas?especieId=1')).statusCode).toBe(422)
   })
 
+  it('maestros entregan códigos alternativos y embalajes sus cajas por pallet (solo vigentes)', async () => {
+    // Pedido DataNorm 2026-12-14: especies, variedades, categorías, calibres y embalajes.
+    const empresa = await obtenerEmpresa('EMP-TEST')
+    const f = await crearFixtures(empresa.id)
+    await prisma.variedadCodigoEquivalente.createMany({
+      data: [
+        { variedadId: f.variedad.id, codigo: 'RGL', descripcion: 'Cliente X' },
+        { variedadId: f.variedad.id, codigo: 'VIEJO', eliminadoEn: new Date(), eliminadoPor: 'test' },
+      ],
+    })
+    await prisma.calibreCodigoEquivalente.create({ data: { calibreId: f.calibre.id, codigo: 'EXTRA' } })
+    await prisma.articuloCodigoEquivalente.create({ data: { articuloId: f.articulo.id, codigo: 'C82' } })
+    // Cajas por pallet: distintas, ascendentes, de todos los tipos de pallet; sin eliminadas.
+    const [tp2, tp3, tp4] = await Promise.all(['TP2', 'TP3', 'TP4'].map((codigo) =>
+      prisma.tipoPallet.create({ data: { empresaId: empresa.id, codigo, descripcion: codigo, creadoPor: 'test' } })))
+    // Único vigente por (artículo, tipo de pallet): la eliminada comparte tipo con una vigente.
+    await prisma.cajasPorPallet.createMany({
+      data: [
+        { empresaId: empresa.id, articuloId: f.articulo.id, tipoPalletId: f.tipoPallet.id, cajasPorPallet: 120, creadoPor: 'test' },
+        { empresaId: empresa.id, articuloId: f.articulo.id, tipoPalletId: tp2.id, cajasPorPallet: 48, creadoPor: 'test' },
+        { empresaId: empresa.id, articuloId: f.articulo.id, tipoPalletId: tp3.id, cajasPorPallet: 120, creadoPor: 'test' },
+        { empresaId: empresa.id, articuloId: f.articulo.id, tipoPalletId: tp4.id, cajasPorPallet: 99, creadoPor: 'test', eliminadoEn: new Date(), eliminadoPor: 'test' },
+      ],
+    })
+    const { clientId, secreto } = await crearCliente(empresa.id, ['MAESTROS_GET'])
+    const tok = await token(clientId, secreto)
+    const get = async (url: string) => (await app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${tok}` } })).json().data
+
+    const variedades = await get(`/api/externo/maestros/variedades?especieId=${f.especie.id}`)
+    expect(variedades[0].codigosEquivalentes).toEqual(['RGL'])
+    const calibres = await get(`/api/externo/maestros/calibres?codigo=XL`)
+    expect(calibres[0].codigosEquivalentes).toEqual(['EXTRA'])
+    const embalaje = (await get('/api/externo/maestros/embalajes'))[0]
+    expect(embalaje.codigosEquivalentes).toEqual(['C82'])
+    expect(embalaje.cajasPorPallet).toEqual([48, 120])
+    expect((await get('/api/externo/maestros/especies'))[0].codigosEquivalentes).toEqual([])
+    expect((await get('/api/externo/maestros/categorias'))).toEqual([])
+    expect((await get('/api/externo/maestros/monedas'))[0]).not.toHaveProperty('codigosEquivalentes')
+  })
+
   it('PUT crea (201) y reemplaza (200) el Cierre; el autor es el usuario FAS del cliente', async () => {
     const empresa = await obtenerEmpresa('EMP-TEST')
     const f = await crearFixtures(empresa.id)

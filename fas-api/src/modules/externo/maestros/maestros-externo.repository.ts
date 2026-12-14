@@ -18,14 +18,25 @@ const BASE = { id: true, codigo: true, descripcion: true, descripcionExtranjera:
 const VIGENTE = { eliminadoEn: null, bloqueado: false }
 const ENTIDAD_SELECT = { id: true, codigo: true, descripcion: true, descripcionExtranjera: true, razonSocial: true, identificador: true }
 const entidadVigente = (tipos: string[]) => ({ eliminadoEn: null, activo: true, tipos: { hasSome: tipos } })
+// Pedido DataNorm (2026-12-14), en la MISMA consulta del maestro (sin N+1):
+// - codigosEquivalentes: string[] con los códigos alternativos vigentes de
+//   especies/variedades/categorías/calibres/embalajes (1.M3; mismo criterio que
+//   condicionCodigosEquivalentes del motor de Recepción). ArticuloCodigoEquivalente
+//   aún no tiene soft delete → sin filtro.
+// - embalajes.cajasPorPallet: number[] con las cantidades distintas de
+//   CajasPorPallet vigentes del artículo, de todos los tipos de pallet, asc (1.R8).
+const CODIGOS_EQ_SELECT = { select: { codigo: true }, orderBy: { id: 'asc' as const } }
+const CODIGOS_EQ = { codigosEquivalentes: { where: { eliminadoEn: null }, ...CODIGOS_EQ_SELECT } }
+const aCodigos = (v: unknown) => (v as { codigo: string }[]).map((c) => c.codigo)
+const conCodigos = ({ codigosEquivalentes, ...resto }: Record<string, unknown>) => ({ ...resto, codigosEquivalentes: aCodigos(codigosEquivalentes) })
 const soloFecha = (d: unknown) => (d instanceof Date ? d.toISOString().slice(0, 10) : d)
 
 const MAESTROS: Record<MaestroExterno, DefinicionMaestro> = {
-  especies: { modelo: 'especie', where: VIGENTE, select: BASE },
+  especies: { modelo: 'especie', where: VIGENTE, select: { ...BASE, ...CODIGOS_EQ }, mapear: conCodigos },
   'grupos-variedad': { modelo: 'grupoVariedad', where: VIGENTE, select: { ...BASE, especieId: true }, porEspecie: true },
-  variedades: { modelo: 'variedad', where: VIGENTE, select: { ...BASE, especieId: true, grupoVariedadId: true }, porEspecie: true },
-  categorias: { modelo: 'categoria', where: VIGENTE, select: { ...BASE, especieId: true, orden: true }, porEspecie: true },
-  calibres: { modelo: 'calibre', where: VIGENTE, select: { ...BASE, especieId: true, orden: true }, porEspecie: true },
+  variedades: { modelo: 'variedad', where: VIGENTE, select: { ...BASE, especieId: true, grupoVariedadId: true, ...CODIGOS_EQ }, porEspecie: true, mapear: conCodigos },
+  categorias: { modelo: 'categoria', where: VIGENTE, select: { ...BASE, especieId: true, orden: true, ...CODIGOS_EQ }, porEspecie: true, mapear: conCodigos },
+  calibres: { modelo: 'calibre', where: VIGENTE, select: { ...BASE, especieId: true, orden: true, ...CODIGOS_EQ }, porEspecie: true, mapear: conCodigos },
   alturas: { modelo: 'altura', where: VIGENTE, select: BASE },
   'tipos-produccion': { modelo: 'tipoProduccion', where: VIGENTE, select: BASE },
   etiquetas: { modelo: 'etiqueta', where: VIGENTE, select: BASE },
@@ -36,13 +47,21 @@ const MAESTROS: Record<MaestroExterno, DefinicionMaestro> = {
     select: {
       id: true, codigo: true, descripcion: true, especieId: true, etiquetaId: true,
       etiquetasAdicionales: { select: { etiquetaId: true } },
+      codigosEquivalentes: CODIGOS_EQ_SELECT,
+      cajasPorPallet: { where: { eliminadoEn: null }, select: { cajasPorPallet: true } },
     },
     porEspecie: true,
-    mapear: ({ etiquetaId, etiquetasAdicionales, ...resto }) => {
+    mapear: ({ etiquetaId, etiquetasAdicionales, codigosEquivalentes, cajasPorPallet, ...resto }) => {
       const ids = new Set<number>()
       if (typeof etiquetaId === 'number') ids.add(etiquetaId)
       for (const e of etiquetasAdicionales as { etiquetaId: number }[]) ids.add(e.etiquetaId)
-      return { ...resto, etiquetaIds: [...ids].sort((a, b) => a - b) }
+      const cajas = [...new Set((cajasPorPallet as { cajasPorPallet: number }[]).map((c) => c.cajasPorPallet))].sort((a, b) => a - b)
+      return {
+        ...resto,
+        etiquetaIds: [...ids].sort((a, b) => a - b),
+        codigosEquivalentes: aCodigos(codigosEquivalentes),
+        cajasPorPallet: cajas,
+      }
     },
   },
   'notas-calidad': { modelo: 'notaCalidad', where: VIGENTE, select: { ...BASE, orden: true } },

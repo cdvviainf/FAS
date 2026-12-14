@@ -30,6 +30,14 @@ export const maestroItemSchema = z
     grupoVariedadId: z.number().int().optional().describe('variedades'),
     orden: z.number().int().optional().describe('categorias, calibres, notas-calidad, notas-condicion'),
     etiquetaIds: z.array(z.number().int()).optional().describe('embalajes: etiquetas permitidas para el artículo'),
+    codigosEquivalentes: z
+      .array(z.string())
+      .optional()
+      .describe('especies, variedades, categorias, calibres, embalajes: códigos alternativos vigentes (cliente/proveedor) del registro; [] si no hay'),
+    cajasPorPallet: z
+      .array(z.number().int())
+      .optional()
+      .describe('embalajes: cantidades distintas de cajas por pallet vigentes del artículo (todos los tipos de pallet), ascendente; [] si no hay'),
     razonSocial: z.string().optional().describe('clientes, consignatarios, notifies, exportadores'),
     identificador: z.string().nullable().optional().describe('RUT / identificador tributario (entidades)'),
     paisId: z.number().int().optional().describe('puertos'),

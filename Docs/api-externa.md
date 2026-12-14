@@ -115,16 +115,16 @@ Campos comunes: `id`, `codigo`, `descripcion`. Adicionales por maestro:
 
 | `maestro` | Campos adicionales | Uso en el PUT |
 |---|---|---|
-| `especies` | — | `detalles[].especieId` |
+| `especies` | `codigosEquivalentes` | `detalles[].especieId` |
 | `grupos-variedad` | `especieId` | — |
-| `variedades` | `especieId`, `grupoVariedadId` | `detalles[].variedadIds` (o `variedadesTodas: true`; `variedadId` único = legado, 2026-12-14) |
-| `categorias` | `especieId`, `orden` | `detalles[].categoriaId` |
-| `calibres` | `especieId`, `orden` | `detalles[].calibreIds` |
+| `variedades` | `especieId`, `grupoVariedadId`, `codigosEquivalentes` | `detalles[].variedadIds` (o `variedadesTodas: true`; `variedadId` único = legado, 2026-12-14) |
+| `categorias` | `especieId`, `orden`, `codigosEquivalentes` | `detalles[].categoriaId` |
+| `calibres` | `especieId`, `orden`, `codigosEquivalentes` | `detalles[].calibreIds` |
 | `alturas` | — | — |
 | `tipos-produccion` | — | — |
 | `etiquetas` | — | `detalles[].etiquetaId` |
 | `tipos-pallet` | — | `detalles[].tipoPalletId` |
-| `embalajes` | `especieId`, `etiquetaIds` (permitidas) | `detalles[].articuloId` (solo Artículos tipo EMBALAJE activos) |
+| `embalajes` | `especieId`, `etiquetaIds` (permitidas), `codigosEquivalentes`, `cajasPorPallet` | `detalles[].articuloId` (solo Artículos tipo EMBALAJE activos) |
 | `notas-calidad` / `notas-condicion` | `orden` | `detalles[].notaCalidadHastaId` / `notaCondicionHastaId` |
 | `productores` *(2026-12-08)* | `razonSocial`, `identificador`, `csgs` (CSG de sus predios vigentes) | — (fuente de maestros de DataNorm, `carga-asistida/fas-integracion.md` §9.7) |
 | `packings` *(2026-12-08)* | `razonSocial`, `identificador`, `csp` | — (ídem) |
@@ -135,6 +135,18 @@ Campos comunes: `id`, `codigo`, `descripcion`. Adicionales por maestro:
 | `puertos` | `paisId`, `tipoEmbarqueId` | `puertoDestinoId` |
 | `clausulas-venta`, `condiciones-pago` (solo tipo VENTA), `formas-pago` | — | ídem nombre |
 | `temporadas` | `fechaInicio`, `fechaTermino`, `predeterminada` | header `X-Temporada-Id` |
+
+Propiedades para DataNorm *(2026-12-14)*, traídas en la misma consulta del maestro:
+
+- `codigosEquivalentes: string[]` (especies, variedades, categorias, calibres,
+  embalajes): códigos alternativos vigentes del registro (cliente, proveedor,
+  planta), en orden de alta; `[]` si no tiene. DataNorm (1.M3) reconoce con ellos
+  los códigos externos del Excel, con el mismo criterio que el motor de Recepción
+  (`condicionCodigosEquivalentes`). Se mantienen en la ficha del maestro.
+- `cajasPorPallet: number[]` (embalajes): cantidades **distintas** de Cajas por
+  Pallet vigentes del artículo en la empresa, de todos los tipos de pallet,
+  ascendente; `[]` si no hay. DataNorm (1.R8) marca un pallet como completo cuando
+  la suma de sus cajas es una de esas cantidades.
 
 ### 4.2 `PUT /api/externo/cierres/{codigoExterno}`
 
