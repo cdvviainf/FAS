@@ -13,6 +13,7 @@ import { montoEnPalabras } from '../ui/monto-en-palabras.js'
 import { actorCompleto } from './instructivo-embarque.resolver.js'
 import { lineasDireccion } from './orden-compra.resolver.js'
 import { condicionPagoSii } from '../../ventas/cobranza/condicion-pago-sii.js'
+import { fechaEnvioDocumentosEfectiva } from '../../ventas/cobranza/cobranza-estado.js'
 import type { ProformaPdfPayload } from '../schemas/proforma.schema.js'
 
 function round2(n: number): number {
@@ -49,8 +50,9 @@ export async function resolverProforma(id: number, empresaId: number): Promise<P
   const fechasPorReferencia: Partial<Record<string, Date | null | undefined>> = {
     ZARPE: fechaZarpe,
     ARRIBO: embarque.fechaArribo,
-    // Fecha de envío de documentos del Embarque (2026-11-13).
-    ENVIO_DOCUMENTOS: embarque.fechaEnvioDocumentos,
+    // Fecha de envío de documentos del Embarque (2026-11-13); vacía → ETD + 7
+    // días (2026-12-15).
+    ENVIO_DOCUMENTOS: fechaEnvioDocumentosEfectiva(embarque.fechaEnvioDocumentos, fechaZarpe),
   }
 
   // FAS-PROF-EXP-006 (QA ronda 1): se entrega la clave semántica cruda —

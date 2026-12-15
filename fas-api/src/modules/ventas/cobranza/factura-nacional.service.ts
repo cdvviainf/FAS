@@ -4,7 +4,7 @@ import { NotFoundError, ValidationError } from '../../../shared/errors.js'
 import { logger } from '../../../lib/logger.js'
 import { encolarSeguimientoSii } from './dte-seguimiento-sii.queue.js'
 import { siguienteCodigo } from '../../config/prefijos-codigo/prefijos-codigo.service.js'
-import { construirCuotasDesdeCondicion, cuotaParaDte, derivarEstadoCobranza, inicioDeHoy } from './cobranza-estado.js'
+import { construirCuotasDesdeCondicion, cuotaParaDte, derivarEstadoCobranza, fechaEnvioDocumentosEfectiva, inicioDeHoy } from './cobranza-estado.js'
 import * as ncService from './nota-credito.service.js'
 import * as dteService from '../../finanzas/facturacion/dte-emitidos.service.js'
 import * as dteRepo from '../../finanzas/facturacion/dte-emitidos.repository.js'
@@ -779,7 +779,8 @@ async function construirCuotasNacional(
     if (emb) {
       fechaZarpe = emb.reservaManual ? emb.fechaZarpeManual : emb.solicitudReserva?.fechaZarpe ?? null
       fechaArribo = emb.fechaArribo
-      fechaEnvioDocumentos = emb.fechaEnvioDocumentos
+      // Sin fecha de envío de documentos cargada → ETD + 7 días (2026-12-15).
+      fechaEnvioDocumentos = fechaEnvioDocumentosEfectiva(emb.fechaEnvioDocumentos, fechaZarpe)
     }
   }
   const cantidadTotal = factura.lineas.reduce((acc, l) => acc + Number(l.cantidad), 0)

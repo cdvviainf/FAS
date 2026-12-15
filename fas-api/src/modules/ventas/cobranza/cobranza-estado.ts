@@ -11,6 +11,16 @@ import type { EstadoCobranza, FechaReferenciaPago, TipoValorCuota } from '@prism
 export type EstadoCuotaCobranza = 'PENDIENTE' | 'PARCIAL' | 'PAGADA' | 'VENCIDA'
 
 const DIA_MS = 86_400_000
+
+// Fecha de envío de documentos efectiva (2026-12-15): si el Embarque no la
+// tiene cargada, se estima como ETD (fecha de zarpe) + 7 días. Fuente única
+// para las cuotas con referencia ENVIO_DOCUMENTOS (factura de exportación y
+// nacional, refresco de vencimientos en cobranza y PDF de la Proforma).
+export const DIAS_ENVIO_DOCUMENTOS_DESDE_ETD = 7
+export function fechaEnvioDocumentosEfectiva(fechaEnvioDocumentos: Date | null | undefined, fechaZarpe: Date | null | undefined): Date | null {
+  if (fechaEnvioDocumentos) return fechaEnvioDocumentos
+  return fechaZarpe ? new Date(fechaZarpe.getTime() + DIAS_ENVIO_DOCUMENTOS_DESDE_ETD * DIA_MS) : null
+}
 const round2 = (n: number) => Math.round(n * 100) / 100
 
 // Suma montos en centavos enteros para evitar acumular error de float (mismo

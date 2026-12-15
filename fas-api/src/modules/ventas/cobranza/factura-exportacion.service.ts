@@ -12,7 +12,7 @@ import { esFacturaTimbrada, esFacturaConDocumentoDescargable, esFacturaConsultab
 import { mapFacturaExportacionA110, type LineaFacturaExportacion, type ReferenciaFacturaExportacion } from '../../finanzas/facturacion/mappers/factura-exportacion.mapper.js'
 import { obtenerTipoCambio } from '../../finanzas/facturacion/tipo-cambio.adapter.js'
 import { factorFob, resolverFleteSeguro, totalClausula, unitarioFob } from './clausula-flete-seguro.js'
-import { cuotaParaDte, derivarEstadoCobranza, inicioDeHoy } from './cobranza-estado.js'
+import { cuotaParaDte, derivarEstadoCobranza, fechaEnvioDocumentosEfectiva, inicioDeHoy } from './cobranza-estado.js'
 import * as ncService from './nota-credito.service.js'
 import { descripcionLinea, type Idioma } from './descripcion-idioma.js'
 import * as repo from './factura-exportacion.repository.js'
@@ -344,7 +344,8 @@ async function construirCuotas(
     FACTURA: fechaEmision,
     ZARPE: fechaZarpe,
     ARRIBO: embarque.fechaArribo,
-    ENVIO_DOCUMENTOS: embarque.fechaEnvioDocumentos,
+    // Sin fecha de envío de documentos cargada → ETD + 7 días (2026-12-15).
+    ENVIO_DOCUMENTOS: fechaEnvioDocumentosEfectiva(embarque.fechaEnvioDocumentos, fechaZarpe),
   }
 
   const cuotas = cuotasPago.map((c, i) => {

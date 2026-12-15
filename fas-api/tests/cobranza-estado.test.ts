@@ -3,6 +3,7 @@ import {
   calcularVencimiento,
   construirCuotasDesdeCondicion,
   cuotaParaDte,
+  fechaEnvioDocumentosEfectiva,
   derivarEstadoCobranza,
   derivarEstadoCuota,
   distribuirEnCuotas,
@@ -250,5 +251,18 @@ describe('cuotaParaDte (MntPagos del DTE)', () => {
     const r = cuotaParaDte({ numeroCuota: 1, fechaReferencia: 'ENVIO_DOCUMENTOS', plazoDias: 30, fechaVencimiento: null }, fechaDoc)
     expect(r).toEqual({ glosa: 'Cuota 1: 30 días desde Envío Docs', fechaVencimiento: '2027-01-14' })
     expect(r.glosa.length).toBeLessThanOrEqual(40)
+  })
+})
+
+describe('fechaEnvioDocumentosEfectiva', () => {
+  it('usa la fecha cargada si existe', () => {
+    const f = new Date('2027-01-10T00:00:00Z')
+    expect(fechaEnvioDocumentosEfectiva(f, new Date('2027-01-01T00:00:00Z'))).toBe(f)
+  })
+  it('sin fecha cargada → ETD + 7 días', () => {
+    expect(fechaEnvioDocumentosEfectiva(null, new Date('2027-01-01T00:00:00Z'))?.toISOString().slice(0, 10)).toBe('2027-01-08')
+  })
+  it('sin fecha ni ETD → null', () => {
+    expect(fechaEnvioDocumentosEfectiva(null, null)).toBeNull()
   })
 })

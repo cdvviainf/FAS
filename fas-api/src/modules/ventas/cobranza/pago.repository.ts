@@ -9,6 +9,7 @@ import { esFacturaTimbrada } from './sii-estado.js'
 import {
   derivarEstadoCobranza,
   distribuirEnCuotas,
+  fechaEnvioDocumentosEfectiva,
   inicioDeHoy,
   planRefresco,
   sumarMontos,
@@ -646,7 +647,8 @@ type EmbarqueFechas = {
 // desde 2026-11-13).
 function fechasBase(fechaDocumento: Date | null, fechaEmision: Date | null, emb: EmbarqueFechas): FechasBase {
   const zarpe = emb ? (emb.reservaManual ? emb.fechaZarpeManual : emb.solicitudReserva?.fechaZarpe ?? null) : null
-  return { FACTURA: fechaDocumento ?? fechaEmision ?? null, ZARPE: zarpe, ARRIBO: emb?.fechaArribo ?? null, ENVIO_DOCUMENTOS: emb?.fechaEnvioDocumentos ?? null }
+  // Sin fecha de envío de documentos cargada → ETD + 7 días (2026-12-15).
+  return { FACTURA: fechaDocumento ?? fechaEmision ?? null, ZARPE: zarpe, ARRIBO: emb?.fechaArribo ?? null, ENVIO_DOCUMENTOS: fechaEnvioDocumentosEfectiva(emb?.fechaEnvioDocumentos, zarpe) }
 }
 
 // Refresca UNA factura bajo su advisory lock (serializa con los pagos, FAS-COB-
