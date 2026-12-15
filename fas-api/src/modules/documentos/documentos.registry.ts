@@ -69,6 +69,7 @@ import { ProformaProductorV4 } from './templates/proforma-productor/v4/index.js'
 import { ProformaMaterialV4 } from './templates/proforma-material/v4/index.js'
 import { DocumentoManualV3 } from './templates/documento-manual/v3/index.js'
 import { OrdenCompraV4 } from './templates/orden-compra/v4/index.js'
+import { OrdenCompraV5 } from './templates/orden-compra/v5/index.js'
 import { InstructivoEmbalajeV3 } from './templates/instructivo-embalaje/v3/index.js'
 import { SolicitudInspeccionV4 } from './templates/solicitud-inspeccion/v4/index.js'
 import { CierreComercialV6 } from './templates/cierre-comercial/v6/index.js'
@@ -170,9 +171,10 @@ export const DOCUMENT_REGISTRY: DocumentRegistry = {
     // + hoja de Términos por empresa + numeración de páginas. v1/v2 se
     // conservan para reimpresiones de OC ya emitidas con esa versión (regla de
     // versionado, Etapa 4 §4).
-    plantillaActual: 'v4',
+    plantillaActual: 'v5',
     // v4 (2026-11-30): título del documento en la banda, en lugar de la imagen de la especie.
-    plantillas: { v1: OrdenCompraV1, v2: OrdenCompraV2, v3: OrdenCompraV3, v4: OrdenCompraV4 },
+    // v5 (2026-12-15): "OV: {folio}" del Cierre Comercial bajo el N° de OC.
+    plantillas: { v1: OrdenCompraV1, v2: OrdenCompraV2, v3: OrdenCompraV3, v4: OrdenCompraV4, v5: OrdenCompraV5 },
     pagina: { formato: 'A4', orientacion: 'portrait', margen: '10mm 10mm 14mm' },
     itemMenu: 'COMPRAS_OC',
     controlCopia: true,

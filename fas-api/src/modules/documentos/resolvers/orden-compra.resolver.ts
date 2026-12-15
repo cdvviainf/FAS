@@ -185,6 +185,7 @@ export async function resolverOrdenCompra(id: number, empresaId: number, opcione
     firmaCompradorDataUri: firmaComprador,
     terminos,
     numero: oc.numero,
+    notaVentaFolio: oc.notaVenta ? String(oc.notaVenta.folio) : null,
     modalidad: oc.modalidad,
     fecha: oc.fecha.toISOString(),
     responsable: oc.responsable?.nombre ?? null,

@@ -43,6 +43,9 @@ export const ordenCompraPdfPayloadSchema = z.object({
     nota: z.string().nullable(),
   }).nullable(),
   numero: z.string(),
+  // v5 (2026-12-15): folio del Cierre Comercial de origen ("OV: 38" bajo el
+  // N° de OC). Opcional para que payloads de versiones previas sigan validando.
+  notaVentaFolio: z.string().nullable().optional(),
   // Modalidad de compra (2026-10-23): CAJAS o GRANEL — la plantilla elige las
   // columnas del detalle según esto.
   modalidad: z.enum(['CAJAS', 'GRANEL']),

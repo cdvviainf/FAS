@@ -104,6 +104,10 @@ export function CabeceraTitulo(props: {
   textoBorrador: string
   textoCopia: string
   compacta?: boolean // hojas siguientes (ej. Términos de la OC): banda más baja
+  // Línea de referencia bajo N° | fecha (2026-12-15, OC v5: "OV: 38"), 2 pt
+  // menor que el número y sin negrita. Opcional: las plantillas que no la pasan
+  // se renderizan igual que antes.
+  referencia?: string | null
 }) {
   return (
     <header className={`oc4-cab${props.compacta ? ' oc4-cab--compacta' : ''}`}>
@@ -114,6 +118,7 @@ export function CabeceraTitulo(props: {
           <strong>{props.etiquetaNumero} {props.numero}</strong> <span className='oc4-sep'>|</span>{' '}
           {props.etiquetaFecha ? `${props.etiquetaFecha}: ` : ''}{props.fecha}
         </div>
+        {props.referencia ? <div className='oc4-cab-ref'>{props.referencia}</div> : null}
         {props.subtitulo ? <div className='oc4-cab-subtitulo'>{props.subtitulo}</div> : null}
         {props.marca ? (
           <div className='oc4-cab-estado'>

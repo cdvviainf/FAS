@@ -155,6 +155,7 @@ export const cabeceraTituloCss = `
   .oc4-cab-titulo { font-size: 20pt; font-weight: 800; letter-spacing: 0.3pt; line-height: 1.1; text-transform: uppercase; }
   .oc4-cab-numero { font-size: 11pt; margin-top: 1mm; }
   .oc4-sep { color: ${BORDE}; margin: 0 2mm; }
+  .oc4-cab-ref { font-size: 9pt; font-weight: 400; margin-top: 0.5mm; }
   .oc4-cab-subtitulo { font-size: 10pt; letter-spacing: 1.2pt; margin-top: 0.5mm; }
   .oc4-cab-estado { margin-top: 1.5mm; }
   .oc4-cab .oc3-estado { display: inline-flex; align-items: center; gap: 1.5mm; padding: 1.2mm 4mm; border-radius: 1.8mm; font-weight: 800; font-size: 9pt; letter-spacing: 0.4pt; background: #D3E2F0; color: ${AZUL}; white-space: nowrap; }
