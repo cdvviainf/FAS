@@ -4,7 +4,7 @@ import { NotFoundError, ValidationError } from '../../../shared/errors.js'
 import { logger } from '../../../lib/logger.js'
 import { encolarSeguimientoSii } from './dte-seguimiento-sii.queue.js'
 import { siguienteCodigo } from '../../config/prefijos-codigo/prefijos-codigo.service.js'
-import { construirCuotasDesdeCondicion, derivarEstadoCobranza, inicioDeHoy } from './cobranza-estado.js'
+import { construirCuotasDesdeCondicion, cuotaParaDte, derivarEstadoCobranza, inicioDeHoy } from './cobranza-estado.js'
 import * as ncService from './nota-credito.service.js'
 import * as dteService from '../../finanzas/facturacion/dte-emitidos.service.js'
 import * as dteRepo from '../../finanzas/facturacion/dte-emitidos.repository.js'
@@ -597,12 +597,9 @@ async function enviarBorradorSiiInterno(id: number, userId: string) {
     observaciones: glosaDteNacional(condicionSii.etiqueta, factura.observaciones),
     // Fecha de vencimiento y cuotas al SII (2026-11-09): mismas cuotas que se
     // generan al firmar (Condición de Pago, referencia FACTURA = fecha del
-    // documento); las de zarpe/arribo/envío sin fecha conocida no se informan.
-    cuotas: cuotasDte.map((c) => ({
-      glosa: `Cuota ${c.numeroCuota}`,
-      fechaVencimiento: c.fechaVencimiento ? c.fechaVencimiento.toISOString().slice(0, 10) : null,
-      monto: Math.round(c.montoCuota),
-    })),
+    // documento); las de zarpe/arribo/envío sin fecha conocida salen con
+    // FchPago estimada y la regla real en la glosa (cuotaParaDte, 2026-12-15).
+    cuotas: cuotasDte.map((c) => ({ ...cuotaParaDte(c, factura.fechaDocumento ?? new Date()), monto: c.montoCuota })),
     // Condición de pago (2026-11-11): Contado si vence el mismo día de la emisión.
     fmaPago: condicionSii.fmaPago,
     // Proforma a Productor: sin MntPagos, solo FchVenc (2026-11-11).

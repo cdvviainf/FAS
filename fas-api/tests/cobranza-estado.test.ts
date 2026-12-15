@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   calcularVencimiento,
   construirCuotasDesdeCondicion,
+  cuotaParaDte,
   derivarEstadoCobranza,
   derivarEstadoCuota,
   distribuirEnCuotas,
@@ -235,5 +236,19 @@ describe('planRefresco (Ciclo 3 — CB6/CB14/CB15/D7)', () => {
     // fecha no cambia (FACTURA+0 = 1-oct), estado sigue PARCIAL → sin updates.
     expect(cuotaUpdates).toHaveLength(0)
     expect(estadoCobranza).toBe('PARCIAL')
+  })
+})
+
+describe('cuotaParaDte (MntPagos del DTE)', () => {
+  const fechaDoc = new Date('2026-12-15T00:00:00Z')
+  it('usa el vencimiento real cuando la fecha de referencia existe', () => {
+    expect(
+      cuotaParaDte({ numeroCuota: 2, fechaReferencia: 'FACTURA', plazoDias: 43, fechaVencimiento: new Date('2027-01-27T00:00:00Z') }, fechaDoc),
+    ).toEqual({ glosa: 'Cuota 2', fechaVencimiento: '2027-01-27' })
+  })
+  it('sin fecha de referencia: FchPago estimada (documento + plazo) y la regla en la glosa', () => {
+    const r = cuotaParaDte({ numeroCuota: 1, fechaReferencia: 'ENVIO_DOCUMENTOS', plazoDias: 30, fechaVencimiento: null }, fechaDoc)
+    expect(r).toEqual({ glosa: 'Cuota 1: 30 días desde Envío Docs', fechaVencimiento: '2027-01-14' })
+    expect(r.glosa.length).toBeLessThanOrEqual(40)
   })
 })

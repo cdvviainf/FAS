@@ -212,3 +212,31 @@ export function construirCuotasDesdeCondicion(
   }
   return cuotas
 }
+
+// ─── Cuota → IdDoc.MntPagos del DTE (2026-12-15) ─────────────────────────────
+// El SII exige FchPago en cada MntPagos, pero al emitir casi nunca se conocen
+// las fechas de zarpe, arribo o envío de documentos: antes esas cuotas se
+// omitían y el DTE informaba solo una parte del total. Ahora toda cuota sale:
+// si su fecha de referencia aún no existe, FchPago = fecha del documento +
+// plazo (estimada) y GlosaPagos dice de qué fecha cuenta realmente. Solo afecta
+// al XML; la cuota persistida en cobranza conserva su vencimiento real (null
+// hasta que se conozca la fecha).
+const ETIQUETA_REFERENCIA_DTE: Record<FechaReferenciaPago, string> = {
+  FACTURA: 'Factura',
+  ZARPE: 'Zarpe',
+  ARRIBO: 'Arribo',
+  ENVIO_DOCUMENTOS: 'Envío Docs',
+}
+const MAX_GLOSA_PAGOS_SII = 40
+
+export function cuotaParaDte(
+  c: { numeroCuota: number; fechaReferencia: FechaReferenciaPago; plazoDias: number; fechaVencimiento: Date | null },
+  fechaDocumento: Date,
+): { glosa: string; fechaVencimiento: string } {
+  const estimada = c.fechaVencimiento == null
+  const fecha = c.fechaVencimiento ?? new Date(fechaDocumento.getTime() + c.plazoDias * DIA_MS)
+  const glosa = estimada
+    ? `Cuota ${c.numeroCuota}: ${c.plazoDias} días desde ${ETIQUETA_REFERENCIA_DTE[c.fechaReferencia]}`
+    : `Cuota ${c.numeroCuota}`
+  return { glosa: glosa.slice(0, MAX_GLOSA_PAGOS_SII), fechaVencimiento: fecha.toISOString().slice(0, 10) }
+}

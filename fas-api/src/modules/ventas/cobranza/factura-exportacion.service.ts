@@ -12,7 +12,7 @@ import { esFacturaTimbrada, esFacturaConDocumentoDescargable, esFacturaConsultab
 import { mapFacturaExportacionA110, type LineaFacturaExportacion, type ReferenciaFacturaExportacion } from '../../finanzas/facturacion/mappers/factura-exportacion.mapper.js'
 import { obtenerTipoCambio } from '../../finanzas/facturacion/tipo-cambio.adapter.js'
 import { factorFob, resolverFleteSeguro, totalClausula, unitarioFob } from './clausula-flete-seguro.js'
-import { derivarEstadoCobranza, inicioDeHoy } from './cobranza-estado.js'
+import { cuotaParaDte, derivarEstadoCobranza, inicioDeHoy } from './cobranza-estado.js'
 import * as ncService from './nota-credito.service.js'
 import { descripcionLinea, type Idioma } from './descripcion-idioma.js'
 import * as repo from './factura-exportacion.repository.js'
@@ -865,11 +865,9 @@ export async function construirPayloadDte(
     // Programación de pagos del cliente → IdDoc.MntPagos (cuotasDte calculadas
     // arriba). Vencimiento = fecha de referencia + plazoDias; solo las que tienen
     // vencimiento se emiten (FchPago es obligatorio dentro del bloque).
-    cuotas: cuotasDte.map((c) => ({
-      glosa: `Cuota ${c.numeroCuota}`,
-      fechaVencimiento: c.fechaVencimiento ? c.fechaVencimiento.toISOString().slice(0, 10) : null,
-      monto: c.montoCuota,
-    })),
+    // Cuotas sin fecha de referencia conocida (zarpe/arribo/envío docs) salen
+    // con FchPago estimada y la regla real en la glosa (cuotaParaDte).
+    cuotas: cuotasDte.map((c) => ({ ...cuotaParaDte(c, fechaDocumento), monto: c.montoCuota })),
     referencias,
     // Glosa del documento → IdDoc.TermPagoGlosa (forma de pago + tipo de
     // cambio + observaciones; el PDF del SII no imprime FmaPago ni TpoCambio).
