@@ -139,8 +139,13 @@ export async function generarFormatoBase(t: TemplateParaFormato, opts?: FormatoB
       // Opciones del dropdown: un valor único (precarga) o varios. El valor único
       // ADEMÁS se escribe en cada fila; en ambos casos se pone el dropdown para
       // que la celda quede validada (no editable a un valor inválido).
+      // Precarga + opciones a la vez (2026-12-15, Packing de la Recepción): se
+      // escribe la precarga y el dropdown ofrece la lista completa (la precarga
+      // se agrega a la lista si no venía).
       const esPrecarga = g.precarga != null && g.precarga !== ''
-      const opciones = esPrecarga ? [g.precarga as string] : (g.opciones ?? [])
+      const opciones = g.opciones && g.opciones.length > 0
+        ? (esPrecarga && !g.opciones.includes(g.precarga as string) ? [g.precarga as string, ...g.opciones] : g.opciones)
+        : esPrecarga ? [g.precarga as string] : []
       if (opciones.length === 0) continue
 
       if (esPrecarga) {

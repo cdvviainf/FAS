@@ -368,6 +368,7 @@ function construirGuiaOc(
   oc: OcParaFormato,
   planta: PlantaParaFormato,
   notas: NotasParaFormato,
+  packings: string[],
 ): Record<string, GuiaOcCampo> {
   const guia: Record<string, GuiaOcCampo> = {}
   const set = (campo: string, valores: string[]) => {
@@ -410,10 +411,14 @@ function construirGuiaOc(
   guia.COMPLETO = { opciones: ['SI', 'NO'] }
   // Fecha de embalaje formateada como fecha (#6).
   guia.FECHA_EMBALAJE = { formatoFecha: true }
-  // Packing: si la planta de la Recepción también es PACKING → "CSP - Nombre"
-  // (#7); si no, se deja en blanco. El match de carga es por el CSP.
-  if (planta && planta.tipos.includes('PACKING') && planta.csp) {
-    guia.PACKING = { precarga: `${planta.csp} - ${planta.descripcion || planta.razonSocial}` }
+  // Packing: dropdown con TODOS los Packing activos (2026-12-15) para que el
+  // usuario no lo escriba; si la planta de la Recepción también es PACKING, se
+  // precarga su "CSP - Nombre" (#7). El match de carga es por el CSP.
+  const precargaPacking = planta && planta.tipos.includes('PACKING') && planta.csp
+    ? `${planta.csp} - ${planta.descripcion || planta.razonSocial}`
+    : undefined
+  if (packings.length > 0 || precargaPacking) {
+    guia.PACKING = { ...(precargaPacking ? { precarga: precargaPacking } : {}), opciones: packings }
   }
   return guia
 }
@@ -431,14 +436,15 @@ export async function generarFormatoBaseOc(
   if (template.tipo !== 'RECEPCION') {
     throw new ValidationError('El template de carga seleccionado no es de tipo Recepción')
   }
-  const [oc, planta, notas] = await Promise.all([
+  const [oc, planta, notas, packings] = await Promise.all([
     repo.getOrdenCompraParaFormatoBase(ordenCompraId),
     plantaId ? repo.getPlantaParaFormatoBase(plantaId) : Promise.resolve(null),
     repo.getNotasParaFormatoBase(),
+    repo.getPackingsParaFormatoBase(),
   ])
   if (!oc) throw new NotFoundError('Orden de Compra', String(ordenCompraId))
   const filasSeguras = Math.min(Math.max(1, Math.trunc(filas)), MAX_FILAS_FORMATO_OC)
-  const guia = construirGuiaOc(oc, planta, notas)
+  const guia = construirGuiaOc(oc, planta, notas, packings)
   const buffer = await generarFormatoBase(template as Parameters<typeof generarFormatoBase>[0], {
     filas: filasSeguras,
     guia,

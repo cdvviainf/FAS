@@ -588,6 +588,21 @@ export async function getPlantaParaFormatoBase(plantaId: number) {
   })
 }
 
+// Packings activos (2026-12-15): alimentan el dropdown de la columna Packing del
+// formato base. Rótulo "CSP - Nombre" (lo que matchea findPackingByTexto por
+// CSP); sin CSP, solo el nombre (matchea por descripción/razón social).
+export async function getPackingsParaFormatoBase() {
+  const packings = await prisma.entidad.findMany({
+    where: { eliminadoEn: null, activo: true, tipos: { has: 'PACKING' } },
+    select: { descripcion: true, razonSocial: true, csp: true },
+  })
+  const rotulos = packings.map((p) => {
+    const nombre = p.descripcion || p.razonSocial
+    return p.csp ? `${p.csp} - ${nombre}` : nombre
+  })
+  return [...new Set(rotulos.filter((r): r is string => !!r?.trim()))].sort((a, b) => a.localeCompare(b))
+}
+
 // Notas de Calidad/Condición activas (2026-10-14): alimentan los dropdowns del
 // formato base (validadas contra la lista del maestro).
 export async function getNotasParaFormatoBase() {
