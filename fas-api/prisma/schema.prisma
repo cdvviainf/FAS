@@ -2834,6 +2834,10 @@ model Movimiento {
   bodegaDestinoId  Int?
   bodegaDestino    Bodega?        @relation("MovDestino", fields: [empresaId, bodegaDestinoId], references: [empresaId, id])
   guiaReferencia   String?
+  // Observación libre de la cabecera (2026-12-15). Editable también con el
+  // movimiento CONFIRMADO, igual que fechaMovimiento y guiaReferencia (ver
+  // editarCabeceraConfirmado).
+  observacion      String?
 
   // Datos de transporte — requeridos si tipoMovimiento.emiteDTE = true (R10)
   transporteEntidadId Int?

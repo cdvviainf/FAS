@@ -6,7 +6,7 @@ import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import { ValidationError } from '../../../shared/errors.js'
 import { LOCK_NAMESPACE_MOVIMIENTO_PROCESO, LOCK_NAMESPACE_ORDEN_COMPRA_MATERIAL_PROCESO, LOCK_NAMESPACE_SALDO_TERCERO_ENTIDAD } from '../../../shared/advisory-locks.js'
 import * as ocRepo from '../ordenes-compra/ordenes-compra.repository.js'
-import type { MovimientoCreateInput, MovimientoDetalleInput, MovimientoListFilters, MovimientoUpdateInput } from './movimientos.types.js'
+import type { MovimientoCabeceraConfirmadoInput, MovimientoCreateInput, MovimientoDetalleInput, MovimientoListFilters, MovimientoUpdateInput } from './movimientos.types.js'
 
 const includeDetalle = {
   tipoMovimiento: {
@@ -171,6 +171,28 @@ export async function updateMovimientoHeader(id: number, data: MovimientoUpdateI
         ...(horaEstimadaLlegada !== undefined
           ? { horaEstimadaLlegada: horaEstimadaLlegada ? new Date(horaEstimadaLlegada) : null }
           : {}),
+      },
+      include: includeDetalle,
+    })
+  })
+}
+
+// Cabecera de un movimiento CONFIRMADO (2026-12-15): solo fecha, guía de
+// referencia y observación. Bajo el mismo lock de proceso que confirmar/editar;
+// re-verifica el estado dentro de la transacción. La auditoría (EDITAR con
+// antes/después) la registra la extensión de Prisma.
+export async function updateCabeceraConfirmado(id: number, data: MovimientoCabeceraConfirmadoInput) {
+  const { fechaMovimiento, ...resto } = data
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_MOVIMIENTO_PROCESO}::int, ${id}::int)`
+    const actual = await tx.movimiento.findFirst({ where: { id, eliminadoEn: null }, select: { estado: true } })
+    if (!actual) throw new ValidationError('El movimiento ya no existe')
+    if (actual.estado !== 'CONFIRMADO') throw new ValidationError('El movimiento no está confirmado: edítalo desde el formulario normal')
+    return tx.movimiento.update({
+      where: { id },
+      data: {
+        ...resto,
+        ...(fechaMovimiento !== undefined ? { fechaMovimiento: new Date(fechaMovimiento) } : {}),
       },
       include: includeDetalle,
     })

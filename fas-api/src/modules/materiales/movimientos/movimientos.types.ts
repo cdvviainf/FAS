@@ -24,6 +24,7 @@ export interface MovimientoUpdateInput {
   bodegaOrigenId?: number | null
   bodegaDestinoId?: number | null
   guiaReferencia?: string | null
+  observacion?: string | null
   transporteEntidadId?: number | null
   choferRut?: string | null
   choferNombre?: string | null
@@ -45,4 +46,10 @@ export interface MovimientoListFilters {
   elegibleProforma?: boolean
   page?: number
   limit?: number
+}
+
+export interface MovimientoCabeceraConfirmadoInput {
+  fechaMovimiento?: string
+  guiaReferencia?: string | null
+  observacion?: string | null
 }

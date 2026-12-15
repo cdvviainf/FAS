@@ -11,7 +11,7 @@ import { StockInsuficienteError } from './movimientos.repository.js'
 import * as dteRepo from '../../finanzas/facturacion/dte-emitidos.repository.js'
 import * as dteService from '../../finanzas/facturacion/dte-emitidos.service.js'
 import { mapMovimientoAGuiaDespachoTemporal } from '../../finanzas/facturacion/mappers/movimiento.mapper.js'
-import type { MovimientoCreateInput, MovimientoDetalleInput, MovimientoListFilters, MovimientoUpdateInput } from './movimientos.types.js'
+import type { MovimientoCabeceraConfirmadoInput, MovimientoCreateInput, MovimientoDetalleInput, MovimientoListFilters, MovimientoUpdateInput } from './movimientos.types.js'
 
 export async function listarMovimientos(filters: MovimientoListFilters) {
   const { data, total } = await repo.listMovimientos(filters)
@@ -627,6 +627,27 @@ export async function emitirGuiaDespachoDteTemporal(movimientoId: number, usuari
     rutReceptor: receptor.rut,
     creadoPor: usuario,
   })
+}
+
+// Cabecera editable con el movimiento CONFIRMADO (2026-12-15): fecha, guía de
+// referencia y observación. Los saldos no cambian (el PMP ya se aplicó al
+// confirmar); la fecha solo reordena el Kardex. Resguardo: si la Guía de
+// Despacho DTE 52 del movimiento ya está timbrada (GENERADO), la fecha no se
+// cambia — el documento tributario quedó con la original.
+export async function editarCabeceraConfirmado(id: number, body: MovimientoCabeceraConfirmadoInput) {
+  const movimiento = await obtenerMovimiento(id)
+  if (movimiento.estado !== 'CONFIRMADO') {
+    throw new ValidationError('El movimiento no está confirmado: edítalo desde el formulario normal')
+  }
+  const cambiaFecha = body.fechaMovimiento !== undefined
+    && new Date(body.fechaMovimiento).getTime() !== new Date(movimiento.fechaMovimiento).getTime()
+  if (cambiaFecha) {
+    const guia = await dteService.obtenerDocumentoDte(ORIGEN_TIPO_GUIA_DESPACHO, id)
+    if (guia?.estado === 'GENERADO') {
+      throw new ValidationError('La Guía de Despacho DTE del movimiento ya está timbrada: la fecha del movimiento no se puede cambiar')
+    }
+  }
+  return repo.updateCabeceraConfirmado(id, { ...body, ...(cambiaFecha ? {} : { fechaMovimiento: undefined }) })
 }
 
 export async function obtenerGuiaDespachoDte(movimientoId: number) {

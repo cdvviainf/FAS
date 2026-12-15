@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -65,6 +66,7 @@ interface HeaderFields {
   bodegaOrigenId: number | null
   bodegaDestinoId: number | null
   guiaReferencia: string
+  observacion: string
   transporteEntidadId: number | null
   choferRut: string
   choferNombre: string
@@ -82,6 +84,7 @@ const HEADER_EMPTY: HeaderFields = {
   bodegaOrigenId: null,
   bodegaDestinoId: null,
   guiaReferencia: '',
+  observacion: '',
   transporteEntidadId: null,
   choferRut: '',
   choferNombre: '',
@@ -222,6 +225,7 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
       bodegaOrigenId: movimiento.bodegaOrigenId,
       bodegaDestinoId: movimiento.bodegaDestinoId,
       guiaReferencia: movimiento.guiaReferencia ?? '',
+      observacion: movimiento.observacion ?? '',
       transporteEntidadId: movimiento.transporteEntidadId,
       choferRut: movimiento.choferRut ?? '',
       choferNombre: movimiento.choferNombre ?? '',
@@ -284,6 +288,7 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
       bodegaOrigenId: fields.bodegaOrigenId,
       bodegaDestinoId: fields.bodegaDestinoId,
       guiaReferencia: fields.guiaReferencia.trim() || null,
+      observacion: fields.observacion.trim() || null,
       transporteEntidadId: fields.transporteEntidadId,
       choferRut: fields.choferRut.trim() || null,
       choferNombre: fields.choferNombre.trim() || null,
@@ -336,6 +341,23 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
       router.push('/dashboard/operaciones/movimientos')
     },
     onError: (e: Error) => toast.error(e.message || 'Error al actualizar la cabecera'),
+  })
+
+  // Movimiento CONFIRMADO (2026-12-15): solo fecha, guía de referencia y
+  // observación siguen editables (PATCH /cabecera). La fecha no cambia si la
+  // Guía DTE ya está timbrada (lo valida el backend).
+  const updateConfirmadoMutation = useMutation({
+    mutationFn: () => movimientosService.updateCabeceraConfirmado(movimientoId!, {
+      fechaMovimiento: toIsoLocal(true, fields.fechaMovimiento),
+      guiaReferencia: fields.guiaReferencia.trim() || null,
+      observacion: fields.observacion.trim() || null,
+    }),
+    onSuccess: () => {
+      toast.success('Cambios guardados')
+      queryClient.invalidateQueries({ queryKey: movimientosKeys.detail(movimientoId!) })
+      queryClient.invalidateQueries({ queryKey: movimientosKeys.all })
+    },
+    onError: (e: Error) => toast.error(e.message || 'Error al guardar los cambios'),
   })
 
   const deleteMutation = useMutation({
@@ -519,7 +541,7 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
           {ESTADO_MOVIMIENTO_LABELS[movimiento.estado]}
         </Badge>
         {soloLectura && movimiento.estado === 'CONFIRMADO' && (
-          <span className='text-muted-foreground text-xs'>Confirmado — ya aplicó su efecto en el saldo, no se puede editar.</span>
+          <span className='text-muted-foreground text-xs'>Confirmado — ya aplicó su efecto en el saldo. Solo se pueden editar la fecha, la guía de referencia y la observación.</span>
         )}
         {movimiento.ordenCompraMaterialId && (
           <Button asChild type='button' variant='link' size='sm' className='h-auto p-0 text-xs'>
@@ -547,12 +569,13 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
         )}
       </div>
 
-      <fieldset disabled={soloLectura} className='m-0 space-y-6 border-0 p-0'>
+      <div className='space-y-6'>
         <Card>
           <CardHeader>
             <CardTitle>Movimiento — {movimiento.tipoMovimiento.descripcion} ({movimiento.tipoMovimiento.clase})</CardTitle>
           </CardHeader>
           <CardContent className='space-y-4'>
+            <fieldset disabled={soloLectura} className='contents'>
             {esEntrada && (
               <div className='space-y-1.5'>
                 <Label>
@@ -606,6 +629,10 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
               </div>
             )}
 
+            </fieldset>
+
+            {/* Editables también con el movimiento CONFIRMADO (2026-12-15). */}
+            <fieldset disabled={!puedeEscribir} className='contents'>
             <div className='grid grid-cols-2 gap-3'>
               <div className='space-y-1.5'>
                 <Label>Fecha de movimiento <span className='text-destructive'>*</span></Label>
@@ -616,6 +643,23 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
                 <Input value={fields.guiaReferencia} onChange={(e) => setFields((f) => ({ ...f, guiaReferencia: e.target.value }))} />
               </div>
             </div>
+            <div className='space-y-1.5'>
+              <Label>Observación</Label>
+              <Textarea
+                value={fields.observacion}
+                maxLength={1000}
+                rows={2}
+                onChange={(e) => setFields((f) => ({ ...f, observacion: e.target.value }))}
+              />
+            </div>
+            {movimiento.estado === 'CONFIRMADO' && puedeEscribir && (
+              <Button onClick={() => updateConfirmadoMutation.mutate()} isLoading={updateConfirmadoMutation.isPending} variant='outline'>
+                Guardar cambios
+              </Button>
+            )}
+            </fieldset>
+
+            <fieldset disabled={soloLectura} className='contents'>
 
             <div className='grid grid-cols-2 gap-3'>
               {(tipoMovimiento?.clase === 'SALIDA' || tipoMovimiento?.clase === 'TRASLADO') && (
@@ -689,12 +733,15 @@ export function MovimientoForm({ movimientoId }: MovimientoFormProps) {
               </div>
             )}
 
-            <Button onClick={() => updateMutation.mutate()} isLoading={updateMutation.isPending} variant='outline'>
-              Guardar cabecera
-            </Button>
+            {movimiento.estado !== 'CONFIRMADO' && (
+              <Button onClick={() => updateMutation.mutate()} isLoading={updateMutation.isPending} variant='outline'>
+                Guardar cabecera
+              </Button>
+            )}
+            </fieldset>
           </CardContent>
         </Card>
-      </fieldset>
+      </div>
 
       {/* Detalle fuera del fieldset: la plantilla (LECTURA) debe poder
           descargarse aunque el movimiento esté confirmado o el usuario sea de

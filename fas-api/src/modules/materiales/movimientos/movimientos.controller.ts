@@ -2,6 +2,7 @@ import type { FastifyRequest, FastifyReply } from 'fastify'
 import {
   movimientoCreateSchema,
   movimientoUpdateSchema,
+  movimientoCabeceraConfirmadoSchema,
   movimientoDetalleCreateSchema,
   movimientoDetalleUpdateSchema,
   movimientoParamsSchema,
@@ -38,6 +39,14 @@ export async function update(req: FastifyRequest, reply: FastifyReply) {
   const { id } = movimientoParamsSchema.parse(req.params)
   const body = movimientoUpdateSchema.parse(req.body)
   const movimiento = await service.actualizarMovimiento(id, body)
+  return reply.send({ data: movimiento })
+}
+
+// Cabecera de un movimiento CONFIRMADO (2026-12-15): fecha, guía, observación.
+export async function updateCabeceraConfirmado(req: FastifyRequest, reply: FastifyReply) {
+  const { id } = movimientoParamsSchema.parse(req.params)
+  const body = movimientoCabeceraConfirmadoSchema.parse(req.body)
+  const movimiento = await service.editarCabeceraConfirmado(id, body)
   return reply.send({ data: movimiento })
 }
 

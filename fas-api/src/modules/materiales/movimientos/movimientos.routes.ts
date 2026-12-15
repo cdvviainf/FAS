@@ -20,6 +20,8 @@ export async function movimientosRoutes(app: FastifyInstance) {
   app.get('/movimientos/:id', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.getById)
   app.post('/movimientos', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.create)
   app.patch('/movimientos/:id', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.update)
+  // Movimiento CONFIRMADO: solo fecha, guía de referencia y observación (2026-12-15).
+  app.patch('/movimientos/:id/cabecera', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.updateCabeceraConfirmado)
   app.delete('/movimientos/:id', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.remove)
   app.post('/movimientos/:id/detalle', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.addLinea)
   app.post('/movimientos/:id/detalle/lote', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.addLineasLote)

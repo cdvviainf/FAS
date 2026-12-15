@@ -18,6 +18,7 @@ export const movimientoUpdateSchema = z.object({
   bodegaOrigenId: z.number().int().positive().optional().nullable(),
   bodegaDestinoId: z.number().int().positive().optional().nullable(),
   guiaReferencia: z.string().max(100).trim().optional().nullable(),
+  observacion: z.string().max(1000).trim().optional().nullable(),
   transporteEntidadId: z.number().int().positive().optional().nullable(),
   choferRut: z.string().max(20).trim().optional().nullable(),
   choferNombre: z.string().max(150).trim().optional().nullable(),
@@ -28,6 +29,16 @@ export const movimientoUpdateSchema = z.object({
   // fechas puras del resto del sistema). No se acepta hora.
   horaSalida: z.string().date('Fecha de salida inválida (AAAA-MM-DD)').optional().nullable(),
   horaEstimadaLlegada: z.string().date('Fecha estimada de llegada inválida (AAAA-MM-DD)').optional().nullable(),
+})
+
+// Cabecera editable con el movimiento CONFIRMADO (2026-12-15): solo fecha,
+// guía de referencia y observación — no afectan saldos (el PMP ya se aplicó al
+// confirmar); la fecha reordena el Kardex.
+export const movimientoCabeceraConfirmadoSchema = z.object({
+  // Mismo formato que el PATCH de Borrador (ISO con offset o AAAA-MM-DD).
+  fechaMovimiento: z.string().datetime({ offset: true }).or(z.string().date()).optional(),
+  guiaReferencia: z.string().max(100).trim().optional().nullable(),
+  observacion: z.string().max(1000).trim().optional().nullable(),
 })
 
 export const movimientoDetalleLoteSchema = z.object({

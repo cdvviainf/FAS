@@ -54,6 +54,7 @@ export interface Movimiento {
   bodegaDestinoId: number | null
   bodegaDestino: { id: number; codigo: string; descripcion: string } | null
   guiaReferencia: string | null
+  observacion: string | null
   transporteEntidadId: number | null
   transporteEntidad: { id: number; codigo: string; descripcion: string; razonSocial: string } | null
   choferRut: string | null
@@ -84,6 +85,7 @@ export interface MovimientoUpdateInput {
   bodegaOrigenId?: number | null
   bodegaDestinoId?: number | null
   guiaReferencia?: string | null
+  observacion?: string | null
   transporteEntidadId?: number | null
   choferRut?: string | null
   choferNombre?: string | null
@@ -160,4 +162,11 @@ export interface MovimientoListFilters {
   elegibleProforma?: boolean
   page?: number
   limit?: number
+}
+
+// Movimiento CONFIRMADO (2026-12-15): PATCH /movimientos/:id/cabecera.
+export interface MovimientoCabeceraConfirmadoInput {
+  fechaMovimiento?: string
+  guiaReferencia?: string | null
+  observacion?: string | null
 }

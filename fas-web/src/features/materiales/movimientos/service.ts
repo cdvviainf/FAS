@@ -3,6 +3,7 @@ import type {
   Movimiento,
   MovimientoCreateInput,
   MovimientoUpdateInput,
+  MovimientoCabeceraConfirmadoInput,
   MovimientoDetalleInput,
   MovimientoDetalleItem,
   MovimientoListResponse,
@@ -34,6 +35,9 @@ export const movimientosService = {
   },
   async update(id: number, data: MovimientoUpdateInput): Promise<{ data: Movimiento }> {
     return api.patch(`materiales/movimientos/${id}`, { json: data }).json()
+  },
+  async updateCabeceraConfirmado(id: number, data: MovimientoCabeceraConfirmadoInput): Promise<{ data: Movimiento }> {
+    return api.patch(`materiales/movimientos/${id}/cabecera`, { json: data }).json()
   },
   async remove(id: number): Promise<void> {
     await api.delete(`materiales/movimientos/${id}`)
