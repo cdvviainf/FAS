@@ -242,7 +242,11 @@ export async function actualizarInstructivoHijo(req: FastifyRequest, reply: Fast
 // (Docs/webhook-fas.md) NO trae `empresaId` — es un payload 100% de AGL360,
 // no lo diseñamos nosotros — así que se extrae de acá antes de poder
 // resolver el tenant.
-const REGEX_REFERENCIA_FAS = /^AGL-(\d+)-\d+$/
+// Desde 2026-09-28 el sufijo es el N° de Embarque (`AGL-{empresaId}-{numeroInstructivo}`,
+// ver referenciaFasDe), que lleva letras y, con el prefijo de empresa
+// (2026-12-15: AGD-MA0001, LLC-MA0001), también guiones: solo se exige que
+// empiece con el empresaId numérico.
+const REGEX_REFERENCIA_FAS = /^AGL-(\d+)-.+$/
 
 // Webhook AGL360 -> FAS: sin sesión de usuario (autenticado por firma HMAC,
 // ver embarques.routes.ts/auth-guard.ts). Se extrae `empresaId` de
