@@ -1,4 +1,4 @@
-// v5 (2026-12-15): copia de v4 + línea "OV: {folio}" del Cierre Comercial de
+// v5 (2026-12-15): copia de v4 + línea "ORDEN DE VENTA: {folio}" del Cierre Comercial de
 // origen bajo el N° de OC (2 pt menor, sin negrita). v4 y anteriores quedan
 // congeladas para reimpresiones (Etapa 4 §8).
 // v4 (2026-11-30): copia de v3 con el TÍTULO EN LA BANDA (EncabezadoTitulo): el
@@ -21,7 +21,7 @@ type Idioma = 'ES' | 'EN'
 
 const T = {
   ES: {
-    titulo: 'ORDEN DE COMPRA', numero: 'N°', emision: 'Fecha de emisión', ov: 'OV',
+    titulo: 'ORDEN DE COMPRA', numero: 'N°', emision: 'Fecha de emisión', ov: 'ORDEN DE VENTA',
     comprador: 'COMPRADOR', proveedor: 'PROVEEDOR / PRODUCTOR', rut: 'RUT', direccion: 'Dirección',
     contacto: 'Contacto', telefono: 'Teléfono', email: 'Email',
     condiciones: 'CONDICIONES DE COMPRA', formaPago: 'Forma de pago', moneda: 'Moneda', incoterm: 'Incoterm',
@@ -44,7 +44,7 @@ const T = {
     respOpc: { PRODUCTOR: 'Productor', EXPORTADORA: 'Exportadora' } as Record<string, string>,
   },
   EN: {
-    titulo: 'PURCHASE ORDER', numero: 'No.', emision: 'Issue Date', ov: 'SO',
+    titulo: 'PURCHASE ORDER', numero: 'No.', emision: 'Issue Date', ov: 'SALES ORDER',
     comprador: 'BUYER', proveedor: 'SUPPLIER / PRODUCER', rut: 'RUT', direccion: 'Address',
     contacto: 'Contact', telefono: 'Phone', email: 'Email',
     condiciones: 'PURCHASE TERMS', formaPago: 'Payment Method', moneda: 'Currency', incoterm: 'Incoterm',
