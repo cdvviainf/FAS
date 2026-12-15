@@ -817,22 +817,37 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
             {fields.origen === 'CIERRE' && (
               <div className='space-y-1.5'>
                 <Label>Cierre Comercial</Label>
-                <Select
-                  value={fields.notaVentaId ? String(fields.notaVentaId) : ''}
-                  disabled={tieneLineasDeCierre}
-                  onValueChange={(v) => {
-                    // Mercado (2026-11-09): se toma del Cierre elegido (el backend lo impone igual).
-                    const nv = (notasVentaData?.data ?? []).find((x) => x.id === Number(v))
-                    setFields((f) => ({ ...f, notaVentaId: Number(v), destinoMercadoId: nv?.mercado?.id ?? f.destinoMercadoId }))
-                  }}
-                >
-                  <SelectTrigger><SelectValue placeholder='Seleccionar...' /></SelectTrigger>
-                  <SelectContent>
-                    {(notasVentaData?.data ?? []).map((nv) => (
-                      <SelectItem key={nv.id} value={String(nv.id)}>Folio {nv.folio}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className='flex items-center gap-2'>
+                  <Select
+                    value={fields.notaVentaId ? String(fields.notaVentaId) : ''}
+                    disabled={tieneLineasDeCierre}
+                    onValueChange={(v) => {
+                      // Mercado (2026-11-09): se toma del Cierre elegido (el backend lo impone igual).
+                      const nv = (notasVentaData?.data ?? []).find((x) => x.id === Number(v))
+                      setFields((f) => ({ ...f, notaVentaId: Number(v), destinoMercadoId: nv?.mercado?.id ?? f.destinoMercadoId }))
+                    }}
+                  >
+                    <SelectTrigger><SelectValue placeholder='Seleccionar...' /></SelectTrigger>
+                    <SelectContent>
+                      {(notasVentaData?.data ?? []).map((nv) => (
+                        <SelectItem key={nv.id} value={String(nv.id)}>Folio {nv.folio}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {/* Preview del Cierre (2026-12-15): apenas se elige, sin esperar a grabar la OC. */}
+                  {fields.notaVentaId && (() => {
+                    const folio = (notasVentaData?.data ?? []).find((x) => x.id === fields.notaVentaId)?.folio
+                    return (
+                      <BotonVerPdf
+                        key={fields.notaVentaId}
+                        tipo='cierre-comercial'
+                        id={fields.notaVentaId}
+                        titulo={`Cierre Comercial ${folio ?? fields.notaVentaId}`}
+                        etiqueta='Ver Cierre'
+                      />
+                    )
+                  })()}
+                </div>
                 {errors.notaVentaId && <p className='text-xs text-destructive'>{errors.notaVentaId}</p>}
               </div>
             )}
