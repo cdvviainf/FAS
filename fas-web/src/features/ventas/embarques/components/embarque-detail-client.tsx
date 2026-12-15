@@ -12,6 +12,7 @@ import { GenerarInstructivosTab } from './generar-instructivos-tab'
 import { ReservaInfoBaseCard } from './reserva-info-base-card'
 import { Icons } from '@/components/icons'
 import { formatFechaCorta } from '@/lib/format'
+import { BotonVerPdf } from '@/features/documentos/components/boton-ver-pdf'
 
 export function EmbarqueDetailClient({ embarqueId }: { embarqueId: number }) {
   const searchParams = useSearchParams()
@@ -31,9 +32,10 @@ export function EmbarqueDetailClient({ embarqueId }: { embarqueId: number }) {
       <div className='max-w-[70rem] space-y-4'>
         <div>
           <h2 className='text-xl font-semibold'>Embarque {embarque.numeroInstructivo}</h2>
-          <p className='text-sm text-muted-foreground'>
-            Cierre Comercial Folio {embarque.notaVenta.folio}
-          </p>
+          <div className='flex items-center gap-2'>
+            <p className='text-sm text-muted-foreground'>Cierre Comercial Folio {embarque.notaVenta.folio}</p>
+            <BotonVerPdf tipo='cierre-comercial' id={embarque.notaVenta.id} titulo={`Cierre Comercial ${embarque.notaVenta.folio}`} etiqueta='Ver Cierre' />
+          </div>
         </div>
         <div className='flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm'>
           <Icons.trash className='h-4 w-4 shrink-0' />
@@ -54,9 +56,10 @@ export function EmbarqueDetailClient({ embarqueId }: { embarqueId: number }) {
     <div className='max-w-[70rem] space-y-4'>
       <div>
         <h2 className='text-xl font-semibold'>Embarque {embarque.numeroInstructivo}</h2>
-        <p className='text-sm text-muted-foreground'>
-          Cierre Comercial Folio {embarque.notaVenta.folio}
-        </p>
+        <div className='flex items-center gap-2'>
+          <p className='text-sm text-muted-foreground'>Cierre Comercial Folio {embarque.notaVenta.folio}</p>
+          <BotonVerPdf tipo='cierre-comercial' id={embarque.notaVenta.id} titulo={`Cierre Comercial ${embarque.notaVenta.folio}`} etiqueta='Ver Cierre' />
+        </div>
       </div>
 
       <Tabs defaultValue={tabInicial}>

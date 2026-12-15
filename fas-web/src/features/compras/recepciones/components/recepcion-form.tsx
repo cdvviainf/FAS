@@ -37,6 +37,8 @@ import { entidadDetailOptions } from '@/features/entidades/queries'
 import { ordenesCompraService } from '@/features/compras/ordenes-compra/service'
 import { templatesCargaService } from '@/features/templates-carga/service'
 import { instructivoEmbalajeService } from '@/features/compras/instructivo-embalaje/service'
+import { ordenCompraDetailOptions } from '@/features/compras/ordenes-compra/queries'
+import { BotonVerPdf } from '@/features/documentos/components/boton-ver-pdf'
 import { semanaISO } from '@/lib/format'
 import { recepcionDetailOptions, recepcionesKeys } from '../queries'
 import { recepcionesService } from '../service'
@@ -139,6 +141,13 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
   const { data: recepcion, isLoading } = useQuery({
     ...recepcionDetailOptions(recepcionId ?? 0),
     enabled: isEdit,
+  })
+
+  // OC elegida (2026-12-14): número e Instructivos de respaldo para los
+  // botones de PDF junto al selector.
+  const { data: ocSeleccionada } = useQuery({
+    ...ordenCompraDetailOptions(fields.ordenCompraId ?? 0),
+    enabled: fields.modo === 'OC' && !!fields.ordenCompraId,
   })
 
   const { data: plantasData } = useQuery({
@@ -606,6 +615,23 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
                 placeholder='Agregar instructivo...'
                 disabled={soloLectura || isEdit || sinTemporadaActiva}
               />
+              {fields.instructivoIds.length > 0 && (
+                <div className='flex flex-wrap gap-2'>
+                  {fields.instructivoIds.map((id) => {
+                    const numero = instructivos.find((i) => i.id === id)?.numero
+                      ?? recepcion?.data.instructivos.find((v) => v.instructivo.id === id)?.instructivo.numero
+                    return (
+                      <BotonVerPdf
+                        key={id}
+                        tipo='instructivo-embalaje'
+                        id={id}
+                        titulo={`Instructivo de Embalaje N° ${numero ?? id}`}
+                        etiqueta={`Instructivo N° ${numero ?? id}`}
+                      />
+                    )
+                  })}
+                </div>
+              )}
               {sinTemporadaActiva && (
                 <p className='text-xs text-amber-600'>Selecciona una temporada en el selector general para asociar Instructivos.</p>
               )}
@@ -619,18 +645,39 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
           {fields.modo === 'OC' && (
             <div className='space-y-1.5'>
               <Label>Orden de Compra <span className='text-destructive'>*</span></Label>
-              <Combobox
-                value={fields.ordenCompraId ? String(fields.ordenCompraId) : ''}
-                onChange={(v) => setFields((f) => ({ ...f, ordenCompraId: Number(v) }))}
-                placeholder='Seleccionar Orden de Compra...'
-                searchPlaceholder='Buscar OC...'
-                // OC con Instructivo de Embalaje de respaldo (2026-11-30): se rotula.
-                options={ordenesCompra.map((oc) => {
-                  const ins = (oc.instructivos ?? []).map((v) => `N° ${v.instructivo.numero}`).join(', ')
-                  return { value: String(oc.id), label: `${oc.numero} — ${oc.entidadProductor.descripcion}${ins ? ` — Instructivo de Embalaje ${ins}` : ''}` }
-                })}
-                disabled={soloLectura || isEdit || sinTemporadaActiva}
-              />
+              <div className='flex items-center gap-2'>
+                <div className='min-w-0 flex-1'>
+                  <Combobox
+                    value={fields.ordenCompraId ? String(fields.ordenCompraId) : ''}
+                    onChange={(v) => setFields((f) => ({ ...f, ordenCompraId: Number(v) }))}
+                    placeholder='Seleccionar Orden de Compra...'
+                    searchPlaceholder='Buscar OC...'
+                    // OC con Instructivo de Embalaje de respaldo (2026-11-30): se rotula.
+                    options={ordenesCompra.map((oc) => {
+                      const ins = (oc.instructivos ?? []).map((v) => `N° ${v.instructivo.numero}`).join(', ')
+                      return { value: String(oc.id), label: `${oc.numero} — ${oc.entidadProductor.descripcion}${ins ? ` — Instructivo de Embalaje ${ins}` : ''}` }
+                    })}
+                    disabled={soloLectura || isEdit || sinTemporadaActiva}
+                  />
+                </div>
+                {ocSeleccionada?.data && (
+                  <BotonVerPdf
+                    tipo='orden-compra'
+                    id={ocSeleccionada.data.id}
+                    titulo={`Orden de Compra ${ocSeleccionada.data.numero}`}
+                    etiqueta='OC'
+                  />
+                )}
+                {(ocSeleccionada?.data.instructivos ?? []).map((v) => (
+                  <BotonVerPdf
+                    key={v.instructivo.id}
+                    tipo='instructivo-embalaje'
+                    id={v.instructivo.id}
+                    titulo={`Instructivo de Embalaje N° ${v.instructivo.numero}`}
+                    etiqueta={`Instructivo N° ${v.instructivo.numero}`}
+                  />
+                ))}
+              </div>
               {sinTemporadaActiva && (
                 <p className='text-xs text-amber-600'>Selecciona una temporada en el selector general para asociar la Orden de Compra.</p>
               )}

@@ -1,5 +1,6 @@
 'use client'
 
+import { BotonVerPdf } from '@/features/documentos/components/boton-ver-pdf'
 import { useState, useEffect, useRef } from 'react'
 import { useTemporada } from '@/contexts/temporada-context'
 import { AvisoSinTemporada } from '@/components/shared/aviso-sin-temporada'
@@ -913,6 +914,16 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
                   placeholder={fields.entidadProductorId ? 'Agregar inspección...' : 'Elige un productor primero'}
                   disabled={!fields.entidadProductorId}
                 />
+                {fields.solicitudInspeccionIds.length > 0 && (
+                  <div className='flex flex-wrap gap-2'>
+                    {fields.solicitudInspeccionIds.map((id) => {
+                      const codigo = opcionesSolicitud.find((o) => o.id === id)?.label.split(' — ')[0] ?? String(id)
+                      return (
+                        <BotonVerPdf key={id} tipo='solicitud-inspeccion' id={id} titulo={`Inspección de Compra ${codigo}`} etiqueta={codigo} />
+                      )
+                    })}
+                  </div>
+                )}
                 <p className='text-xs text-muted-foreground'>
                   {fields.entidadProductorId && opcionesSolicitud.length === 0
                     ? 'El productor no tiene inspecciones de compra disponibles.'
@@ -929,6 +940,16 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
                   placeholder={fields.entidadProductorId ? 'Agregar instructivo...' : 'Elige un productor primero'}
                   disabled={!fields.entidadProductorId}
                 />
+                {fields.instructivoIds.length > 0 && (
+                  <div className='flex flex-wrap gap-2'>
+                    {fields.instructivoIds.map((id) => {
+                      const etiqueta = opcionesInstructivo.find((o) => o.id === id)?.label.split(' - ')[0] ?? `N° ${id}`
+                      return (
+                        <BotonVerPdf key={id} tipo='instructivo-embalaje' id={id} titulo={`Instructivo de Embalaje ${etiqueta}`} etiqueta={`Instructivo ${etiqueta}`} />
+                      )
+                    })}
+                  </div>
+                )}
                 <p className='text-xs text-muted-foreground'>
                   {fields.entidadProductorId && opcionesInstructivo.length === 0
                     ? 'El productor no tiene Instructivos de Embalaje disponibles.'
