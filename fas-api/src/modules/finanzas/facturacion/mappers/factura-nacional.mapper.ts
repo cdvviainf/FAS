@@ -1,4 +1,5 @@
 import type { LibredteDtePayload } from '../libredte.types.js'
+import { montosPagoEnterosSii } from './factura-exportacion.mapper.js'
 
 // Emisor ya resuelto (empresa) — rut garantizado por el service.
 export interface EmisorFacturaNacional {
@@ -85,6 +86,8 @@ export function mapFacturaNacionalADte(data: FacturaNacionalMapeo): LibredteDteP
   // la condición Contado/Crédito; las cuotas pueden venir en orden no cronológico).
   const fchVenc = cuotasConFecha.reduce<string | null>((max, c) => (max == null || c.fechaVencimiento! > max ? c.fechaVencimiento : max), null)
   const glosa = data.observaciones?.trim().slice(0, MAX_OBSERVACIONES_SII).trim()
+  // MntPago es MontoType (entero) en el XSD del SII — ver montosPagoEnterosSii.
+  const montosPagoEnteros = montosPagoEnterosSii(cuotasConFecha.map((c) => c.monto))
   return {
     Encabezado: {
       IdDoc: {
@@ -94,9 +97,9 @@ export function mapFacturaNacionalADte(data: FacturaNacionalMapeo): LibredteDteP
         ...(fchVenc ? { FchVenc: fchVenc } : {}),
         ...(cuotasConFecha.length > 0 && !data.omitirMntPagos
           ? {
-              MntPagos: cuotasConFecha.map((c) => ({
+              MntPagos: cuotasConFecha.map((c, i) => ({
                 FchPago: c.fechaVencimiento,
-                MntPago: c.monto,
+                MntPago: montosPagoEnteros[i],
                 GlosaPagos: c.glosa,
               })),
             }

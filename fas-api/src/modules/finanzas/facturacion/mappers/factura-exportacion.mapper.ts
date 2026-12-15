@@ -205,6 +205,21 @@ function buildAduana(a: AduanaFacturaExportacion): Record<string, unknown> {
   }
 }
 
+// IdDoc.MntPagos.MntPago es MontoType en el XSD del SII (entero, sin
+// decimales), aunque la factura de exportación vaya en moneda extranjera con
+// decimales: LibreDTE rechaza "11582.4" al generar el EnvioDTE y el folio queda
+// saltado (2026-12-15). Se redondea cada cuota y la última absorbe la
+// diferencia para que la suma sea el total redondeado. Solo afecta al XML: las
+// cuotas persistidas en cobranza conservan sus decimales.
+export function montosPagoEnterosSii(montos: number[]): number[] {
+  if (montos.length === 0) return []
+  const totalEntero = Math.round(montos.reduce((s, m) => s + m, 0))
+  const enteros = montos.map((m) => Math.round(m))
+  const sinUltima = enteros.slice(0, -1).reduce((s, m) => s + m, 0)
+  enteros[enteros.length - 1] = totalEntero - sinUltima
+  return enteros
+}
+
 // Arma el payload de la Factura de Exportación Electrónica (DTE 110) para
 // LibreDTE. Se envía con normalizar=1: LibreDTE completa totales, DV y campos
 // derivados. Los montos van en la moneda extranjera de la factura (TpoMoneda).
@@ -214,6 +229,7 @@ export function mapFacturaExportacionA110(data: FacturaExportacionMapeo): Libred
   // = vencimiento de la última cuota con fecha.
   const cuotasConFecha = (data.cuotas ?? []).filter((c) => c.fechaVencimiento)
   const fchVenc = cuotasConFecha.length > 0 ? cuotasConFecha[cuotasConFecha.length - 1].fechaVencimiento : null
+  const montosPagoEnteros = montosPagoEnterosSii(cuotasConFecha.map((c) => c.monto))
   return {
     Encabezado: {
       IdDoc: {
@@ -229,9 +245,9 @@ export function mapFacturaExportacionA110(data: FacturaExportacionMapeo): Libred
         // importa (mismo criterio que TermPagoGlosa, que es campo 28).
         ...(cuotasConFecha.length > 0
           ? {
-              MntPagos: cuotasConFecha.map((c) => ({
+              MntPagos: cuotasConFecha.map((c, i) => ({
                 FchPago: c.fechaVencimiento,
-                MntPago: c.monto,
+                MntPago: montosPagoEnteros[i],
                 GlosaPagos: c.glosa,
               })),
             }

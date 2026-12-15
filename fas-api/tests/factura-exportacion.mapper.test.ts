@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mapFacturaExportacionA110 } from '../src/modules/finanzas/facturacion/mappers/factura-exportacion.mapper.js'
+import { mapFacturaExportacionA110, montosPagoEnterosSii } from '../src/modules/finanzas/facturacion/mappers/factura-exportacion.mapper.js'
 
 const base = {
   fechaEmision: new Date('2026-09-24T12:00:00Z'),
@@ -192,5 +192,29 @@ describe('mapFacturaExportacionA110', () => {
     const bulto = bultoDe({ tipoBulto: { codTpoBultos: '22', cantBultos: 10, idContainer: null } })
     expect(bulto).toMatchObject({ CodTpoBultos: '22', CantBultos: 10 })
     expect(bulto).not.toHaveProperty('IdContainer')
+  })
+})
+
+describe('MntPagos (MntPago entero — MontoType del SII)', () => {
+  it('redondea las cuotas a entero y la última absorbe la diferencia', () => {
+    const dte = mapFacturaExportacionA110({
+      ...base,
+      cuotas: [
+        { glosa: 'Cuota 1', fechaVencimiento: '2026-12-30', monto: 11582.4 },
+        { glosa: 'Cuota 2', fechaVencimiento: '2027-01-30', monto: 11582.4 },
+        { glosa: 'Cuota 3', fechaVencimiento: '2027-02-28', monto: 11582.4 },
+      ],
+    })
+    const pagos = (dte.Encabezado as { IdDoc: { MntPagos: Array<{ MntPago: number }> } }).IdDoc.MntPagos
+    const montos = pagos.map((p) => p.MntPago)
+    expect(montos.every(Number.isInteger)).toBe(true)
+    expect(montos).toEqual([11582, 11582, 11583])
+  })
+
+  it('montosPagoEnterosSii: suma = total redondeado', () => {
+    expect(montosPagoEnterosSii([]))
+      .toEqual([])
+    expect(montosPagoEnterosSii([333.33, 333.33, 333.34])).toEqual([333, 333, 334])
+    expect(montosPagoEnterosSii([1000])).toEqual([1000])
   })
 })
