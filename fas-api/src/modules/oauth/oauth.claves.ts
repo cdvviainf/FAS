@@ -36,8 +36,33 @@ export function emisor(): string {
   return (env.OAUTH_EMISOR ?? env.API_BASE_URL ?? env.BETTER_AUTH_URL).replace(/\/+$/, '')
 }
 
+/**
+ * Normaliza OAUTH_CLAVE_PRIVADA a un PEM PKCS#8 válido sin importar cómo lo
+ * guardó el panel de variables: comillas alrededor, `\\n` escapados (una o
+ * dos veces), saltos de línea convertidos en espacios, el PEM completo en
+ * base64 o solo el cuerpo base64 sin cabecera.
+ */
+export function normalizarPem(valor: string): string {
+  let v = valor.trim()
+  if (v.length >= 2 && (v[0] === '"' || v[0] === "'") && v[v.length - 1] === v[0]) v = v.slice(1, -1).trim()
+  v = v.replace(/\\+r/g, '').replace(/\\+n/g, '\n')
+  if (!v.includes('-----BEGIN')) {
+    const decodificado = Buffer.from(v.replace(/\s+/g, ''), 'base64').toString('utf8')
+    if (decodificado.includes('-----BEGIN PRIVATE KEY-----')) v = decodificado
+  }
+  const cuerpo = v
+    .replace(/-----BEGIN PRIVATE KEY-----/, '')
+    .replace(/-----END PRIVATE KEY-----/, '')
+    .replace(/\s+/g, '')
+  if (!cuerpo || !/^[A-Za-z0-9+/]+=*$/.test(cuerpo)) {
+    throw new Error('OAUTH_CLAVE_PRIVADA no es un PEM PKCS#8 (debe contener "-----BEGIN PRIVATE KEY-----").')
+  }
+  const lineas = cuerpo.match(/.{1,64}/g)!.join('\n')
+  return `-----BEGIN PRIVATE KEY-----\n${lineas}\n-----END PRIVATE KEY-----\n`
+}
+
 async function cargar(pem: string): Promise<Claves> {
-  const privada = (await importPKCS8(pem.replace(/\\n/g, '\n').trim(), 'EdDSA', { extractable: true })) as unknown as KeyObject
+  const privada = (await importPKCS8(normalizarPem(pem), 'EdDSA', { extractable: true })) as unknown as KeyObject
   const publica = createPublicKey(privada)
   const base = await exportJWK(publica)
   const kid = await calculateJwkThumbprint(base)

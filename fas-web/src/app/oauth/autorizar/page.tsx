@@ -38,6 +38,8 @@ function AutorizarOAuth() {
   const autoEnviado = useRef(false);
 
   const solicitud = Object.fromEntries(PARAMETROS.map((p) => [p, searchParams.get(p) ?? '']));
+  // Abierta a mano (sin la query que arma la app de terreno): no hay nada que autorizar.
+  const sinSolicitud = !solicitud.client_id || !solicitud.redirect_uri;
 
   async function decidir(decision: 'APROBAR' | 'DENEGAR', empresa?: number) {
     setEnviando(true);
@@ -54,6 +56,7 @@ function AutorizarOAuth() {
   }
 
   useEffect(() => {
+    if (sinSolicitud) return;
     let vigente = true;
     api
       .get('oauth/autorizar', { searchParams: solicitud })
@@ -85,6 +88,27 @@ function AutorizarOAuth() {
   }, []);
 
   const unaEmpresa = datos?.empresas.length === 1;
+
+  if (sinSolicitud) {
+    return (
+      <div className='bg-muted/30 flex min-h-screen items-center justify-center p-4'>
+        <Card className='w-full max-w-md'>
+          <CardHeader>
+            <CardTitle>Autorización de la app de terreno</CardTitle>
+            <CardDescription>Esta página se abre desde la app de terreno, no directamente.</CardDescription>
+          </CardHeader>
+          <CardContent className='text-muted-foreground space-y-2 text-sm'>
+            <p>Abra la app de terreno y toque «Ingresar»: la app lo traerá aquí para que autorice el acceso a FAS.</p>
+          </CardContent>
+          <CardFooter className='flex justify-end'>
+            <Button variant='outline' onClick={() => window.location.assign('/dashboard/overview')}>
+              Ir a FAS
+            </Button>
+          </CardFooter>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className='bg-muted/30 flex min-h-screen items-center justify-center p-4'>
