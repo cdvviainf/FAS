@@ -6034,6 +6034,8 @@ model Pallet {
   eliminadoEn  DateTime?
   eliminadoPor String?
 
+  sesionesCarga SesionCarga[]
+
   @@index([temporadaId])
   @@index([recepcionId])
   @@index([productorId])
@@ -6686,6 +6688,19 @@ model SesionCarga {
 
   usuarioId String // creador (D7): solo él retoma, descarta o reintenta
 
+  // Asistente OpsRelay (origen ASISTENTE, Etapa 2 — fas-integracion.md §5.3).
+  // refSistema = `codigo`. Idempotencia (R6, servicio-asistente.md R5): la
+  // misma claveIdempotencia de `proponer` (por usuario y tipo) devuelve la
+  // misma sesión; `respuestasPorClave` guarda el resultado de cada `responder`
+  // por su clave; `claveEjecucion` la de `ejecutar`.
+  claveIdempotencia  String?
+  propuesta          Json? // estado de la conversación (campos resueltos + faltante en curso)
+  palletId           Int? // CORRECCION_STOCK: el pallet a corregir
+  pallet             Pallet? @relation(fields: [palletId], references: [id])
+  respuestasPorClave Json? // { [claveIdempotencia]: RespuestaAccion }
+  claveEjecucion     String?
+  ultimaRespuesta    Json? // última RespuestaAccion entregada al Asistente
+
   creadoEn       DateTime  @default(now())
   creadoPor      String
   actualizadoEn  DateTime? @updatedAt
@@ -6698,5 +6713,6 @@ model SesionCarga {
   @@index([recepcionId])
   @@index([sesionRevisionId])
   @@index([estado])
+  @@index([palletId])
   @@map("sesiones_carga")
 }

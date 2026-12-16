@@ -4,7 +4,7 @@
 > |---|---|
 > | **Sección** | Compras › Recepción · Operaciones › Stock · Configuración |
 > | **Estado del spec** | 📝 Borrador para implementación — Etapas 1 y 2 aprobadas (2026-11-29). Etapa 1 reescrita al modelo DataNorm 1.R/1.I (2026-12-08) |
-> | **Estado de implementación** | 🟡 Etapa 1 web implementada (2026-12-08, en QA). Etapa 2: **2.3 Proveedor OAuth implementado** (2026-12-16); 2.4a (asistente-auth + manifiesto + `stock.corregir_pallet`) y 2.4b (`recepcion.cargar`) pendientes. Asistente conectado a **producción** directamente (decisión 2026-12-16) |
+> | **Estado de implementación** | 🟡 Etapa 1 web implementada (2026-12-08, en QA). Etapa 2: **2.3 Proveedor OAuth implementado** (2026-12-16); **2.4a asistente-auth + manifiesto + `stock.corregir_pallet` implementado** (2026-12-16); 2.4b (`recepcion.cargar`) pendiente. Asistente conectado a **producción** directamente (decisión 2026-12-16) |
 > | **Arquitectura** | `viain-ia/Docs/00-arquitectura.md` (repositorio hermano `../viain-ia`). Los servicios se especifican en `viain-ia/Docs/servicio-extraccion.md` (DataNorm: §5.4 fuente de maestros, §5.5 revisión incrustable, §5.6 asistente de instalación) y `viain-ia/Docs/servicio-asistente.md`. **Este documento cubre solo lo que cambia en FAS.** |
 > | **Paquete** | `@agtechlive/data-norm` **^0.7.0** (npm público; 0.7.0 agrega la fuente de celda `DETERMINADO` y el `tipo` de los mensajes de validación): `ClienteDataNorm` en `fas-api`; `@agtechlive/data-norm/navegador` (`abrirRevision`) en `fas-web` |
 > | **Backend** | `fas-api` · nuevo módulo `src/modules/carga-asistida/` + `src/modules/oauth/` + plugin `asistente-auth` · catálogo de la API externa (`externo.catalogo.ts`) |
@@ -226,6 +226,15 @@ Los colores distintos por tipo de mensaje, y que el usuario vea el porqué al ab
      - `onCancelado` o "Descartar" → `POST /sesiones/:id/descartar` (llama a `cancelarSesionRevision`) → `DESCARTADA`. La Recepción queda sin líneas y admite cualquiera de las dos cargas.
 
 ### 5.3 Etapa 2 — Acciones para el Asistente
+
+> **Implementado 2.4a (2026-12-16):** `src/plugins/asistente-auth.ts` (`requireAsistente`), `src/modules/asistente/` (manifiesto, contrato con los schemas de `@agtechlive/contrato-asistente` 0.1.0 a la entrada y a la salida, acción `acciones/corregir-pallet.ts`), migración `20261216130000_sesion_carga_asistente`, test `tests/integration/asistente.integration.test.ts`.
+>
+> - **Autenticación:** token de FAS (firma, `iss`, `exp`, `aud` = client_id vigente, `espacio` = `fas-empresa-{empresaId}`) → firma HMAC con el secreto del cliente (`ClienteOAuth.secretoFirmaCifrado`; sin secreto → `401 FIRMA_NO_CONFIGURADA`), sobre `req.url` tal como llega (incluye `/api`) → contexto igual a `requireAuth` (usuario recargado en cada llamada: eliminado, baneado o sin la empresa → `401 USUARIO_NO_HABILITADO`; auditoría como `email (Asistente)`; temporada = predeterminada de la empresa). Multipart: hasta 5 archivos de 20 MB, firma verificada sobre el hash canónico al leerlo (`leerMultipartFirmado`). Errores `401` con los motivos del paquete (`FIRMA_INVALIDA`, `FUERA_DE_TIEMPO`, `TOKEN_INVALIDO`…).
+> - **Permisos:** el manifiesto solo lista las acciones cuyo permiso tiene el perfil; invocar una sin permiso → `403`; acción desconocida → `404`.
+> - **`stock.corregir_pallet`:** parámetros `numeroPallet`, `campo` (`calibre`, `cajas`, `variedad`, `categoria`, `etiqueta`, `articulo`, `notaCalidad`, `notaCondicion`, `completo`), `valorNuevo`. Faltantes en orden: `numeroPallet` (TEXTO_LIBRE; no encontrado → se repite con mensaje) → `pallet` (ELEGIR_OPCION si hay varios con ese N°) → `campo` → `linea` (si el dato es por línea y hay varias) → `valorNuevo` (ELEGIR_OPCION con los valores válidos de la especie/embalaje si son ≤ 100; cajas como NUMERO; sin coincidencia → CONFIRMAR_VALOR con alternativas; igual al actual → se vuelve a preguntar). Respuesta inválida → `ERROR` recuperable con el mismo faltante; clave distinta de la esperada → `409 CLAVE_INESPERADA`. `ejecutar` relee el pallet y cambia **solo** ese dato sobre el estado actual; si el dato cambió desde la propuesta → `ERROR PALLET_MODIFICADO` sin aplicar; rechazos de `editarLote` → `ERROR CORRECCION_RECHAZADA` con su mensaje. Solo el creador ve su propuesta (otro usuario → `404`).
+> - **Idempotencia (R6):** `proponer` por (usuario, tipo, `claveIdempotencia`) con índice único parcial; `responder` guarda cada resultado por su clave (`respuestasPorClave`); `ejecutar` con la misma clave devuelve el mismo resultado y con otra → `409 YA_EJECUTADA`. Concurrencia optimista por `actualizadoEn` (`409` → el Asistente reintenta).
+> - **Nota para 2.4b:** con advertencias no aceptadas, `ejecutar` responde `200 FALTAN_DATOS` + `ACEPTAR_ADVERTENCIAS` (contrato del Asistente), no `409` como decía §5.4.
+
 Rutas bajo `/api/asistente` (contrato `viain-ia/Docs/servicio-asistente.md` §4.2), protegidas por el plugin `asistente-auth` (§9.3):
 
 - **`GET /api/asistente/manifiesto`** → acciones permitidas al usuario del token:
@@ -256,7 +265,7 @@ Rutas bajo `/api/asistente` (contrato `viain-ia/Docs/servicio-asistente.md` §4.
 1. Se resuelve lo confirmado con §5.1 (la resolución se repite: los maestros pueden haber cambiado desde la validación). La Recepción debe seguir admitiendo carga (estado `CARGADA` y sin pallets); si no → `ERROR`.
 2. Se sube como `RecepcionAdjunto` el **Excel generado** con el Template de sistema, `Carga_asistida_{codigo}.xlsx` (en el Asistente, también el archivo original); es **único por sesión**: un reintento reutiliza el adjunto vigente con ese nombre en vez de crear otro. Luego se procesa con `procesarCargaExcel(recepcion, excel, { aceptarAdvertencias, userId: SesionCarga.usuarioId })`, igual que la carga manual:
    - **web:** `aceptarAdvertencias = true` solo si las advertencias actuales están contenidas en `advertenciasAceptadas` de la sesión de revisión; si aparece una advertencia nueva → `ERROR` (el usuario no la aceptó);
-   - **Asistente:** con advertencias no aceptadas → `409` (faltante `ACEPTAR_ADVERTENCIAS`);
+   - **Asistente:** con advertencias no aceptadas → `200 FALTAN_DATOS` con el faltante `ACEPTAR_ADVERTENCIAS` (contrato del Asistente; supersede el `409` anterior, 2026-12-16);
    - rechazo del motor (cambio entre la validación y la carga) → `ERROR` con el detalle en `resultado`; la Recepción queda como estaba, sin líneas;
    - éxito → la sesión queda `CARGADA`.
    - Como en la carga manual, un rechazo del motor deja la Recepción `RECHAZADA` (editable y recargable) con el Excel generado como evidencia.
@@ -378,7 +387,7 @@ PROCESANDO ──► FALTAN_DATOS ◄──► (respuestas)
 | `GET /api/carga-asistida/aprendizaje/{formatos,alias,uso}` · `PATCH /aprendizaje/{formatos,alias}/:id { activo }` (proxy con el espacio de la empresa; el PATCH verifica antes que el id sea de ese espacio, porque la API key es compartida) | `CONFIG_CARGA_ASISTIDA` (`LECTURA` / `TOTAL`) | 1 |
 | `GET`/`PUT`/`POST /api/productores/:entidadId/plantas` (D14, `Docs/productores.md` §6) · `GET /api/compras/recepciones/opciones-planta` (`Docs/compras.md` §4.4) | `PROD_FICHA` / `COMPRAS_RECEPCION` | 1 |
 | `GET /api/externo/maestros/productores` · `GET /api/externo/maestros/packings` (nuevos valores del catálogo, §9.7) | `ClienteApi` con `MAESTROS_GET` + mantenedor habilitado | 1 |
-| `GET /api/asistente/manifiesto` · `POST /api/asistente/acciones/:accion/{proponer,responder,ejecutar,descartar}` · `GET /api/asistente/acciones/:accion/estado` | `asistente-auth` + permiso de la acción | 2 |
+| `GET /api/asistente/manifiesto` · `POST /api/asistente/acciones/:accion/{proponer,responder,ejecutar,descartar}` · `GET /api/asistente/acciones/:accion/estado` | `asistente-auth` + permiso de la acción | 2.4a ✅ (`stock.corregir_pallet`); `recepcion.cargar` 2.4b |
 | `GET`/`POST /api/oauth/autorizar` (los llama la página `/oauth/autorizar` de fas-web) · `POST /api/oauth/token` · `GET /api/oauth/jwks` · `GET`/`POST /api/config/usuarios/:id/app-terreno[/revocar]` | sesión FAS / público / cliente OAuth / `CONFIG_USUARIOS` | 2.3 ✅ |
 
 Ya no existen (respecto de la versión anterior del spec): `PATCH /sesiones/:id/propuesta`, `POST /sesiones/:id/confirmar` y la descarga de archivos de la sesión (la grilla, la confirmación y el archivo original son de DataNorm).
@@ -402,7 +411,7 @@ fas-web/src/features/productores/plantas/ (pestaña "Plantas habituales")
 fas-web/src/app/dashboard/configuracion/carga-asistida/page.tsx
 ```
 - fas-web no define CSP hoy; si se agrega, debe permitir `frame-src` al origen de DataNorm.
-- Etapa 2: `src/modules/oauth/` + `src/cli/oauth-cliente.ts` ✅ (2.3); pendientes `asistente/`, webhook de extracción y `src/plugins/asistente-auth.ts` (2.4a/2.4b).
+- Etapa 2: `src/modules/oauth/` + `src/cli/oauth-cliente.ts` ✅ (2.3); `src/modules/asistente/` + `src/plugins/asistente-auth.ts` ✅ (2.4a); pendientes `recepcion.cargar` y el webhook de extracción (2.4b).
 
 ### 9.6 Perfil de revisión `fas-recepcion` (instalado en DataNorm)
 

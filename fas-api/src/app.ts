@@ -24,6 +24,7 @@ import { monitorDteRoutes } from './modules/finanzas/monitor-dte/monitor-dte.rou
 import { auditoriaRoutes } from './modules/auditoria/auditoria.routes.js'
 import { externoApiRoutes } from './modules/externo/externo.routes.js'
 import { oauthRoutes } from './modules/oauth/oauth.routes.js'
+import { asistenteRoutes } from './modules/asistente/asistente.routes.js'
 import { registrarAcceso } from './modules/auditoria/auditoria.service.js'
 import { encolarAuditoria } from './modules/auditoria/auditoria.queue.js'
 import { closeBrowser } from './shared/pdf/browser.js'
@@ -205,6 +206,8 @@ export async function buildApp(options: { logger?: boolean } = {}) {
   await app.register(externoApiRoutes, { prefix: '/api/externo' })
   // Proveedor OAuth para el Asistente OpsRelay (fas-integracion.md §9.3).
   await app.register(oauthRoutes, { prefix: '/api/oauth' })
+  // Acciones para el Asistente OpsRelay (token de FAS + firma HMAC, §5.3).
+  await app.register(asistenteRoutes, { prefix: '/api/asistente' })
   await app.register(materialesRoutes, { prefix: '/api/materiales' })
   await app.register(productoresRoutes, { prefix: '/api/productores' })
   await app.register(correosEnviadosRoutes, { prefix: '/api/correos-enviados' })

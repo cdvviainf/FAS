@@ -13,12 +13,32 @@ export async function getClientePorClientId(clientId: string) {
   })
 }
 
-export async function clientIdsVigentes(): Promise<string[]> {
-  const filas = await prisma.clienteOAuth.findMany({
+/** Clientes vigentes con su secreto de firma HMAC (cifrado) — plugin asistente-auth. */
+export async function clientesVigentes() {
+  return prisma.clienteOAuth.findMany({
     where: { activo: true, revocadoEn: null },
-    select: { clientId: true },
+    select: { id: true, clientId: true, secretoFirmaCifrado: true },
   })
-  return filas.map((f) => f.clientId)
+}
+
+/** Contexto del usuario de un access token: perfil con accesos y empresas activas. */
+export async function getUsuarioParaAsistente(usuarioId: string) {
+  const [usuario, cuenta] = await Promise.all([
+    prisma.usuario.findFirst({
+      where: { id: usuarioId, eliminadoEn: null },
+      select: {
+        id: true,
+        email: true,
+        perfilId: true,
+        empresas: { where: { empresa: { activo: true, eliminadoEn: null } }, select: { empresaId: true } },
+        perfil: { select: { accesos: { select: { nivel: true, itemMenu: { select: { codigo: true } } } } } },
+      },
+    }),
+    prisma.user.findUnique({ where: { id: usuarioId }, select: { banned: true, banExpires: true } }),
+  ])
+  if (!usuario) return null
+  const bloqueado = !!cuenta?.banned && (!cuenta.banExpires || cuenta.banExpires > new Date())
+  return bloqueado ? null : usuario
 }
 
 /**
