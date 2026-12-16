@@ -1,11 +1,11 @@
 import { manifiestoSchema, type Manifiesto } from '@agtechlive/contrato-asistente'
 import { BusinessError, ForbiddenError } from '../../shared/errors.js'
 import { corregirPallet } from './acciones/corregir-pallet.js'
-import type { AccionAsistente } from './asistente.types.js'
+import { recepcionCargar } from './acciones/recepcion-cargar.js'
+import type { AccionAsistente, ContextoAccion } from './asistente.types.js'
 
 // Acciones que FAS publica al Asistente OpsRelay (fas-integracion.md §5.3).
-// `recepcion.cargar` se agrega en la 2.4b.
-const ACCIONES: AccionAsistente[] = [corregirPallet]
+const ACCIONES: AccionAsistente[] = [recepcionCargar, corregirPallet]
 
 export const VERSION_MANIFIESTO = '2026-12-16'
 
@@ -16,12 +16,20 @@ function permitida(accion: AccionAsistente, accesos: Accesos) {
   return accion.permiso.nivel === 'LECTURA' ? nivel !== 'SIN_ACCESO' : nivel === 'TOTAL'
 }
 
-/** Manifiesto filtrado por los permisos del usuario del token (§2, R9 del Asistente). */
-export function manifiesto(accesos: Accesos): Manifiesto {
+/**
+ * Manifiesto filtrado por los permisos del usuario del token (§2, R9 del
+ * Asistente) y por lo que la empresa tiene habilitado (ej. `recepcion.cargar`
+ * exige la integración EXTRACCION).
+ */
+export async function manifiesto(accesos: Accesos, ctx: ContextoAccion): Promise<Manifiesto> {
+  const acciones: AccionAsistente[] = []
+  for (const a of ACCIONES) {
+    if (permitida(a, accesos) && (!a.disponible || (await a.disponible(ctx)))) acciones.push(a)
+  }
   return manifiestoSchema.parse({
     version: VERSION_MANIFIESTO,
     sistema: { nombre: 'FAS' },
-    acciones: ACCIONES.filter((a) => permitida(a, accesos)).map((a) => a.manifiesto),
+    acciones: acciones.map((a) => a.manifiesto),
   })
 }
 

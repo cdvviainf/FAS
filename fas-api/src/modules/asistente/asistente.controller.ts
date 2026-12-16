@@ -57,7 +57,7 @@ function enviar(reply: FastifyReply, r: RespuestaAccionOProcesando, status = 200
 }
 
 export async function manifiesto(req: FastifyRequest, reply: FastifyReply) {
-  return reply.header('cache-control', 'no-store').send(service.manifiesto(req.fasAccesos))
+  return reply.header('cache-control', 'no-store').send(await service.manifiesto(req.fasAccesos, contexto(req)))
 }
 
 export async function proponer(req: FastifyRequest, reply: FastifyReply) {

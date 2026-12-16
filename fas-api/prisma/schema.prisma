@@ -6696,10 +6696,12 @@ model SesionCarga {
   claveIdempotencia  String?
   propuesta          Json? // estado de la conversación (campos resueltos + faltante en curso)
   palletId           Int? // CORRECCION_STOCK: el pallet a corregir
-  pallet             Pallet? @relation(fields: [palletId], references: [id])
+  pallet             Pallet?              @relation(fields: [palletId], references: [id])
   respuestasPorClave Json? // { [claveIdempotencia]: RespuestaAccion }
   claveEjecucion     String?
   ultimaRespuesta    Json? // última RespuestaAccion entregada al Asistente
+  feedbackEnviadoEn  DateTime? // recepcion.cargar: feedback a DataNorm tras cargar (§5.4)
+  archivos           SesionCargaArchivo[]
 
   creadoEn       DateTime  @default(now())
   creadoPor      String
@@ -6715,4 +6717,24 @@ model SesionCarga {
   @@index([estado])
   @@index([palletId])
   @@map("sesiones_carga")
+}
+
+// Archivo original que el Asistente adjuntó a `recepcion.cargar` (Etapa 2.4b,
+// fas-integracion.md §4.1): se envía a la extracción de DataNorm y, al cargar,
+// queda como adjunto de la Recepción. Tabla hija con los bytes (mismo patrón que
+// los adjuntos de Recepción). Soft delete.
+model SesionCargaArchivo {
+  id            Int         @id @default(autoincrement())
+  sesionCargaId Int
+  sesionCarga   SesionCarga @relation(fields: [sesionCargaId], references: [id])
+  orden         Int
+  nombre        String
+  mime          String
+  tamano        Int
+  contenido     Bytes
+  creadoEn      DateTime    @default(now())
+  eliminadoEn   DateTime?
+
+  @@index([sesionCargaId])
+  @@map("sesiones_carga_archivos")
 }

@@ -45,6 +45,8 @@ type FabricaCliente = (config: ConfigExtraccion) => Pick<
   | 'crearSesionRevision'
   | 'obtenerSesionRevision'
   | 'obtenerExtraccion'
+  | 'crearExtraccion' // Asistente (Etapa 2): extracción directa
+  | 'enviarFeedback' // Asistente (Etapa 2): feedback tras cargar
   | 'cancelarSesionRevision'
   | 'reabrirSesionRevision'
   | 'listarFormatos'

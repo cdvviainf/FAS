@@ -20,6 +20,10 @@ const sesionSelect = {
   respuestasPorClave: true,
   claveEjecucion: true,
   ultimaRespuesta: true,
+  extraccionId: true,
+  recepcionId: true,
+  feedbackEnviadoEn: true,
+  creadoEn: true,
   actualizadoEn: true,
 } satisfies Prisma.SesionCargaSelect
 
@@ -54,6 +58,7 @@ export async function crearSesion(data: {
   propuesta: Prisma.InputJsonValue
   palletId: number | null
   ultimaRespuesta: Prisma.InputJsonValue
+  archivos?: { nombre: string; mime: string; contenido: Uint8Array }[]
 }) {
   const empresaId = getEmpresaIdActual()!
   const anio = new Date().getFullYear()
@@ -75,6 +80,19 @@ export async function crearSesion(data: {
         palletId: data.palletId,
         ultimaRespuesta: data.ultimaRespuesta,
         creadoPor: data.usuarioId,
+        ...(data.archivos?.length
+          ? {
+              archivos: {
+                create: data.archivos.map((a, orden) => ({
+                  orden,
+                  nombre: a.nombre,
+                  mime: a.mime,
+                  tamano: a.contenido.byteLength,
+                  contenido: Buffer.from(a.contenido),
+                })),
+              },
+            }
+          : {}),
       },
       select: sesionSelect,
     })
@@ -178,4 +196,125 @@ export async function describir(
     case 'especie':
       return prisma.especie.findFirst(args)
   }
+}
+
+// ─── Carga de recepción ──────────────────────────────────────────────────────
+
+export async function getArchivos(sesionCargaId: number) {
+  return prisma.sesionCargaArchivo.findMany({
+    where: { sesionCargaId, eliminadoEn: null },
+    select: { nombre: true, mime: true, contenido: true },
+    orderBy: { orden: 'asc' },
+  })
+}
+
+/** Datos de la sesión que no van en la propuesta (sin la lógica optimista). */
+export async function marcarSesion(id: number, data: Prisma.SesionCargaUpdateManyMutationInput & { recepcionId?: number | null }, actualizadoPor: string) {
+  await prisma.sesionCarga.updateMany({ where: { id, eliminadoEn: null }, data: { ...data, actualizadoPor } })
+}
+
+const ENTIDAD = { id: true, codigo: true, descripcion: true, razonSocial: true } as const
+export type EntidadBasica = { id: number; codigo: string; descripcion: string; razonSocial: string }
+
+function porTexto(texto: string) {
+  const t = texto.trim()
+  return [
+    { codigo: { equals: t, mode: 'insensitive' as const } },
+    { descripcion: { equals: t, mode: 'insensitive' as const } },
+    { razonSocial: { equals: t, mode: 'insensitive' as const } },
+    { identificador: { equals: t, mode: 'insensitive' as const } },
+  ]
+}
+
+/** Entidades activas del tipo, por código, nombre, razón social o RUT exactos (sin distinguir mayúsculas). */
+export async function buscarEntidades(tipo: 'PRODUCTOR' | 'PLANTA', texto: string): Promise<EntidadBasica[]> {
+  if (!texto.trim()) return []
+  const exactas = await prisma.entidad.findMany({
+    where: { eliminadoEn: null, activo: true, tipos: { has: tipo }, OR: porTexto(texto) },
+    select: ENTIDAD,
+    take: 10,
+  })
+  if (exactas.length > 0) return exactas
+  // Sin exacta: contiene el texto en el nombre o la razón social (≥ 3 letras).
+  if (texto.trim().length < 3) return []
+  return prisma.entidad.findMany({
+    where: {
+      eliminadoEn: null,
+      activo: true,
+      tipos: { has: tipo },
+      OR: [
+        { descripcion: { contains: texto.trim(), mode: 'insensitive' } },
+        { razonSocial: { contains: texto.trim(), mode: 'insensitive' } },
+      ],
+    },
+    select: ENTIDAD,
+    orderBy: { descripcion: 'asc' },
+    take: 10,
+  })
+}
+
+export async function getEntidades(ids: number[]): Promise<EntidadBasica[]> {
+  if (ids.length === 0) return []
+  return prisma.entidad.findMany({ where: { id: { in: ids }, eliminadoEn: null, activo: true }, select: ENTIDAD, orderBy: { descripcion: 'asc' } })
+}
+
+export async function listarEntidades(tipo: 'PRODUCTOR' | 'PLANTA'): Promise<EntidadBasica[]> {
+  return prisma.entidad.findMany({
+    where: { eliminadoEn: null, activo: true, tipos: { has: tipo } },
+    select: ENTIDAD,
+    orderBy: { codigo: 'asc' },
+    take: 5000,
+  })
+}
+
+/** Productores dueños de los predios con esos CSG (para deducir el productor desde las filas). */
+export async function productoresDeCsgs(csgs: string[]): Promise<number[]> {
+  if (csgs.length === 0) return []
+  const predios = await prisma.predio.findMany({
+    where: { eliminadoEn: null, codigoCsg: { in: csgs, mode: 'insensitive' }, entidad: { eliminadoEn: null, activo: true } },
+    select: { entidadId: true },
+  })
+  return [...new Set(predios.map((p) => p.entidadId))]
+}
+
+/**
+ * OC que admiten una Recepción (las mismas reglas de recepciones.service):
+ * emitidas, por cajas, sin Recepción vigente, de la temporada. Opcionalmente
+ * de un productor y/o con ese número.
+ */
+export async function ordenesCompraRecepcionables(filtro: { temporadaId: number; productorId?: number; numero?: string }) {
+  return prisma.ordenCompra.findMany({
+    where: {
+      temporadaId: filtro.temporadaId,
+      eliminadoEn: null,
+      estado: 'EMITIDA',
+      modalidad: 'CAJAS',
+      recepciones: { none: { eliminadoEn: null } },
+      ...(filtro.productorId != null ? { entidadProductorId: filtro.productorId } : {}),
+      ...(filtro.numero ? { numero: { equals: filtro.numero.trim(), mode: 'insensitive' as const } } : {}),
+    },
+    select: {
+      id: true,
+      numero: true,
+      fecha: true,
+      entidadProductorId: true,
+      entidadProductor: { select: { descripcion: true } },
+      lineas: {
+        where: { eliminadoEn: null },
+        select: { especie: { select: { codigo: true, descripcion: true } }, variedad: { select: { codigo: true, descripcion: true } } },
+      },
+    },
+    orderBy: { numero: 'desc' },
+    take: 100,
+  })
+}
+
+export type OcRecepcionable = Awaited<ReturnType<typeof ordenesCompraRecepcionables>>[number]
+
+/** Dirección por defecto de la planta (D11: siempre existe una). */
+export async function direccionPorDefecto(plantaId: number) {
+  return prisma.entidadDireccion.findFirst({
+    where: { entidadId: plantaId, eliminadoEn: null, esPorDefecto: true },
+    select: { id: true, descripcion: true },
+  })
 }

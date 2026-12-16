@@ -32,6 +32,8 @@ export interface AccionAsistente {
   manifiesto: AccionManifiesto
   /** Permiso que la acción exige al usuario (el mismo que en la web). */
   permiso: { item: string; nivel: 'LECTURA' | 'TOTAL' }
+  /** ¿La acción está habilitada en la empresa? (ej. integración configurada). Default: sí. */
+  disponible?(ctx: ContextoAccion): Promise<boolean>
   proponer(ctx: ContextoAccion, s: SolicitudProponerAccion): Promise<ResultadoProponer>
   responder(ctx: ContextoAccion, refSistema: string, respuesta: Respuesta, claveIdempotencia: string, adjuntos: Adjunto[]): Promise<RespuestaAccion>
   ejecutar(ctx: ContextoAccion, refSistema: string, aceptarAdvertencias: boolean, claveIdempotencia: string): Promise<RespuestaAccion>
