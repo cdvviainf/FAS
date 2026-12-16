@@ -13,7 +13,9 @@ export default function proxy(request: NextRequest) {
 
   if (!isPublic && !sessionCookie) {
     const signIn = new URL('/auth/sign-in', request.url);
-    signIn.searchParams.set('from', pathname);
+    // Con la query: la autorización OAuth (/oauth/autorizar?client_id=…)
+    // necesita volver con todos sus parámetros después del login.
+    signIn.searchParams.set('from', pathname + request.nextUrl.search);
     return NextResponse.redirect(signIn);
   }
 

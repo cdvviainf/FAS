@@ -4,7 +4,7 @@
 > |---|---|
 > | **Sección** | Compras › Recepción · Operaciones › Stock · Configuración |
 > | **Estado del spec** | 📝 Borrador para implementación — Etapas 1 y 2 aprobadas (2026-11-29). Etapa 1 reescrita al modelo DataNorm 1.R/1.I (2026-12-08) |
-> | **Estado de implementación** | 🟡 Etapa 1 web implementada (2026-12-08, en QA). Etapa 2 (Asistente) no iniciada |
+> | **Estado de implementación** | 🟡 Etapa 1 web implementada (2026-12-08, en QA). Etapa 2: **2.3 Proveedor OAuth implementado** (2026-12-16); 2.4a (asistente-auth + manifiesto + `stock.corregir_pallet`) y 2.4b (`recepcion.cargar`) pendientes. Asistente conectado a **producción** directamente (decisión 2026-12-16) |
 > | **Arquitectura** | `viain-ia/Docs/00-arquitectura.md` (repositorio hermano `../viain-ia`). Los servicios se especifican en `viain-ia/Docs/servicio-extraccion.md` (DataNorm: §5.4 fuente de maestros, §5.5 revisión incrustable, §5.6 asistente de instalación) y `viain-ia/Docs/servicio-asistente.md`. **Este documento cubre solo lo que cambia en FAS.** |
 > | **Paquete** | `@agtechlive/data-norm` **^0.7.0** (npm público; 0.7.0 agrega la fuente de celda `DETERMINADO` y el `tipo` de los mensajes de validación): `ClienteDataNorm` en `fas-api`; `@agtechlive/data-norm/navegador` (`abrirRevision`) en `fas-web` |
 > | **Backend** | `fas-api` · nuevo módulo `src/modules/carga-asistida/` + `src/modules/oauth/` + plugin `asistente-auth` · catálogo de la API externa (`externo.catalogo.ts`) |
@@ -340,8 +340,8 @@ PROCESANDO ──► FALTAN_DATOS ◄──► (respuestas)
   - parámetros `API_KEY` (sensible), `SECRETO_WEBHOOK` (sensible) y `PERFIL` (opcional, default `fas-recepcion`).
   - **Una sola Aplicación "fas" en DataNorm para todas las empresas** (decisión 2026-12-08): los valores son los mismos en cada empresa que se habilite; la separación es el espacio `fas-empresa-{empresaId}`, que DataNorm crea en el primer uso. La instala AGTech desde `/admin` de DataNorm (1.I): perfil (§9.6), dominio `https://appfas.agrosanexp.com`, webhooks `https://apifas.agrosanexp.com/api/carga-asistida/webhooks/validacion` y `…/resultado`, y fuente de maestros `https://apifas.agrosanexp.com/api/externo` con el `ClienteApi` "datanorm" (solo para el asistente de instalación: en producción FAS manda todas las listas).
   - Primeras pruebas reales: empresa de prueba **Agrosan Prueba** (`AGRO-PRUEBA`), creada con `QA/crear_empresa_prueba_datanorm.sql`.
-- `ASISTENTE`: `clientId`, `clientSecret` (sensible), `redirectUris`, `secretoFirma` (sensible), `urlPwa` (para el botón "Abrir app de terreno").
-- Env nuevas en `fas-api` (validadas al arrancar): `OAUTH_CLAVE_PRIVADA` (firma de JWT, Etapa 2) y `OAUTH_EMISOR`.
+- ~~`ASISTENTE`: `clientId`, `clientSecret`, `redirectUris`, `secretoFirma`, `urlPwa`~~ — **superseded (2026-12-16):** el cliente OAuth se valida antes de conocer la empresa y OpsRelay tiene **una** Aplicación `fas` con un solo secreto de firma, así que `clientId`, el hash del `clientSecret`, `redirectUris` y el `secretoFirma` (cifrado) viven en la tabla **global** `ClienteOAuth` (§9.3), administrada con el CLI `node dist/cli/oauth-cliente.js`. Una integración `ASISTENTE` por empresa queda, si hace falta, solo para `urlPwa`.
+- Env nuevas en `fas-api` (validadas al arrancar): `OAUTH_CLAVE_PRIVADA` (Ed25519 PEM PKCS#8, admite `\n` escapados; **opcional y fail-closed**: sin ella `/api/oauth/*` responde 503) y `OAUTH_EMISOR` (`iss`; default `API_BASE_URL`/`BETTER_AUTH_URL`).
 
 ### 9.2 Cambio mínimo al motor de Recepción
 - Las Etapas 1–3 se extraen a una función común; `procesarCargaExcel` las usa igual que antes (comportamiento sin cambios).
@@ -349,6 +349,14 @@ PROCESANDO ──► FALTAN_DATOS ◄──► (respuestas)
 - `procesarCargaExcel` acepta `opciones.templateLectura`: el Template de sistema en memoria, en vez del `TemplateCarga` de la Recepción.
 
 ### 9.3 FAS como proveedor de identidad (Etapa 2)
+
+> **Implementado (2.3, 2026-12-16) — D10 = implementación mínima propia** con `jose` (el plugin OIDC de Better Auth 1.6 está *deprecated*, usa ids `String`, rutas fijas `/api/auth/oauth2/*` y no permite el claim `espacio` en el access token). Módulo `fas-api/src/modules/oauth/`, migración `20261216120000_oauth_proveedor`, CLI `src/cli/oauth-cliente.ts`, página `fas-web/src/app/oauth/autorizar/page.tsx`, test `tests/integration/oauth.integration.test.ts`.
+>
+> - **URL de autorización pública = página de fas-web** `https://<fas-web>/oauth/autorizar` (no `GET /api/oauth/autorizar` de fas-api): la cookie de sesión de Better Auth es del dominio de fas-web (proxy `src/app/api/[...path]`) y el proxy sigue redirecciones. La página valida con `GET /api/oauth/autorizar` (sesión) y emite el código o deniega con `POST /api/oauth/autorizar { decision, empresaId }` → `{ redirectTo }`. Sin sesión, `proxy.ts` manda al login con `?from=` (incluye la query) y el login vuelve solo a rutas propias.
+> - **Empresa del token:** con una sola empresa se autoriza sin preguntar (consentimiento implícito, servicio-asistente.md §9.1); con varias, el usuario elige (predeterminada preseleccionada). Para cambiar de empresa se vuelve a ingresar desde la app (OpsRelay guarda un `espacio` por usuario vinculado).
+> - **Código:** un solo uso (se consume antes de verificar PKCE), 10 min, coincidencia exacta de `redirect_uri`, PKCE **S256 obligatorio**. **Access token:** JWT EdDSA `typ: at+jwt`, 15 min, `iss`, `sub` (Usuario.id), `aud` (client_id), `espacio`, `empresaId`, `name`, `email`, `jti`; JWKS con `kid` = huella RFC 7638. **Refresh:** 30 días, rota en cada uso; presentar uno ya rotado revoca toda la familia. Canje y renovación revisan de nuevo que el usuario siga vigente (no eliminado ni baneado) y con acceso a la empresa. Errores RFC 6749 §5.2 (`invalid_grant` 400, `invalid_client` 401, `unsupported_grant_type`). Solo se guardan hashes; las dos tablas de tokens no se auditan (ruido).
+> - **Revocar:** Configuración → Usuarios → "Revocar acceso a la app de terreno" (`POST /api/config/usuarios/:id/app-terreno/revocar`, `CONFIG_USUARIOS TOTAL`; `GET …/app-terreno` cuenta los vigentes). El access token en curso vence en ≤ 15 min (el plugin `asistente-auth` de la 2.4a recarga el usuario en cada llamada).
+
 - Evaluar primero el **plugin OIDC Provider de Better Auth**. Si no calza con el stack (Fastify + Better Auth en `fas-api`), implementar el mínimo:
   - `GET /api/oauth/autorizar` (exige sesión de FAS; sin sesión → login de fas-web con retorno);
   - `POST /api/oauth/token` (`authorization_code` + PKCE, `refresh_token`);
@@ -371,7 +379,7 @@ PROCESANDO ──► FALTAN_DATOS ◄──► (respuestas)
 | `GET`/`PUT`/`POST /api/productores/:entidadId/plantas` (D14, `Docs/productores.md` §6) · `GET /api/compras/recepciones/opciones-planta` (`Docs/compras.md` §4.4) | `PROD_FICHA` / `COMPRAS_RECEPCION` | 1 |
 | `GET /api/externo/maestros/productores` · `GET /api/externo/maestros/packings` (nuevos valores del catálogo, §9.7) | `ClienteApi` con `MAESTROS_GET` + mantenedor habilitado | 1 |
 | `GET /api/asistente/manifiesto` · `POST /api/asistente/acciones/:accion/{proponer,responder,ejecutar,descartar}` · `GET /api/asistente/acciones/:accion/estado` | `asistente-auth` + permiso de la acción | 2 |
-| `GET /api/oauth/autorizar` · `POST /api/oauth/token` · `GET /api/oauth/jwks` | público / cliente OAuth | 2 |
+| `GET`/`POST /api/oauth/autorizar` (los llama la página `/oauth/autorizar` de fas-web) · `POST /api/oauth/token` · `GET /api/oauth/jwks` · `GET`/`POST /api/config/usuarios/:id/app-terreno[/revocar]` | sesión FAS / público / cliente OAuth / `CONFIG_USUARIOS` | 2.3 ✅ |
 
 Ya no existen (respecto de la versión anterior del spec): `PATCH /sesiones/:id/propuesta`, `POST /sesiones/:id/confirmar` y la descarga de archivos de la sesión (la grilla, la confirmación y el archivo original son de DataNorm).
 
@@ -394,7 +402,7 @@ fas-web/src/features/productores/plantas/ (pestaña "Plantas habituales")
 fas-web/src/app/dashboard/configuracion/carga-asistida/page.tsx
 ```
 - fas-web no define CSP hoy; si se agrega, debe permitir `frame-src` al origen de DataNorm.
-- Etapa 2 (pendiente): `asistente/`, webhook de extracción, `src/modules/oauth/`, `src/plugins/asistente-auth.ts`.
+- Etapa 2: `src/modules/oauth/` + `src/cli/oauth-cliente.ts` ✅ (2.3); pendientes `asistente/`, webhook de extracción y `src/plugins/asistente-auth.ts` (2.4a/2.4b).
 
 ### 9.6 Perfil de revisión `fas-recepcion` (instalado en DataNorm)
 
@@ -443,7 +451,7 @@ Se agregan al catálogo `MAESTROS_CATALOGO` (grupo `Fruta`):
 | D6 | Eliminar pallets por el Asistente | No | 2.4 |
 | D7 | Solo el creador confirma la sesión | Sí | 1.4 |
 | D9 | Asistente con modo PROCESO | No en Etapa 2 | 2.4 |
-| D10 | Proveedor OAuth: plugin de Better Auth o implementación mínima | Evaluar el plugin primero (Claude Code reporta antes de implementar) | 2.3 |
+| D10 | Proveedor OAuth: plugin de Better Auth o implementación mínima | ✅ Resuelta (2026-12-16): implementación mínima propia (§9.3) | 2.3 |
 | D11 | Dirección de la planta en la carga asistida | ✅ Resuelta (2026-12-08): el sistema obliga a tener exactamente una dirección por defecto por entidad (§4.2, `Docs/entidades.md` R4) | 1.4 |
 | D12 | Identificación del productor en las filas | ✅ Resuelta (2026-12-08): el archivo trae siempre el **predio** (CSG), nunca la entidad; FAS lo resuelve a entidad + predio con los productores esperados. Error solo si el CSG está en dos o más productores esperados (PROCESO) o si no identifica un predio (§5.1) | 1.4 |
 | D13 | Flujo web | ✅ Resuelta (2026-12-08): la cabecera (modo, OC o Instructivos, planta, dirección, fecha) se crea primero en FAS, como hoy; después se elige Carga manual o Carga asistida, que abre DataNorm en una ventana sobre la Recepción y solo carga las líneas | 1.4 |

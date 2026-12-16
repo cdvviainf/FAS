@@ -27,6 +27,7 @@ import { ResetPasswordDialog } from './reset-password-dialog'
 function UsuarioCellAction({ usuario }: { usuario: Usuario }) {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [resetPasswordOpen, setResetPasswordOpen] = useState(false)
+  const [revocarOpen, setRevocarOpen] = useState(false)
   const queryClient = useQueryClient()
   const router = useRouter()
   const puedeEscribir = usePuedeEscribir('CONFIG_USUARIOS')
@@ -41,8 +42,26 @@ function UsuarioCellAction({ usuario }: { usuario: Usuario }) {
     onError: (e: Error) => toast.error(e.message || 'Error al eliminar el usuario'),
   })
 
+  const revocarMutation = useMutation({
+    mutationFn: () => usuariosService.revocarAppTerreno(usuario.id),
+    onSuccess: (r) => {
+      toast.success(r.revocados > 0 ? 'Acceso a la app de terreno revocado' : 'El usuario no tenía acceso vigente a la app de terreno')
+      setRevocarOpen(false)
+    },
+    onError: (e: Error) => toast.error(e.message || 'Error al revocar el acceso'),
+  })
+
   return (
     <>
+      <AlertModal
+        isOpen={revocarOpen}
+        onClose={() => setRevocarOpen(false)}
+        onConfirm={() => revocarMutation.mutate()}
+        loading={revocarMutation.isPending}
+        title='¿Revocar el acceso a la app de terreno?'
+        description={`${usuario.nombre} deberá volver a ingresar en la app de terreno. El acceso en curso deja de valer en a lo más 15 minutos.`}
+      />
+
       <AlertModal
         isOpen={deleteOpen}
         onClose={() => setDeleteOpen(false)}
@@ -73,6 +92,12 @@ function UsuarioCellAction({ usuario }: { usuario: Usuario }) {
             <DropdownMenuItem onClick={() => setResetPasswordOpen(true)}>
               <Icons.lock className='mr-2 h-4 w-4' />
               Restablecer contraseña
+            </DropdownMenuItem>
+          )}
+          {puedeEscribir && (
+            <DropdownMenuItem onClick={() => setRevocarOpen(true)}>
+              <Icons.close className='mr-2 h-4 w-4' />
+              Revocar acceso a la app de terreno
             </DropdownMenuItem>
           )}
           <DropdownMenuSeparator />

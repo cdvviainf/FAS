@@ -39,6 +39,16 @@ const envSchema = z.object({
   // FAS. Mismo criterio que AGL360_WEBHOOK_SECRET: fail-closed si no está
   // configurada. Header esperado: `Authorization: Bearer <RECLAMOS_API_KEY>`.
   RECLAMOS_API_KEY: z.string().min(16).optional(),
+  // Proveedor OAuth de FAS para el Asistente OpsRelay (Etapa 2 de la carga
+  // asistida, Docs/carga-asistida/fas-integracion.md §9.1/§9.3): clave privada
+  // Ed25519 en PEM PKCS#8 con la que se firman los access tokens (JWT EdDSA).
+  // Se genera con `node dist/cli/oauth-cliente.js generar-clave`; admite los
+  // saltos de línea escapados como "\n" (variables de una línea en Coolify).
+  // Opcional y fail-closed: sin ella, /api/oauth/* responde 503 y el resto de
+  // FAS funciona igual.
+  OAUTH_CLAVE_PRIVADA: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  // `iss` de los access tokens. Default: API_BASE_URL o BETTER_AUTH_URL. Vacío = sin definir.
+  OAUTH_EMISOR: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   // Motor de documentos (PDF, Etapa 4 — Docs/agrosan_etapa4_motor_documentos.md):
   // en producción (imagen Alpine) apunta al Chromium del sistema instalado vía

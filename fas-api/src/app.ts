@@ -23,6 +23,7 @@ import { generadorDteRoutes } from './modules/finanzas/generador-dte/generador-d
 import { monitorDteRoutes } from './modules/finanzas/monitor-dte/monitor-dte.routes.js'
 import { auditoriaRoutes } from './modules/auditoria/auditoria.routes.js'
 import { externoApiRoutes } from './modules/externo/externo.routes.js'
+import { oauthRoutes } from './modules/oauth/oauth.routes.js'
 import { registrarAcceso } from './modules/auditoria/auditoria.service.js'
 import { encolarAuditoria } from './modules/auditoria/auditoria.queue.js'
 import { closeBrowser } from './shared/pdf/browser.js'
@@ -202,6 +203,8 @@ export async function buildApp(options: { logger?: boolean } = {}) {
   // API Externa para sistemas de terceros (api-externa.md, 2026-12-03) —
   // ClienteApi con token OAuth2 (client credentials), documentada en OpenAPI (/docs).
   await app.register(externoApiRoutes, { prefix: '/api/externo' })
+  // Proveedor OAuth para el Asistente OpsRelay (fas-integracion.md §9.3).
+  await app.register(oauthRoutes, { prefix: '/api/oauth' })
   await app.register(materialesRoutes, { prefix: '/api/materiales' })
   await app.register(productoresRoutes, { prefix: '/api/productores' })
   await app.register(correosEnviadosRoutes, { prefix: '/api/correos-enviados' })

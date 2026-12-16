@@ -28,6 +28,12 @@ export const usuariosService = {
     await api.post(`config/usuarios/${id}/password`, { json: data })
   },
 
+  // App de terreno (Asistente OpsRelay): anula sus refresh tokens; el usuario
+  // deberá volver a ingresar en la app (el acceso en curso vence en ≤ 15 min).
+  async revocarAppTerreno(id: string): Promise<{ revocados: number }> {
+    return api.post(`config/usuarios/${id}/app-terreno/revocar`, { json: {} }).json()
+  },
+
   async remove(id: string): Promise<void> {
     await api.delete(`config/usuarios/${id}`)
   },

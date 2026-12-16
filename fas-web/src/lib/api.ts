@@ -42,7 +42,11 @@ const beforeRequestHook: BeforeRequestHook = ({ request }) => {
   // para validar la empresa guardada — nunca debe llevar el header, o una
   // empresa que dejó de ser válida haría fallar (403) la propia consulta que
   // debería corregirla.
-  if (new URL(request.url).pathname.endsWith('/config/me/empresas')) return
+  const ruta = new URL(request.url).pathname
+  if (ruta.endsWith('/config/me/empresas')) return
+  // Autorización OAuth (app de terreno): la empresa se elige en la propia
+  // pantalla; una empresa guardada vencida no debe bloquearla con 403.
+  if (ruta.startsWith('/api/oauth/')) return
   const empresaId = localStorage.getItem('fas_empresa_id')
   if (empresaId) request.headers.set('X-Empresa-Id', empresaId)
   // Temporada activa del selector superior (2026-11-16): rige todo lo que se

@@ -9,6 +9,11 @@ export const MODELOS_EXCLUIDOS_AUDITORIA = new Set<string>([
   'Session',
   'Account',
   'Verification',
+  // Proveedor OAuth del Asistente (2026-12-16): códigos de un solo uso y
+  // refresh tokens que rotan cada 15 min — ruido puro (solo guardan hashes).
+  // La revocación desde Usuarios se registra en el log del servidor.
+  'CodigoAutorizacionOAuth',
+  'RefreshTokenOAuth',
 ])
 
 // Nombres de campo que nunca deben persistirse en claro (match por substring,

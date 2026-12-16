@@ -7,6 +7,14 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 
+// Vuelta después del login (?from=…, lo pone src/proxy.ts): solo rutas propias
+// ("/x", nunca "//otro-sitio" ni "/\\otro") para no abrir una redirección.
+function destinoSeguro(): string {
+  const from = new URLSearchParams(window.location.search).get('from');
+  if (from && from.startsWith('/') && !from.startsWith('//') && !from.startsWith('/\\')) return from;
+  return '/dashboard/overview';
+}
+
 export default function UserAuthForm() {
   const router = useRouter();
   const [email, setEmail] = useState('');
@@ -25,7 +33,14 @@ export default function UserAuthForm() {
         return;
       }
       toast.success('Sesión iniciada');
-      router.push('/dashboard/overview');
+      const destino = destinoSeguro();
+      // La autorización OAuth necesita una carga completa (la página lee la
+      // sesión recién creada); el resto sigue con el router de Next.
+      if (destino.startsWith('/oauth/')) {
+        window.location.assign(destino);
+        return;
+      }
+      router.push(destino);
       router.refresh();
     } catch {
       setError('Error al conectar con el servidor.');

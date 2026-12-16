@@ -171,6 +171,8 @@ model Usuario {
   contratosProductorResponsable ProductorContrato[]
   empresas                      UsuarioEmpresa[]
   clientesApi                   ClienteApi[]
+  oauthCodigos                  CodigoAutorizacionOAuth[]
+  oauthRefreshTokens            RefreshTokenOAuth[]
 
   @@index([empresaPredeterminadaId])
   @@map("usuarios")
@@ -315,6 +317,8 @@ model Empresa {
   proformasProductor     ProformaProductor[]
   integraciones          Integracion[]
   clientesApi            ClienteApi[]
+  oauthCodigos           CodigoAutorizacionOAuth[]
+  oauthRefreshTokens     RefreshTokenOAuth[]
   reclamos               Reclamo[]
   provisiones            Provision[]
   proformas              Proforma[]
@@ -1314,11 +1318,11 @@ model EspecieImagen {
 // stock (findEspecieByTexto) matchea también por estos códigos, para aceptar los
 // códigos externos (cliente/proveedor) que trae el Excel de la planta.
 model EspecieCodigoEquivalente {
-  id          Int     @id @default(autoincrement())
-  especieId   Int
-  especie     Especie @relation(fields: [especieId], references: [id], onDelete: Cascade)
-  codigo      String
-  descripcion String? // opcional: a qué corresponde (cliente, proveedor, etc.)
+  id           Int       @id @default(autoincrement())
+  especieId    Int
+  especie      Especie   @relation(fields: [especieId], references: [id], onDelete: Cascade)
+  codigo       String
+  descripcion  String? // opcional: a qué corresponde (cliente, proveedor, etc.)
   eliminadoEn  DateTime?
   eliminadoPor String?
 
@@ -1472,11 +1476,11 @@ model Calibre {
 // padre, sin empresaId). La carga de stock los matchea además del código y la
 // descripción, scoped por especie en el service.
 model VariedadCodigoEquivalente {
-  id          Int      @id @default(autoincrement())
-  variedadId  Int
-  variedad    Variedad @relation(fields: [variedadId], references: [id], onDelete: Cascade)
-  codigo      String
-  descripcion String?
+  id           Int       @id @default(autoincrement())
+  variedadId   Int
+  variedad     Variedad  @relation(fields: [variedadId], references: [id], onDelete: Cascade)
+  codigo       String
+  descripcion  String?
   eliminadoEn  DateTime?
   eliminadoPor String?
 
@@ -1485,11 +1489,11 @@ model VariedadCodigoEquivalente {
 }
 
 model CategoriaCodigoEquivalente {
-  id          Int       @id @default(autoincrement())
-  categoriaId Int
-  categoria   Categoria @relation(fields: [categoriaId], references: [id], onDelete: Cascade)
-  codigo      String
-  descripcion String?
+  id           Int       @id @default(autoincrement())
+  categoriaId  Int
+  categoria    Categoria @relation(fields: [categoriaId], references: [id], onDelete: Cascade)
+  codigo       String
+  descripcion  String?
   eliminadoEn  DateTime?
   eliminadoPor String?
 
@@ -1498,11 +1502,11 @@ model CategoriaCodigoEquivalente {
 }
 
 model CalibreCodigoEquivalente {
-  id          Int     @id @default(autoincrement())
-  calibreId   Int
-  calibre     Calibre @relation(fields: [calibreId], references: [id], onDelete: Cascade)
-  codigo      String
-  descripcion String?
+  id           Int       @id @default(autoincrement())
+  calibreId    Int
+  calibre      Calibre   @relation(fields: [calibreId], references: [id], onDelete: Cascade)
+  codigo       String
+  descripcion  String?
   eliminadoEn  DateTime?
   eliminadoPor String?
 
@@ -2508,6 +2512,84 @@ model ClienteApi {
   @@index([empresaId])
   @@index([usuarioId])
   @@map("clientes_api")
+}
+
+// Proveedor OAuth 2.0 mínimo de FAS (Etapa 2 de la carga asistida, 2026-12-16;
+// Docs/carga-asistida/fas-integracion.md §9.3, viain-ia servicio-asistente.md
+// §9.1): login del Asistente OpsRelay con las cuentas de FAS. Authorization code
+// + PKCE S256, client_secret_post, refresh rotable. Global (no tenant): el
+// cliente se resuelve por client_id antes de conocer la empresa. Se administra
+// con el CLI `dist/cli/oauth-cliente.js` (sin pantalla). Solo se guarda el
+// SHA-256 del secreto; el secreto de firma HMAC (§9.2, lo entrega OpsRelay) va
+// cifrado con lib/crypto.ts.
+model ClienteOAuth {
+  id                  Int       @id @default(autoincrement())
+  codigo              String    @unique // 'opsrelay'
+  nombre              String // se muestra en la pantalla de autorización
+  clientId            String    @unique
+  secretoHash         String
+  secretoRotadoEn     DateTime  @default(now())
+  redirectUris        String[] // coincidencia exacta
+  secretoFirmaCifrado String? // HMAC de X-Asistente-Firma (AES-256-GCM)
+  activo              Boolean   @default(true)
+  revocadoEn          DateTime?
+  revocadoPor         String?
+  creadoEn            DateTime  @default(now())
+  creadoPor           String
+  actualizadoEn       DateTime? @updatedAt
+  actualizadoPor      String?
+
+  codigos       CodigoAutorizacionOAuth[]
+  refreshTokens RefreshTokenOAuth[]
+
+  @@map("clientes_oauth")
+}
+
+// Código de autorización: un solo uso, 10 minutos. Solo el SHA-256 del código.
+model CodigoAutorizacionOAuth {
+  id            Int          @id @default(autoincrement())
+  clienteId     Int
+  cliente       ClienteOAuth @relation(fields: [clienteId], references: [id])
+  usuarioId     String
+  usuario       Usuario      @relation(fields: [usuarioId], references: [id])
+  empresaId     Int // empresa elegida al autorizar → claim `espacio`
+  empresa       Empresa      @relation(fields: [empresaId], references: [id])
+  codigoHash    String       @unique
+  redirectUri   String
+  codeChallenge String // PKCE S256 (base64url)
+  expiraEn      DateTime
+  usadoEn       DateTime?
+  creadoEn      DateTime     @default(now())
+
+  @@index([clienteId])
+  @@index([usuarioId])
+  @@map("oauth_codigos")
+}
+
+// Refresh token (30 días). Rota en cada uso: el usado queda `rotadoEn` y el
+// nuevo hereda la `familia`. Presentar uno ya rotado revoca toda la familia
+// (reuso = posible robo). "Revocar acceso a la app de terreno" (Usuarios)
+// revoca todos los del usuario. Solo el SHA-256 del token.
+model RefreshTokenOAuth {
+  id          Int          @id @default(autoincrement())
+  clienteId   Int
+  cliente     ClienteOAuth @relation(fields: [clienteId], references: [id])
+  usuarioId   String
+  usuario     Usuario      @relation(fields: [usuarioId], references: [id])
+  empresaId   Int
+  empresa     Empresa      @relation(fields: [empresaId], references: [id])
+  tokenHash   String       @unique
+  familia     String
+  expiraEn    DateTime
+  rotadoEn    DateTime?
+  revocadoEn  DateTime?
+  revocadoPor String?
+  creadoEn    DateTime     @default(now())
+
+  @@index([clienteId])
+  @@index([usuarioId])
+  @@index([familia])
+  @@map("oauth_refresh_tokens")
 }
 
 model IntegracionParametro {

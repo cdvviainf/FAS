@@ -71,6 +71,9 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY}
       DTE_PROVIDER: ${DTE_PROVIDER:-mock}
       CORS_ORIGIN: ${WEB_PUBLIC_URL}
+      # Proveedor OAuth para el Asistente OpsRelay (opcional; sin clave → /api/oauth/* 503)
+      OAUTH_CLAVE_PRIVADA: ${OAUTH_CLAVE_PRIVADA:-}
+      OAUTH_EMISOR: ${OAUTH_EMISOR:-}
     depends_on:
       postgres:
         condition: service_healthy

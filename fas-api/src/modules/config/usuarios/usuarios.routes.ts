@@ -14,6 +14,7 @@ import {
   descargarFirma,
   eliminarFirma,
 } from './usuarios.controller.js'
+import { accesosAppTerreno, revocarAppTerreno } from '../../oauth/oauth.controller.js'
 
 const ITEM = 'CONFIG_USUARIOS'
 
@@ -31,4 +32,8 @@ export async function usuariosRoutes(app: FastifyInstance) {
   app.post('/usuarios/:id/firma', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, subirFirma)
   app.get('/usuarios/:id/firma', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, descargarFirma)
   app.delete('/usuarios/:id/firma', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, eliminarFirma)
+  // App de terreno (Asistente OpsRelay, fas-integracion.md §9.3): accesos
+  // vigentes y "Revocar acceso" (anula los refresh tokens del usuario).
+  app.get('/usuarios/:id/app-terreno', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, accesosAppTerreno)
+  app.post('/usuarios/:id/app-terreno/revocar', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, revocarAppTerreno)
 }
