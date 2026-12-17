@@ -20,6 +20,7 @@ import {
   actualizarLinea as actualizarLineaSvc,
   eliminarLinea as eliminarLineaSvc,
   obtenerDisponibilidadCierre as obtenerDisponibilidadCierreSvc,
+  elegibilidadCierres as elegibilidadCierresSvc,
   vincularLineaCierre as vincularLineaCierreSvc,
   listarOpcionesSolicitudInspeccion as listarOpcionesSolicitudInspeccionSvc,
 } from '../../src/modules/compras/ordenes-compra/ordenes-compra.service.js'
@@ -103,6 +104,9 @@ async function vincularLineaCierre(empresaId: number, ordenCompraId: number, lin
 }
 async function obtenerDisponibilidadCierre(empresaId: number, notaVentaId: number) {
   return empresaContext.run({ empresaId }, () => obtenerDisponibilidadCierreSvc(notaVentaId))
+}
+async function elegibilidadCierres(empresaId: number, ordenCompraId: number, notaVentaIds: number[]) {
+  return empresaContext.run({ empresaId }, () => elegibilidadCierresSvc(ordenCompraId, notaVentaIds))
 }
 
 // SolicitudInspeccion: la OC exige una Aprobada de tipo Compra (compras.md
@@ -1017,20 +1021,23 @@ describe('Orden de Compra ↔ Cierre Comercial: línea tomada de una línea del 
     expect(disponibilidad.find((d) => d.id === detalle.id)?.cajasDisponibles).toBe(0)
   })
 
-  it('el vínculo automático no vincula una línea que excede el disponible que queda', async () => {
+  it('rechaza atómicamente asociar un Cierre que no cubre todas las líneas', async () => {
     const f = await crearFixtures()
     const { nv } = await crearCierreConDetalle(f) // 456 cajas
     const { oc } = await crearOcManualConLineas(f, [
       { cantidadPallets: 4, cajas: 456 },
       { cantidadPallets: 1, cajas: 10 }, // calza, pero ya no queda disponible
     ])
-    const actualizada = await actualizarOrdenCompra(f.empresa.id, oc.id, { notaVentaId: nv.id }, 'test')
-    const vinculadas = actualizada.lineas.filter((l) => l.notaVentaDetalleId != null)
-    expect(vinculadas).toHaveLength(1)
-    expect(vinculadas[0].cajas).toBe(456)
+    await expect(actualizarOrdenCompra(f.empresa.id, oc.id, { notaVentaId: nv.id }, 'test')).rejects.toMatchObject({
+      statusCode: 422,
+      message: expect.stringContaining('sin disponible'),
+    })
+    const sinCambios = await obtenerOrdenCompra(f.empresa.id, oc.id)
+    expect(sinCambios.notaVentaId).toBeNull()
+    expect(sinCambios.lineas.every((l) => l.notaVentaDetalleId == null)).toBe(true)
   })
 
-  it('no vincula solo si la línea calza con 2 líneas del Cierre; se vincula a mano y valida coincidencia y disponible', async () => {
+  it('con 2 candidatas vincula automáticamente todas las líneas usando la alternativa que alcanza', async () => {
     const f = await crearFixtures()
     const { nv, detalle } = await crearCierreConDetalle(f) // 456 cajas
     const detalle2 = await agregarDetalle(f.empresa.id, nv.id, {
@@ -1047,26 +1054,40 @@ describe('Orden de Compra ↔ Cierre Comercial: línea tomada de una línea del 
       calibreIds: [f.calibreChico.id, f.calibreGrande.id],
       tipoPalletId: f.tipoPallet.id,
     }, 'test')
-    const { oc, lineas } = await crearOcManualConLineas(f, [{ cantidadPallets: 2, cajas: 228 }])
+    const { oc } = await crearOcManualConLineas(f, [
+      { cantidadPallets: 2, cajas: 228 },
+      { cantidadPallets: 1, cajas: 114 },
+    ])
     const actualizada = await actualizarOrdenCompra(f.empresa.id, oc.id, { notaVentaId: nv.id }, 'test')
-    expect(actualizada.lineas[0].notaVentaDetalleId).toBeNull()
+    expect(actualizada.lineas.map((l) => l.notaVentaDetalleId)).toEqual([detalle.id, detalle2.id])
+  })
 
-    // Excede el disponible de la línea chica (114 < 228).
-    await expect(vincularLineaCierre(f.empresa.id, oc.id, lineas[0].id, detalle2.id)).rejects.toMatchObject({ statusCode: 422 })
-    const vinculada = await vincularLineaCierre(f.empresa.id, oc.id, lineas[0].id, detalle.id)
-    expect(vinculada.notaVentaDetalleId).toBe(detalle.id)
-    // Ya vinculada: hay que desvincular antes de cambiarla.
-    await expect(vincularLineaCierre(f.empresa.id, oc.id, lineas[0].id, detalle2.id)).rejects.toMatchObject({ statusCode: 422 })
+  it('calcula elegibilidad descontando otras OC y devuelve motivo correcto para cada Cierre', async () => {
+    const f = await crearFixtures()
+    const { nv: noCubre, detalle: detalleNoCubre } = await crearCierreConDetalle(f) // 456
+    const { nv: cubre } = await crearCierreConDetalle(f, { cajas: 600, cantidadPallets: 6 })
+    const solicitudOtra = await crearOtraSolicitudAprobada(f)
+    const otraOc = await crearOrdenCompra(f.empresa.id, {
+      entidadProductorId: f.productor.id, notaVentaId: noCubre.id,
+      solicitudInspeccionIds: [solicitudOtra.id], monedaId: f.moneda.id,
+    }, 'test')
+    await agregarLinea(f.empresa.id, otraOc.id, { ...ocLinea(f), cajas: 200, cantidadPallets: 2, notaVentaDetalleId: detalleNoCubre.id })
+    const { oc } = await crearOcManualConLineas(f, [{ cajas: 300, cantidadPallets: 3 }])
 
-    const disponibilidad = await obtenerDisponibilidadCierre(f.empresa.id, nv.id)
-    expect(disponibilidad.find((d) => d.id === detalle.id)?.cajasDisponibles).toBe(228)
+    const resultado = await elegibilidadCierres(f.empresa.id, oc.id, [cubre.id, noCubre.id])
+    expect(resultado).toEqual([
+      { notaVentaId: cubre.id, utilizable: true, motivo: null },
+      { notaVentaId: noCubre.id, utilizable: false, motivo: 'línea 1 sin disponible (necesita 300 cajas, quedan 256)' },
+    ])
   })
 
   it('rechaza vincular una línea que difiere de la línea del Cierre, indicando en qué difiere', async () => {
     const f = await crearFixtures()
     const { nv, detalle } = await crearCierreConDetalle(f, { calibreIds: [f.calibreChico.id] })
     const { oc, lineas } = await crearOcManualConLineas(f, [{ cantidadPallets: 1, cajas: 114 }]) // ambos calibres
-    await actualizarOrdenCompra(f.empresa.id, oc.id, { notaVentaId: nv.id }, 'test')
+    // Simula una cabecera legada: la regla nueva impide crear hoy esta
+    // asociación incompatible, pero el endpoint manual aún debe defenderse.
+    await prisma.ordenCompra.update({ where: { id: oc.id }, data: { notaVentaId: nv.id } })
     await expect(vincularLineaCierre(f.empresa.id, oc.id, lineas[0].id, detalle.id)).rejects.toMatchObject({
       statusCode: 422,
       message: expect.stringContaining('calibres'),

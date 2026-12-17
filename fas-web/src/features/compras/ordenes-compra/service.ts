@@ -1,5 +1,6 @@
 import { api } from '@/lib/api'
 import type {
+  ElegibilidadCierre,
   OrdenCompraListResponse,
   OrdenCompraDetalle,
   OrdenCompraCreateInput,
@@ -58,6 +59,14 @@ export const ordenesCompraService = {
   // Vincular (id) o desvincular (null) una línea existente al Cierre de la OC (2026-12-14).
   async vincularLineaCierre(id: number, lineaId: number, notaVentaDetalleId: number | null): Promise<{ data: OrdenCompraLineaItem }> {
     return api.put(`compras/ordenes-compra/${id}/lineas/${lineaId}/cierre`, { json: { notaVentaDetalleId } }).json()
+  },
+
+  // Selector de Cierre de una OC ya creada (2026-12-17): qué Cierres cubren sus
+  // líneas; los demás se muestran deshabilitados con el motivo.
+  async getElegibilidadCierres(ordenCompraId: number, notaVentaIds: number[]): Promise<{ data: ElegibilidadCierre[] }> {
+    return api
+      .get(`compras/ordenes-compra/${ordenCompraId}/cierres-elegibilidad`, { searchParams: { notaVentaIds: notaVentaIds.join(',') } })
+      .json()
   },
 
   async getDisponibilidadCierre(notaVentaId: number): Promise<{ data: NotaVentaDetalleDisponibilidad[] }> {

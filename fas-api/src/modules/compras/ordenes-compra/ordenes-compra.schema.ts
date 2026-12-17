@@ -136,6 +136,16 @@ export const disponibilidadCierreParamsSchema = z.object({
   notaVentaId: z.coerce.number().int().positive(),
 })
 
+// Elegibilidad de Cierres para el selector de una OC ya creada (2026-12-17):
+// ids separados por coma (los Cierres que lista el selector, máx. 500).
+export const elegibilidadCierresQuerySchema = z.object({
+  notaVentaIds: z
+    .string()
+    .trim()
+    .transform((v) => (v === '' ? [] : v.split(',').map((x) => Number(x.trim()))))
+    .pipe(z.array(z.number().int().positive()).max(500)),
+})
+
 // Opciones del selector "Inspección de Compra" (2026-11-16): el productor de
 // la OC es obligatorio — solo se listan sus Solicitudes. En edición se manda
 // la OC para incluir las que ya tiene vinculadas.

@@ -429,6 +429,16 @@ export async function actualizarOrdenCompra(id: number, body: OrdenCompraUpdateI
       )
     }
   }
+  // Cierre que no cubre las líneas de la OC (2026-12-17): cada línea debe
+  // calzar exacto con una línea del Cierre y caber en su disponible (ver
+  // vinculo-cierre.ts). El selector ya lo muestra deshabilitado; aquí la
+  // barrera del backend. Una OC sin líneas puede usar cualquier Cierre.
+  if (body.notaVentaId != null && body.notaVentaId !== existente.notaVentaId && existente.lineas.length > 0) {
+    const [eleg] = await repo.elegibilidadCierresParaOc(id, [body.notaVentaId])
+    if (eleg && !eleg.utilizable) {
+      throw new ValidationError(`No se puede utilizar ese Cierre Comercial: ${eleg.motivo}`)
+    }
+  }
   body = await mercadoDesdeCierre(body, existente.notaVentaId)
   await validarReferenciasHeader(body, {
     entidadProductorId: existente.entidadProductorId,
@@ -520,6 +530,13 @@ export async function eliminarLinea(ordenCompraId: number, lineaId: number, user
   const { orden } = await obtenerLineaDeOrdenCompra(ordenCompraId, lineaId)
   assertEditable(orden)
   await repo.removeLinea(lineaId, ordenCompraId, userId)
+}
+
+// Selector de Cierre de una OC ya creada (2026-12-17): para cada Cierre
+// listado, si se puede utilizar y, si no, por qué.
+export async function elegibilidadCierres(ordenCompraId: number, notaVentaIds: number[]) {
+  await obtenerOrdenCompra(ordenCompraId)
+  return repo.elegibilidadCierresParaOc(ordenCompraId, notaVentaIds)
 }
 
 // Alimenta la grilla del formulario de OC al elegir un Cierre Comercial

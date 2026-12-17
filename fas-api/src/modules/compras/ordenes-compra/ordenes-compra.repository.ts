@@ -18,6 +18,7 @@ import type {
   OrdenCompraLineaUpdateInput,
 } from './ordenes-compra.types.js'
 import { lineaCierreAdmiteVariedad, variedadesLineaCierreInclude, variedadesLineaCierreSelect } from '../../../shared/variedades-linea-cierre.js'
+import { asignarLineasACierre, diferenciasConLineaCierre, resumenMotivos, type LineaOcParaVinculo } from './vinculo-cierre.js'
 import { descripcionComercialArticulo } from '../../../shared/articulo-descripcion.js'
 
 const entidadSelect = { id: true, codigo: true, descripcion: true, razonSocial: true }
@@ -736,36 +737,13 @@ export async function getCajasComprometidas(notaVentaDetalleId: number, excluirL
 //    vínculo no cambia fruta, cajas ni precios, solo declara qué parte del
 //    Cierre cubre la línea.
 
-type LineaOcParaVinculo = {
-  id: number
-  especieId: number
-  variedadId: number
-  categoriaId: number | null
-  articuloId: number
-  tipoPalletId: number | null
-  cajas: number | null
-  calibres: { calibreId: number }[]
-}
-type DetalleCierreParaVinculo = Prisma.NotaVentaDetalleGetPayload<{ select: typeof notaVentaDetalleSelect }>
-
 const lineaParaVinculoSelect = {
   id: true, especieId: true, variedadId: true, categoriaId: true, articuloId: true,
   tipoPalletId: true, cajas: true, notaVentaDetalleId: true,
   calibres: { select: { calibreId: true } },
 } as const
 
-// Campos en que la línea de la OC difiere de la línea del Cierre (vacío = calza).
-export function diferenciasConLineaCierre(linea: LineaOcParaVinculo, detalle: DetalleCierreParaVinculo): string[] {
-  const dif: string[] = []
-  if (linea.especieId !== detalle.especieId) dif.push('especie')
-  if (!lineaCierreAdmiteVariedad(detalle, linea.variedadId)) dif.push('variedad')
-  if (detalle.categoriaId == null || linea.categoriaId !== detalle.categoriaId) dif.push('categoría')
-  if (linea.articuloId !== detalle.articuloId) dif.push('artículo')
-  if (linea.tipoPalletId !== detalle.tipoPalletId) dif.push('tipo de pallet')
-  const permitidos = new Set(detalle.calibres.map((c) => c.calibreId))
-  if (linea.calibres.some((c) => !permitidos.has(c.calibreId))) dif.push('calibres')
-  return dif
-}
+export { diferenciasConLineaCierre }
 
 // Lock de la OC SIN exigir que sea editable (a diferencia de
 // lockYVerificarEditable): el vínculo se permite también en RECEPCIONADA.
@@ -840,11 +818,13 @@ export async function desvincularLineaCierre(ordenCompraId: number, lineaId: num
 }
 
 // Al asociar un Cierre a una OC que ya tiene líneas (updateOrdenCompra, bajo
-// el lock de la OC): vincula sola cada línea suelta que calce EXACTO con UNA
-// única línea del Cierre y quepa en su disponible. Las ambiguas (2+
-// candidatas), sin candidata o sin disponible quedan sueltas para vincularlas
-// a mano. Los locks de las líneas del Cierre se toman en orden de id para no
-// cruzarse con otra transacción que tome varios.
+// el lock de la OC): vincula las líneas sueltas con la MISMA asignación que
+// decide si el Cierre se puede usar (vinculo-cierre.ts, 2026-12-17) — calce
+// exacto y cajas dentro del disponible, sumando si varias caen en la misma
+// línea del Cierre. Si alguna no se puede asignar (el cupo cambió desde el
+// pre-check), se rechaza el cambio de Cierre completo. Los locks de
+// las líneas del Cierre se toman en orden de id para no cruzarse con otra
+// transacción que tome varios; el disponible se relee bajo esos locks.
 async function autoVincularLineasACierre(tx: Tx, ordenCompraId: number, notaVentaId: number) {
   const lineas: (LineaOcParaVinculo & { notaVentaDetalleId: number | null })[] = await tx.ordenCompraLinea.findMany({
     where: { ordenCompraId, eliminadoEn: null, notaVentaDetalleId: null },
@@ -852,33 +832,63 @@ async function autoVincularLineasACierre(tx: Tx, ordenCompraId: number, notaVent
     orderBy: { id: 'asc' },
   })
   if (lineas.length === 0) return
-  const detalles: DetalleCierreParaVinculo[] = await tx.notaVentaDetalle.findMany({
-    where: { notaVentaId, eliminadoEn: null },
+  const filasIds: { id: number }[] = await tx.notaVentaDetalle.findMany({ where: { notaVentaId, eliminadoEn: null }, select: { id: true }, orderBy: { id: 'asc' } })
+  const ids = filasIds.map((d) => d.id)
+  for (const detalleId of ids) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_NOTA_VENTA_DETALLE}::int, ${detalleId}::int)`
+  }
+  // Relectura bajo lock: Ventas pudo editar/eliminar líneas en el hueco.
+  const detalles = await tx.notaVentaDetalle.findMany({ where: { notaVentaId, eliminadoEn: null, id: { in: ids } }, select: notaVentaDetalleSelect, orderBy: { id: 'asc' } })
+  const disponibles = new Map<number, number>()
+  for (const d of detalles) disponibles.set(d.id, d.cajas - (await cajasComprometidasBajoLock(tx, d.id)))
+  const { asignacion, motivos } = asignarLineasACierre(lineas, detalles, disponibles)
+  // OC-CE-001: el pre-check del service corre sin locks; si en el hueco otra
+  // OC tomó cupo (o Ventas editó el Cierre), aquí la asignación queda
+  // incompleta → se aborta TODO (ni vínculos ni cabecera), regla 2026-12-17.
+  if (motivos.length > 0 || asignacion.size !== lineas.length) {
+    throw new ValidationError(`No se puede utilizar ese Cierre Comercial: ${resumenMotivos(motivos) ?? 'no cubre todas las líneas de la Orden de Compra'}`)
+  }
+  for (const [lineaId, detalleId] of asignacion) {
+    await tx.ordenCompraLinea.update({ where: { id: lineaId }, data: { notaVentaDetalleId: detalleId } })
+  }
+}
+
+// Elegibilidad de Cierres para una OC ya creada (2026-12-17): el selector de
+// Cierre lista todos, pero deshabilita los que no cubren las líneas de la OC
+// (ver asignarLineasACierre). El disponible de cada línea del Cierre descuenta
+// lo comprometido por OTRAS OC (no por esta).
+export async function elegibilidadCierresParaOc(ordenCompraId: number, notaVentaIds: number[]) {
+  const lineas = await prisma.ordenCompraLinea.findMany({
+    where: { ordenCompraId, eliminadoEn: null },
+    select: lineaParaVinculoSelect,
+    orderBy: { id: 'asc' },
+  })
+  if (lineas.length === 0 || notaVentaIds.length === 0) {
+    return notaVentaIds.map((notaVentaId) => ({ notaVentaId, utilizable: true, motivo: null as string | null }))
+  }
+  const detalles = await prisma.notaVentaDetalle.findMany({
+    where: { notaVentaId: { in: notaVentaIds }, eliminadoEn: null },
     select: notaVentaDetalleSelect,
     orderBy: { id: 'asc' },
   })
-  const asignacion = new Map<number, typeof lineas>()
-  for (const linea of lineas) {
-    const candidatos = detalles.filter((d) => diferenciasConLineaCierre(linea, d).length === 0)
-    if (candidatos.length !== 1) continue
-    const lista = asignacion.get(candidatos[0].id) ?? []
-    lista.push(linea)
-    asignacion.set(candidatos[0].id, lista)
-  }
-  for (const detalleId of [...asignacion.keys()].sort((a, b) => a - b)) {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_NOTA_VENTA_DETALLE}::int, ${detalleId}::int)`
-    // Relectura bajo lock: Ventas pudo editar/eliminar la línea en el hueco.
-    const detalle = await tx.notaVentaDetalle.findFirst({ where: { id: detalleId, eliminadoEn: null }, select: notaVentaDetalleSelect })
-    if (!detalle || detalle.notaVentaId !== notaVentaId) continue
-    let disponible = detalle.cajas - (await cajasComprometidasBajoLock(tx, detalleId))
-    for (const linea of asignacion.get(detalleId)!) {
-      if (diferenciasConLineaCierre(linea, detalle).length > 0) continue
-      const cajas = linea.cajas ?? 0
-      if (cajas > disponible) continue
-      await tx.ordenCompraLinea.update({ where: { id: linea.id }, data: { notaVentaDetalleId: detalleId } })
-      disponible -= cajas
-    }
-  }
+  const comprometidos = detalles.length === 0
+    ? []
+    : await prisma.ordenCompraLinea.groupBy({
+        by: ['notaVentaDetalleId'],
+        where: {
+          eliminadoEn: null,
+          notaVentaDetalleId: { in: detalles.map((d) => d.id) },
+          ordenCompraId: { not: ordenCompraId },
+          ordenCompra: { eliminadoEn: null },
+        },
+        _sum: { cajas: true },
+      })
+  const comprometido = new Map(comprometidos.map((c) => [c.notaVentaDetalleId, c._sum.cajas ?? 0]))
+  const disponibles = new Map(detalles.map((d) => [d.id, d.cajas - (comprometido.get(d.id) ?? 0)]))
+  return notaVentaIds.map((notaVentaId) => {
+    const { motivos } = asignarLineasACierre(lineas, detalles.filter((d) => d.notaVentaId === notaVentaId), disponibles)
+    return { notaVentaId, utilizable: motivos.length === 0, motivo: resumenMotivos(motivos) }
+  })
 }
 
 // Líneas del Cierre con su disponible calculado — alimenta la grilla del

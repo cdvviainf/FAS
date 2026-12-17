@@ -29,6 +29,9 @@ export async function ordenesCompraRoutes(app: FastifyInstance) {
   // cualquier estado de la OC (también Recepcionada), ver service.
   app.put('/ordenes-compra/:id/lineas/:lineaId/cierre', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.vincularLineaCierre)
   app.delete('/ordenes-compra/:id/lineas/:lineaId', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.removeLinea)
+  // Selector de Cierre de una OC ya creada (2026-12-17): qué Cierres cubren
+  // sus líneas (los demás se muestran deshabilitados con el motivo).
+  app.get('/ordenes-compra/:id/cierres-elegibilidad', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.elegibilidadCierres)
   // Grilla del formulario de OC al elegir Cierre Comercial (2026-08-23) —
   // mismo ítem/nivel que leer una OC, no requiere permiso de Ventas.
   app.get(

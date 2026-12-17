@@ -10,6 +10,7 @@ import {
   ordenCompraLineaVinculoCierreSchema,
   ordenCompraLineaParamsSchema,
   disponibilidadCierreParamsSchema,
+  elegibilidadCierresQuerySchema,
   opcionesSolicitudOcQuerySchema,
 } from './ordenes-compra.schema.js'
 import * as service from './ordenes-compra.service.js'
@@ -90,5 +91,12 @@ export async function opcionesInstructivos(req: FastifyRequest, reply: FastifyRe
 export async function disponibilidadCierre(req: FastifyRequest, reply: FastifyReply) {
   const { notaVentaId } = disponibilidadCierreParamsSchema.parse(req.params)
   const data = await service.obtenerDisponibilidadCierre(notaVentaId)
+  return reply.send({ data })
+}
+
+export async function elegibilidadCierres(req: FastifyRequest, reply: FastifyReply) {
+  const { id } = ordenCompraParamsSchema.parse(req.params)
+  const { notaVentaIds } = elegibilidadCierresQuerySchema.parse(req.query)
+  const data = await service.elegibilidadCierres(id, notaVentaIds)
   return reply.send({ data })
 }

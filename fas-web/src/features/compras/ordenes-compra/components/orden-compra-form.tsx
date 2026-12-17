@@ -336,6 +336,22 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
   // las dejaría huérfanas. El backend re-valida esto de forma autoritativa
   // (ordenes-compra.repository.ts updateOrdenCompra); esto es solo UX.
   const tieneLineasDeCierre = (ordenCompra?.data.lineas ?? []).some((l) => l.notaVentaDetalleId != null)
+  // Cierres que cubren las líneas de una OC ya creada (2026-12-17): se listan
+  // todos, pero los que no cumplen quedan en gris con el motivo. Una OC sin
+  // líneas (o nueva) puede usar cualquiera. La lista de líneas va en la key
+  // para recalcular al agregar/editar/eliminar una.
+  const idsCierresListados = (notasVentaData?.data ?? []).map((nv) => nv.id)
+  const firmaLineasOc = (ordenCompra?.data.lineas ?? []).map((l) => `${l.id}:${l.cajas ?? 0}`).join(',')
+  const elegibilidadHabilitada = isEdit && fields.origen === 'CIERRE' && !tieneLineasDeCierre && idsCierresListados.length > 0 && (ordenCompra?.data.lineas ?? []).length > 0
+  const { data: elegibilidadData, isFetching: elegibilidadCargando } = useQuery({
+    queryKey: ['oc-cierres-elegibilidad', ordenCompraId, firmaLineasOc, idsCierresListados.join(',')],
+    queryFn: () => ordenesCompraService.getElegibilidadCierres(ordenCompraId!, idsCierresListados),
+    enabled: elegibilidadHabilitada,
+  })
+  // OC-CE-003: mientras se evalúa (primera carga o refetch tras editar una
+  // línea) ningún Cierre distinto del vigente se presenta como utilizable.
+  const evaluandoCierres = elegibilidadHabilitada && elegibilidadCargando
+  const motivoNoUtilizable = new Map((elegibilidadData?.data ?? []).filter((e) => !e.utilizable).map((e) => [e.notaVentaId, e.motivo]))
 
   useEffect(() => {
     if (ordenCompra) {
@@ -489,6 +505,9 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
   // forma atómica en cada mutación (no es un riesgo de integridad), esto es
   // solo para que la UI no muestre un disponible obsoleto.
   function invalidarDisponibilidadCierre() {
+    // OC-CE-002: la elegibilidad depende de todos los campos de calce de las
+    // líneas (no solo de las cajas) → se recalcula tras cada cambio de línea.
+    queryClient.invalidateQueries({ queryKey: ['oc-cierres-elegibilidad', ordenCompraId] })
     if (fields.notaVentaId != null) {
       queryClient.invalidateQueries({ queryKey: ['disponibilidad-cierre', fields.notaVentaId] })
     }
@@ -829,9 +848,30 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
                   >
                     <SelectTrigger><SelectValue placeholder='Seleccionar...' /></SelectTrigger>
                     <SelectContent>
-                      {(notasVentaData?.data ?? []).map((nv) => (
-                        <SelectItem key={nv.id} value={String(nv.id)}>Folio {nv.folio}</SelectItem>
-                      ))}
+                      {(notasVentaData?.data ?? []).map((nv) => {
+                        // El Cierre ya asociado nunca se deshabilita (es el valor vigente).
+                        const esVigente = nv.id === fields.notaVentaId
+                        const motivo = esVigente ? undefined : motivoNoUtilizable.get(nv.id)
+                        const noUtilizable = motivoNoUtilizable.has(nv.id) && !esVigente
+                        const evaluando = evaluandoCierres && !esVigente
+                        return (
+                          <SelectItem key={nv.id} value={String(nv.id)} disabled={noUtilizable || evaluando}>
+                            {evaluando ? (
+                              <span className='flex flex-col'>
+                                <span>Folio {nv.folio}</span>
+                                <span className='text-xs'>Evaluando si se puede utilizar…</span>
+                              </span>
+                            ) : noUtilizable ? (
+                              <span className='flex flex-col'>
+                                <span>Folio {nv.folio}</span>
+                                <span className='text-xs'>No se puede utilizar{motivo ? ` — ${motivo}` : ''}</span>
+                              </span>
+                            ) : (
+                              <>Folio {nv.folio}</>
+                            )}
+                          </SelectItem>
+                        )
+                      })}
                     </SelectContent>
                   </Select>
                   {/* Preview del Cierre (2026-12-15): apenas se elige, sin esperar a grabar la OC. */}

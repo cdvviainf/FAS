@@ -259,3 +259,10 @@ export interface OrdenCompraCreateInput {
 export type OrdenCompraUpdateInput = Partial<OrdenCompraCreateInput> & {
   estado?: EstadoOrdenCompra
 }
+
+// Selector de Cierre de una OC ya creada (2026-12-17).
+export interface ElegibilidadCierre {
+  notaVentaId: number
+  utilizable: boolean
+  motivo: string | null
+}
