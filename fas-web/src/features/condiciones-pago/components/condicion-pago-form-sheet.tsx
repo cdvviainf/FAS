@@ -155,6 +155,9 @@ export function CondicionPagoFormSheet({ item, open, onOpenChange, onCreated, de
     if (cuotas.length === 0) e.cuotas = 'Debe agregar al menos una cuota'
     const errorRegla = validarReglaCuotas(cuotas)
     if (errorRegla) e.cuotas = errorRegla
+    if (tipo === 'COMPRA' && cuotas.some((c) => c.fechaReferencia === 'PROFORMA')) {
+      e.cuotas = 'La Fecha de Proforma solo se puede usar en condiciones de pago de Venta'
+    }
     for (const c of cuotas) {
       if (c.tipoValor === 'MONTO_UNITARIO' && (!c.monedaId || !c.unidadId || !c.valorUnitario)) {
         e.cuotas = 'La cuota de monto unitario requiere valor, moneda y unidad'
@@ -208,7 +211,15 @@ export function CondicionPagoFormSheet({ item, open, onOpenChange, onCreated, de
           </div>
           <div className='space-y-1.5'>
             <Label>Tipo <span className='text-destructive'>*</span></Label>
-            <Select value={tipo} onValueChange={(v) => setTipo(v as TipoCondicionPago)} disabled={isEdit}>
+            <Select
+              value={tipo}
+              onValueChange={(v) => {
+                setTipo(v as TipoCondicionPago)
+                // Fecha de Proforma solo en Venta (2026-12-17): al pasar a Compra vuelve a Factura.
+                if (v === 'COMPRA') setCuotas((cs) => cs.map((c) => (c.fechaReferencia === 'PROFORMA' ? { ...c, fechaReferencia: 'FACTURA' } : c)))
+              }}
+              disabled={isEdit}
+            >
               <SelectTrigger><SelectValue placeholder='Seleccionar...' /></SelectTrigger>
               <SelectContent>
                 {(Object.keys(TIPO_CONDICION_PAGO_LABELS) as TipoCondicionPago[]).map((k) => (
@@ -236,7 +247,10 @@ export function CondicionPagoFormSheet({ item, open, onOpenChange, onCreated, de
                     <Select value={c.fechaReferencia} onValueChange={(v) => actualizarCuota(i, { fechaReferencia: v as FechaReferenciaPago })}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        {(Object.keys(FECHA_REFERENCIA_LABELS) as FechaReferenciaPago[]).map((k) => (
+                        {(Object.keys(FECHA_REFERENCIA_LABELS) as FechaReferenciaPago[])
+                          // Fecha de Proforma (2026-12-17): solo pagos recibidos (Venta).
+                          .filter((k) => k !== 'PROFORMA' || tipo === 'VENTA' || c.fechaReferencia === 'PROFORMA')
+                          .map((k) => (
                           <SelectItem key={k} value={k}>{FECHA_REFERENCIA_LABELS[k]}</SelectItem>
                         ))}
                       </SelectContent>

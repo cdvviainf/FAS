@@ -13,6 +13,9 @@ if (databaseName !== 'fas_test') {
 
 let app: FastifyInstance
 
+const MENSAJE_PROFORMA_SOLO_VENTA =
+  'La Fecha de Proforma solo se puede usar en condiciones de pago de Venta (pagos recibidos)'
+
 async function limpiarDatos() {
   await prisma.$executeRawUnsafe(`
     TRUNCATE TABLE
@@ -101,5 +104,59 @@ describe('Condición de Pago con referencia PROFORMA', () => {
     expect(actualizar.json().data.cuotas[0]).toMatchObject({ fechaReferencia: 'PROFORMA', plazoDias: 30 })
     const persistida = await prisma.condicionPagoCuota.findFirstOrThrow({ where: { condicionPagoId: id } })
     expect(persistida).toMatchObject({ fechaReferencia: 'PROFORMA', plazoDias: 30 })
+  })
+
+  it('rechaza crear una condición COMPRA con una cuota PROFORMA y no la persiste', async () => {
+    const { cookie, empresaId } = await crearSesion()
+    const headers = { cookie, 'x-empresa-id': String(empresaId) }
+    const crear = await app.inject({
+      method: 'POST', url: '/api/config/condiciones-pago', headers,
+      payload: {
+        codigo: 'CP-COMPRA-PROFORMA', descripcion: 'Compra desde Proforma', tipo: 'COMPRA',
+        cuotas: [{ fechaReferencia: 'PROFORMA', plazoDias: 15, tipoValor: 'PORCENTAJE', porcentaje: 100 }],
+      },
+    })
+
+    expect(crear.statusCode).toBe(422)
+    expect(crear.json().error).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: MENSAJE_PROFORMA_SOLO_VENTA,
+    })
+    expect(await prisma.condicionPago.count({ where: { codigo: 'CP-COMPRA-PROFORMA' } })).toBe(0)
+  })
+
+  it('rechaza cambiar a PROFORMA una cuota de COMPRA y conserva sus cuotas', async () => {
+    const { cookie, empresaId } = await crearSesion()
+    const headers = { cookie, 'x-empresa-id': String(empresaId) }
+    const crear = await app.inject({
+      method: 'POST', url: '/api/config/condiciones-pago', headers,
+      payload: {
+        codigo: 'CP-COMPRA-FACTURA', descripcion: 'Compra desde Factura', tipo: 'COMPRA',
+        cuotas: [{ fechaReferencia: 'FACTURA', plazoDias: 10, tipoValor: 'PORCENTAJE', porcentaje: 100 }],
+      },
+    })
+    expect(crear.statusCode).toBe(201)
+    const id = crear.json().data.id as number
+
+    const actualizar = await app.inject({
+      method: 'PATCH', url: `/api/config/condiciones-pago/${id}`, headers,
+      payload: {
+        cuotas: [{ fechaReferencia: 'PROFORMA', plazoDias: 30, tipoValor: 'PORCENTAJE', porcentaje: 100 }],
+      },
+    })
+
+    expect(actualizar.statusCode).toBe(422)
+    expect(actualizar.json().error).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: MENSAJE_PROFORMA_SOLO_VENTA,
+    })
+    const cuotasPersistidas = await prisma.condicionPagoCuota.findMany({ where: { condicionPagoId: id } })
+    expect(cuotasPersistidas).toHaveLength(1)
+    expect(cuotasPersistidas[0]).toMatchObject({
+      fechaReferencia: 'FACTURA',
+      plazoDias: 10,
+      tipoValor: 'PORCENTAJE',
+    })
+    expect(cuotasPersistidas[0].porcentaje?.toString()).toBe('100')
   })
 })

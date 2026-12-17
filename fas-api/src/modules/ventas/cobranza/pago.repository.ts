@@ -644,7 +644,7 @@ type EmbarqueFechas = {
 
 // Fechas base para los vencimientos (CB6): FACTURA = fecha del documento;
 // ZARPE/ARRIBO/ENVIO_DOCUMENTOS del Embarque (si lo hay; envío de documentos
-// desde 2026-11-13); PROFORMA = fecha de la Proforma de origen (2026-12-17).
+// desde 2026-11-13); PROFORMA = fecha de la Proforma de exportación (2026-12-17; la Nacional no la usa).
 function fechasBase(fechaDocumento: Date | null, fechaEmision: Date | null, emb: EmbarqueFechas, fechaProforma: Date | null): FechasBase {
   const zarpe = emb ? (emb.reservaManual ? emb.fechaZarpeManual : emb.solicitudReserva?.fechaZarpe ?? null) : null
   // Sin fecha de envío de documentos cargada → ETD + 7 días (2026-12-15).
@@ -710,11 +710,7 @@ export async function refrescarCarteraEmpresaActual(hoy: Date) {
     }),
     prisma.facturaNacional.findMany({
       where: { eliminadoEn: null, estadoCobranza: { in: ESTADOS_CARTERA_ACTIVOS } },
-      select: {
-        id: true, fechaDocumento: true, fechaEmision: true, embarque: { select: EMBARQUE_FECHAS_SELECT },
-        proformaMaterial: { select: { creadoEn: true } },
-        proformaProductor: { select: { creadoEn: true } },
-      },
+      select: { id: true, fechaDocumento: true, fechaEmision: true, embarque: { select: EMBARQUE_FECHAS_SELECT } },
     }),
   ])
 
@@ -725,7 +721,7 @@ export async function refrescarCarteraEmpresaActual(hoy: Date) {
     totales.cuotas += r.cuotas
   }
   for (const f of nac) {
-    const r = await refrescarFacturaCartera('NACIONAL', f.id, fechasBase(f.fechaDocumento, f.fechaEmision, f.embarque, f.proformaMaterial?.creadoEn ?? f.proformaProductor?.creadoEn ?? null), hoy)
+    const r = await refrescarFacturaCartera('NACIONAL', f.id, fechasBase(f.fechaDocumento, f.fechaEmision, f.embarque, null), hoy) // PROFORMA: solo exportación
     totales.facturas += r.factura
     totales.cuotas += r.cuotas
   }

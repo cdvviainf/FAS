@@ -6,8 +6,7 @@
 const DIA_MS = 24 * 60 * 60 * 1000
 
 export function vencimientoEstimadoIso(fechaReferencia: string, plazoDias: number, fechaProforma: Date): string | null {
-  // PROFORMA (2026-12-17) usa la misma fecha: la de la Proforma.
-  if (fechaReferencia !== 'FACTURA' && fechaReferencia !== 'PROFORMA') return null
+  if (fechaReferencia !== 'FACTURA') return null
   const base = Date.UTC(fechaProforma.getUTCFullYear(), fechaProforma.getUTCMonth(), fechaProforma.getUTCDate())
   return new Date(base + plazoDias * DIA_MS).toISOString().slice(0, 10)
 }

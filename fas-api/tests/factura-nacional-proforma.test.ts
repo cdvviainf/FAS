@@ -1,34 +1,34 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
+import {
+  construirCuotasDesdeCondicion,
+  type CondicionCuotaInput,
+} from '../src/modules/ventas/cobranza/cobranza-estado.js'
 
-const { findProformaMaterial, findProformaProductor } = vi.hoisted(() => ({
-  findProformaMaterial: vi.fn(),
-  findProformaProductor: vi.fn(),
-}))
+describe('Referencia PROFORMA en Factura Nacional', () => {
+  it('deja la cuota sin vencimiento porque PROFORMA solo aplica a exportación', () => {
+    const condicion: CondicionCuotaInput[] = [
+      {
+        fechaReferencia: 'PROFORMA',
+        plazoDias: 15,
+        tipoValor: 'PORCENTAJE',
+        porcentaje: 100,
+        valorUnitario: null,
+      },
+    ]
 
-vi.mock('../src/lib/prisma.js', () => ({
-  prisma: {
-    proformaMaterial: { findUnique: findProformaMaterial },
-    proformaProductor: { findUnique: findProformaProductor },
-  },
-}))
+    const cuotas = construirCuotasDesdeCondicion(condicion, 1000, 0, {
+      FACTURA: new Date(Date.UTC(2026, 11, 17)),
+      ZARPE: null,
+      ARRIBO: null,
+      ENVIO_DOCUMENTOS: null,
+      PROFORMA: null,
+    })
 
-import { getFechaProformaOrigen } from '../src/modules/ventas/cobranza/factura-nacional.repository.js'
-
-describe('getFechaProformaOrigen (Factura Nacional)', () => {
-  beforeEach(() => vi.clearAllMocks())
-
-  it('usa creadoEn de la Proforma de Materiales de origen', async () => {
-    const creadoEn = new Date('2026-12-17T14:30:00.000Z')
-    findProformaMaterial.mockResolvedValue({ creadoEn })
-
-    await expect(getFechaProformaOrigen({ proformaMaterialId: 41, proformaProductorId: null })).resolves.toBe(creadoEn)
-    expect(findProformaMaterial).toHaveBeenCalledWith({ where: { id: 41 }, select: { creadoEn: true } })
-    expect(findProformaProductor).not.toHaveBeenCalled()
-  })
-
-  it('VENTA_NACIONAL sin proforma retorna null', async () => {
-    await expect(getFechaProformaOrigen({ proformaMaterialId: null, proformaProductorId: null })).resolves.toBeNull()
-    expect(findProformaMaterial).not.toHaveBeenCalled()
-    expect(findProformaProductor).not.toHaveBeenCalled()
+    expect(cuotas).toHaveLength(1)
+    expect(cuotas[0]).toMatchObject({
+      fechaReferencia: 'PROFORMA',
+      plazoDias: 15,
+      fechaVencimiento: null,
+    })
   })
 })

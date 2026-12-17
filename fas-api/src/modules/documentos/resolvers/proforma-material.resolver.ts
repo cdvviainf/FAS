@@ -75,7 +75,6 @@ export async function resolverProformaMaterial(id: number, empresaId: number): P
       plazoDias: c.plazoDias,
       porcentaje: c.porcentaje != null ? c.porcentaje.toString() : null,
       vencimientoEstimado: vencimientoEstimadoIso(c.fechaReferencia, c.plazoDias, proforma.creadoEn),
-      vencimientoEsEstimado: c.fechaReferencia !== 'PROFORMA',
     })),
     totales: {
       neto: neto.toString(),
