@@ -442,6 +442,21 @@ export async function getCuotasCondicionPago(condicionPagoId: number) {
   })
 }
 
+// Fecha de la Proforma de origen (referencia PROFORMA de las cuotas, 2026-12-17):
+// la de creación de la Proforma de Materiales o a Productores (no tienen fecha
+// de documento propia). VENTA_NACIONAL no tiene Proforma → null.
+export async function getFechaProformaOrigen(origen: { proformaMaterialId: number | null; proformaProductorId: number | null }): Promise<Date | null> {
+  if (origen.proformaMaterialId != null) {
+    const p = await prisma.proformaMaterial.findUnique({ where: { id: origen.proformaMaterialId }, select: { creadoEn: true } })
+    return p?.creadoEn ?? null
+  }
+  if (origen.proformaProductorId != null) {
+    const p = await prisma.proformaProductor.findUnique({ where: { id: origen.proformaProductorId }, select: { creadoEn: true } })
+    return p?.creadoEn ?? null
+  }
+  return null
+}
+
 // Fechas del Embarque para resolver los vencimientos (VENTA_NACIONAL). Null si
 // no hay embarque (PROFORMA_MATERIAL) — esas cuotas quedan sin fecha salvo las
 // de referencia FACTURA.

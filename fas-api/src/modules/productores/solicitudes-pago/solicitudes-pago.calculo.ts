@@ -5,7 +5,7 @@
 const DIA_MS = 24 * 60 * 60 * 1000
 const round2 = (n: number) => Math.round(n * 100) / 100
 
-export type FechaReferencia = 'FACTURA' | 'ZARPE' | 'ENVIO_DOCUMENTOS' | 'ARRIBO'
+export type FechaReferencia = 'FACTURA' | 'ZARPE' | 'ENVIO_DOCUMENTOS' | 'ARRIBO' | 'PROFORMA'
 
 export interface LineaOcPrecio {
   id: number
@@ -127,7 +127,7 @@ export function calcularGrupo(
   const monto = round2(detalle.reduce((a, d) => a + d.monto, 0))
 
   const fechaBase = (ref: FechaReferencia): Date | null =>
-    ref === 'ZARPE' ? opts.fechaZarpe : ref === 'ARRIBO' ? opts.fechaArribo : null // FACTURA / ENVIO_DOCUMENTOS: sin fecha aún
+    ref === 'ZARPE' ? opts.fechaZarpe : ref === 'ARRIBO' ? opts.fechaArribo : null // FACTURA / ENVIO_DOCUMENTOS: sin fecha aún; PROFORMA: la OC no tiene Proforma
 
   // OC sin condición de pago: una cuota implícita por el 100%.
   const base: CuotaOc[] =

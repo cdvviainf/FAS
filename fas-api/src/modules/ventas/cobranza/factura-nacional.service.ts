@@ -763,8 +763,9 @@ export async function firmar(id: number, userId: string) {
 // configurada → sin cuotas (estadoCobranza SIN_CUOTAS). FACTURA usa la fecha del
 // documento; ZARPE/ARRIBO/ENVIO_DOCUMENTOS usan las del Embarque (solo
 // VENTA_NACIONAL; envío de documentos desde 2026-11-13, igual que exportación).
+// PROFORMA usa la fecha de la Proforma de origen (2026-12-17; sin Proforma → null).
 async function construirCuotasNacional(
-  factura: { id: number; condicionPagoId: number | null; embarqueId: number | null; lineas: Array<{ cantidad: Prisma.Decimal | number }>; montoTotal: Prisma.Decimal | number },
+  factura: { id: number; condicionPagoId: number | null; embarqueId: number | null; proformaMaterialId: number | null; proformaProductorId: number | null; lineas: Array<{ cantidad: Prisma.Decimal | number }>; montoTotal: Prisma.Decimal | number },
   fechaDocumento: Date,
 ) {
   if (factura.condicionPagoId == null) return []
@@ -783,6 +784,7 @@ async function construirCuotasNacional(
       fechaEnvioDocumentos = fechaEnvioDocumentosEfectiva(emb.fechaEnvioDocumentos, fechaZarpe)
     }
   }
+  const fechaProforma = cuotasCondicion.some((c) => c.fechaReferencia === 'PROFORMA') ? await repo.getFechaProformaOrigen(factura) : null
   const cantidadTotal = factura.lineas.reduce((acc, l) => acc + Number(l.cantidad), 0)
   return construirCuotasDesdeCondicion(
     cuotasCondicion.map((c) => ({
@@ -794,7 +796,7 @@ async function construirCuotasNacional(
     })),
     Number(factura.montoTotal),
     cantidadTotal,
-    { FACTURA: fechaDocumento, ZARPE: fechaZarpe, ARRIBO: fechaArribo, ENVIO_DOCUMENTOS: fechaEnvioDocumentos },
+    { FACTURA: fechaDocumento, ZARPE: fechaZarpe, ARRIBO: fechaArribo, ENVIO_DOCUMENTOS: fechaEnvioDocumentos, PROFORMA: fechaProforma },
   )
 }
 

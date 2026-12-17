@@ -125,7 +125,7 @@ describe('distribuirEnCuotas (CB11/D10)', () => {
 })
 
 describe('construirCuotasDesdeCondicion (CB5/CB6)', () => {
-  const fechas = { FACTURA: new Date(2026, 0, 1), ZARPE: null, ARRIBO: null, ENVIO_DOCUMENTOS: null }
+  const fechas = { FACTURA: new Date(2026, 0, 1), ZARPE: null, ARRIBO: null, ENVIO_DOCUMENTOS: null, PROFORMA: null }
 
   it('PORCENTAJE 60/40 reparte el total y Σ == montoTotal', () => {
     const cond: CondicionCuotaInput[] = [
@@ -163,6 +163,26 @@ describe('construirCuotasDesdeCondicion (CB5/CB6)', () => {
   it('sin cuotas en la condición → sin cuotas', () => {
     expect(construirCuotasDesdeCondicion([], 1000, 0, fechas)).toEqual([])
   })
+
+  it('PROFORMA calcula el vencimiento desde la fecha de la proforma', () => {
+    const cond: CondicionCuotaInput[] = [
+      { fechaReferencia: 'PROFORMA', plazoDias: 15, tipoValor: 'PORCENTAJE', porcentaje: 100, valorUnitario: null },
+    ]
+    const cuotas = construirCuotasDesdeCondicion(cond, 1000, 0, {
+      ...fechas,
+      PROFORMA: new Date(Date.UTC(2026, 11, 17)),
+    })
+
+    expect(cuotas[0].fechaVencimiento).toEqual(new Date(Date.UTC(2027, 0, 1)))
+  })
+
+  it('PROFORMA sin fecha base deja el vencimiento en null', () => {
+    const cond: CondicionCuotaInput[] = [
+      { fechaReferencia: 'PROFORMA', plazoDias: 15, tipoValor: 'PORCENTAJE', porcentaje: 100, valorUnitario: null },
+    ]
+
+    expect(construirCuotasDesdeCondicion(cond, 1000, 0, fechas)[0].fechaVencimiento).toBeNull()
+  })
 })
 
 describe('calcularVencimiento (CB6)', () => {
@@ -180,6 +200,7 @@ describe('planRefresco (Ciclo 3 — CB6/CB14/CB15/D7)', () => {
     ZARPE: new Date(Date.UTC(2026, 9, 10)),
     ARRIBO: null,
     ENVIO_DOCUMENTOS: null,
+    PROFORMA: new Date(Date.UTC(2026, 8, 20)),
   }
   const cuotaRef = (over: Partial<CuotaRefrescar> = {}): CuotaRefrescar => ({
     id: 1,
@@ -200,6 +221,25 @@ describe('planRefresco (Ciclo 3 — CB6/CB14/CB15/D7)', () => {
     expect(cuotaUpdates[0]).toMatchObject({ id: 1, estado: 'VENCIDA' })
     expect(cuotaUpdates[0].fechaVencimiento).toEqual(new Date(Date.UTC(2026, 9, 1)))
     expect(estadoCobranza).toBe('VENCIDA')
+  })
+
+  it('recalcula una cuota PROFORMA desde su fecha base más el plazo', () => {
+    const hoy = new Date(Date.UTC(2026, 9, 15))
+    const proforma = cuotaRef({ fechaReferencia: 'PROFORMA', plazoDias: 10 })
+    const { cuotaUpdates, estadoCobranza } = planRefresco([proforma], fechas, hoy)
+
+    expect(cuotaUpdates[0].fechaVencimiento).toEqual(new Date(Date.UTC(2026, 8, 30)))
+    expect(cuotaUpdates[0].estado).toBe('VENCIDA')
+    expect(estadoCobranza).toBe('VENCIDA')
+  })
+
+  it('PROFORMA null conserva la cuota sin vencimiento', () => {
+    const hoy = new Date(Date.UTC(2026, 9, 15))
+    const proforma = cuotaRef({ fechaReferencia: 'PROFORMA', plazoDias: 10 })
+    const resultado = planRefresco([proforma], { ...fechas, PROFORMA: null }, hoy)
+
+    expect(resultado.cuotaUpdates).toHaveLength(0)
+    expect(resultado.estadoCobranza).toBe('PENDIENTE')
   })
 
   it('borde: una cuota que vence HOY no está vencida', () => {

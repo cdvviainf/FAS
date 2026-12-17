@@ -22,6 +22,7 @@ const REFERENCIA_LABELS: Record<string, string> = {
   ZARPE: 'desde zarpe',
   ENVIO_DOCUMENTOS: 'desde envío de documentos',
   ARRIBO: 'desde arribo',
+  PROFORMA: 'desde proforma',
 }
 
 // Cuotas pendientes de pago (lo despachado por OC × Embarque con saldo) de

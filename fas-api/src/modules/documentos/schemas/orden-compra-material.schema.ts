@@ -22,7 +22,7 @@ export const ordenCompraMaterialPdfPayloadSchema = z.object({
   observaciones: z.string().nullable(),
   cuotas: z.array(z.object({
     plazoDias: z.number(),
-    fechaReferencia: z.enum(['FACTURA', 'ZARPE', 'ENVIO_DOCUMENTOS', 'ARRIBO']),
+    fechaReferencia: z.enum(['FACTURA', 'ZARPE', 'ENVIO_DOCUMENTOS', 'ARRIBO', 'PROFORMA']),
     porcentaje: z.string(),
   })),
   lineas: z.array(z.object({

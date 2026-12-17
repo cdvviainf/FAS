@@ -12,6 +12,7 @@ export const FECHA_REFERENCIA_LABEL: Record<string, string> = {
   ZARPE: 'Zarpe',
   ENVIO_DOCUMENTOS: 'Envío de documentos',
   ARRIBO: 'Arribo',
+  PROFORMA: 'Proforma',
 }
 
 // Valor de un mantenedor en el idioma del documento: descripcionExtranjera en

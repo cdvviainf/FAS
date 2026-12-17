@@ -39,7 +39,7 @@ export async function resolverProforma(id: number, empresaId: number): Promise<P
     exportadorId ? getEntidadParaDocumento(exportadorId) : Promise.resolve(null),
   ])
 
-  // Fechas de referencia resolubles hoy (D6): ZARPE y ARRIBO. FACTURA/
+  // Fechas de referencia resolubles hoy (D6): ZARPE, ARRIBO y PROFORMA. FACTURA/
   // ENVIO_DOCUMENTOS no tienen fecha resoluble todavía (sin Factura DTE
   // construida) — quedan "Pendiente" en el PDF. FAS-PROF-EXP-002 (QA ronda
   // 1): el enum real (`FechaReferenciaPago`, schema.prisma) es
@@ -53,6 +53,8 @@ export async function resolverProforma(id: number, empresaId: number): Promise<P
     // Fecha de envío de documentos del Embarque (2026-11-13); vacía → ETD + 7
     // días (2026-12-15).
     ENVIO_DOCUMENTOS: fechaEnvioDocumentosEfectiva(embarque.fechaEnvioDocumentos, fechaZarpe),
+    // Fecha de la propia Proforma (2026-12-17): conocida desde ya.
+    PROFORMA: proforma.fechaDocumento ?? proforma.fechaEmision,
   }
 
   // FAS-PROF-EXP-006 (QA ronda 1): se entrega la clave semántica cruda —

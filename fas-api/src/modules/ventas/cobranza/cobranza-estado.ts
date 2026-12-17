@@ -235,6 +235,7 @@ const ETIQUETA_REFERENCIA_DTE: Record<FechaReferenciaPago, string> = {
   FACTURA: 'Factura',
   ZARPE: 'Zarpe',
   ARRIBO: 'Arribo',
+  PROFORMA: 'Proforma',
   ENVIO_DOCUMENTOS: 'Envío Docs',
 }
 const MAX_GLOSA_PAGOS_SII = 40

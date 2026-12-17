@@ -72,6 +72,7 @@ const L = {
       ZARPE: 'Departure Date',
       ENVIO_DOCUMENTOS: 'Document Dispatch',
       ARRIBO: 'Arrival Date',
+      PROFORMA: 'Proforma Date',
     },
   },
   ES: {
@@ -129,6 +130,7 @@ const L = {
       ZARPE: 'Fecha de Zarpe',
       ENVIO_DOCUMENTOS: 'Envío de Documentos',
       ARRIBO: 'Fecha de Arribo',
+      PROFORMA: 'Fecha de Proforma',
     },
   },
 } as const

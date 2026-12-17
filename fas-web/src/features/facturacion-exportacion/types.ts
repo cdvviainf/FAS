@@ -148,7 +148,7 @@ export interface FacturaExportacionLinea {
 export interface FacturaExportacionCuota {
   id: number
   numeroCuota: number
-  fechaReferencia: 'FACTURA' | 'ZARPE' | 'ENVIO_DOCUMENTOS' | 'ARRIBO'
+  fechaReferencia: 'FACTURA' | 'ZARPE' | 'ENVIO_DOCUMENTOS' | 'ARRIBO' | 'PROFORMA'
   plazoDias: number
   montoCuota: string
   fechaVencimiento: string | null
@@ -318,5 +318,6 @@ export const FECHA_REFERENCIA_LABELS: Record<FacturaExportacionCuota['fechaRefer
   ZARPE: 'Zarpe',
   ENVIO_DOCUMENTOS: 'Envío de documentos',
   ARRIBO: 'Arribo',
+  PROFORMA: 'Proforma',
 }
 

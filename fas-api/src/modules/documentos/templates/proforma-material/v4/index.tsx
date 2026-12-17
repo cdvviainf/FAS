@@ -33,7 +33,8 @@ export function ProformaMaterialV4({ d }: { d: ProformaMaterialPdfPayload; marca
     { titulo: '%', render: (c) => (c.porcentaje != null ? `${fmt.entero(c.porcentaje)}%` : '—'), numerica: true },
     // v3 (2026-11-09): vencimiento estimado = fecha de la Proforma + plazo (solo
     // referencia Factura); la fecha real se fija al firmar la Factura.
-    { titulo: 'Vence (estimado)', render: (c) => (c.vencimientoEstimado ? fmt.fecha(c.vencimientoEstimado) : '—') },
+    // Referencia PROFORMA (2026-12-17): la fecha es definitiva, sin "(estimado)".
+    { titulo: 'Vence', render: (c) => (c.vencimientoEstimado ? `${fmt.fecha(c.vencimientoEstimado)}${c.vencimientoEsEstimado === false ? '' : ' (estimado)'}` : '—') },
   ]
 
   return (

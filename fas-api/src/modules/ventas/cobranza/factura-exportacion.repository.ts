@@ -206,6 +206,14 @@ export async function getLineasPalletParaPeso(embarqueId: number) {
 }
 
 // Cuotas snapshoteadas del Cierre Comercial — misma fuente que Proforma.
+// Fecha de la Proforma de origen (referencia PROFORMA de las cuotas, 2026-12-17):
+// la fecha del documento o, si no se fijó, la de emisión — la misma que muestra
+// la Proforma.
+export async function getFechaProforma(proformaId: number): Promise<Date | null> {
+  const p = await prisma.proforma.findUnique({ where: { id: proformaId }, select: { fechaDocumento: true, fechaEmision: true } })
+  return p ? p.fechaDocumento ?? p.fechaEmision : null
+}
+
 export async function getCuotasPagoNotaVenta(notaVentaId: number) {
   return prisma.notaVentaCuotaPago.findMany({
     where: { notaVentaId },
@@ -447,7 +455,7 @@ export async function actualizarBorrador(
 
 export interface CuotaPersistir {
   numeroCuota: number
-  fechaReferencia: 'FACTURA' | 'ZARPE' | 'ENVIO_DOCUMENTOS' | 'ARRIBO'
+  fechaReferencia: 'FACTURA' | 'ZARPE' | 'ENVIO_DOCUMENTOS' | 'ARRIBO' | 'PROFORMA'
   plazoDias: number
   montoCuota: number
   fechaVencimiento: Date | null

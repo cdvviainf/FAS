@@ -1,4 +1,4 @@
-export type FechaReferenciaPago = 'FACTURA' | 'ZARPE' | 'ENVIO_DOCUMENTOS' | 'ARRIBO'
+export type FechaReferenciaPago = 'FACTURA' | 'ZARPE' | 'ENVIO_DOCUMENTOS' | 'ARRIBO' | 'PROFORMA'
 export type TipoValorCuota = 'PORCENTAJE' | 'MONTO_UNITARIO'
 export type TipoCondicionPago = 'COMPRA' | 'VENTA'
 
@@ -7,6 +7,7 @@ export const FECHA_REFERENCIA_LABELS: Record<FechaReferenciaPago, string> = {
   ZARPE: 'Fecha de Zarpe',
   ENVIO_DOCUMENTOS: 'Fecha de Envío de Documentos',
   ARRIBO: 'Fecha de Arribo',
+  PROFORMA: 'Fecha de Proforma',
 }
 
 export const TIPO_CONDICION_PAGO_LABELS: Record<TipoCondicionPago, string> = {

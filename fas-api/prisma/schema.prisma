@@ -5672,6 +5672,9 @@ enum FechaReferenciaPago {
   ZARPE
   ENVIO_DOCUMENTOS
   ARRIBO
+  // Fecha de la Proforma de origen (2026-12-17): Proforma de exportación para
+  // la Factura 110; Proforma de Materiales / a Productores para la Nacional.
+  PROFORMA
 }
 
 // PORCENTAJE: cuota expresada como % (deben sumar 100% entre las cuotas

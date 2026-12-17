@@ -44,6 +44,8 @@ export const proformaMaterialPdfPayloadSchema = z.object({
     // plazo, solo referencia FACTURA (YYYY-MM-DD); null si no se conoce.
     // Opcional para no romper reimpresiones v1/v2.
     vencimientoEstimado: z.string().nullable().optional(),
+    // false cuando la referencia es PROFORMA (2026-12-17): la fecha ya es definitiva.
+    vencimientoEsEstimado: z.boolean().optional(),
   })),
   totales: z.object({
     neto: z.string(),

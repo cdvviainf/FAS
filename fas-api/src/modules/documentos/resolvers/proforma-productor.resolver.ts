@@ -22,6 +22,7 @@ const FECHA_REFERENCIA_LABELS: Record<string, string> = {
   ZARPE: 'Fecha de Zarpe',
   ENVIO_DOCUMENTOS: 'Envío de Documentos',
   ARRIBO: 'Fecha de Arribo',
+  PROFORMA: 'Fecha de Proforma',
 }
 
 // Resolver de la Proforma a Productor (servicios) — snapshot para previsualizar.
@@ -85,6 +86,7 @@ export async function resolverProformaProductor(id: number, empresaId: number): 
       plazoDias: c.plazoDias,
       porcentaje: c.porcentaje != null ? c.porcentaje.toString() : null,
       vencimientoEstimado: vencimientoEstimadoIso(c.fechaReferencia, c.plazoDias, proforma.creadoEn),
+      vencimientoEsEstimado: c.fechaReferencia !== 'PROFORMA',
     })),
     totales: {
       neto: neto.toString(),

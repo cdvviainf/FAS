@@ -273,7 +273,8 @@ export async function actualizarBorrador(id: number, body: FacturaExportacionAct
 // recalcula contra el montoTotal real de la Factura; MONTO_UNITARIO usa el monto
 // ya congelado. Vencimiento = fecha de referencia + plazoDias; FACTURA usa la
 // fecha de emisión, ZARPE/ARRIBO las del Embarque y ENVIO_DOCUMENTOS la fecha de
-// envío de documentos del Embarque (2026-11-13; null mientras no se cargue).
+// envío de documentos del Embarque (2026-11-13; null mientras no se cargue) y
+// PROFORMA la fecha de la Proforma de origen (2026-12-17).
 // El descuadre de redondeo (si existe) se ajusta en la última cuota.
 // Total del documento SII (2026-11-17): las cuotas SIEMPRE van sobre él.
 // Misma cuenta que los ítems del DTE (construirPayloadDte): fruta (a FOB si
@@ -335,9 +336,11 @@ async function construirCuotas(
     fechaEnvioDocumentos: Date | null
     solicitudReserva: { fechaZarpe: Date | null } | null
   },
+  proformaId: number,
 ): Promise<repo.CuotaPersistir[]> {
   const cuotasPago = await repo.getCuotasPagoNotaVenta(notaVentaId)
   if (cuotasPago.length === 0) return []
+  const fechaProforma = cuotasPago.some((c) => c.fechaReferencia === 'PROFORMA') ? await repo.getFechaProforma(proformaId) : null
 
   const fechaZarpe = embarque.reservaManual ? embarque.fechaZarpeManual : embarque.solicitudReserva?.fechaZarpe ?? null
   const fechasPorReferencia: Record<string, Date | null> = {
@@ -346,6 +349,8 @@ async function construirCuotas(
     ARRIBO: embarque.fechaArribo,
     // Sin fecha de envío de documentos cargada → ETD + 7 días (2026-12-15).
     ENVIO_DOCUMENTOS: fechaEnvioDocumentosEfectiva(embarque.fechaEnvioDocumentos, fechaZarpe),
+    // Fecha de la Proforma de origen (2026-12-17).
+    PROFORMA: fechaProforma,
   }
 
   const cuotas = cuotasPago.map((c, i) => {
@@ -478,6 +483,7 @@ async function faltantesEnvio110(
   factura: FacturaGlosaDte & FacturaTotalDocumento & {
     condicionPago: { cuotas: { plazoDias: number }[] } | null
     fechaDocumento: Date | null
+    proformaId: number
   },
   embarque: EmbarqueFacturaDte,
   emisor: EmisorDte,
@@ -502,6 +508,7 @@ async function faltantesEnvio110(
     totalDocumento110(factura),
     factura.fechaDocumento ?? new Date(),
     embarque,
+    factura.proformaId,
   )
   if (cuotas.length === 0) {
     faltantes.push('El Cierre Comercial no tiene cuotas de pago — no se puede informar la Fecha de Vencimiento')
@@ -725,7 +732,7 @@ export async function construirPayloadDte(
   // → el payload timbrado y el guardado coinciden. Tope SII: 30 repeticiones.
   // La NC de anulación (112) no lleva programación de pagos.
   const cuotasDte = (opts?.incluirCuotas ?? true)
-    ? await construirCuotas(embarque.notaVentaId, parcial ? totalCif : totalDocumento110(factura), fechaDocumento, embarque)
+    ? await construirCuotas(embarque.notaVentaId, parcial ? totalCif : totalDocumento110(factura), fechaDocumento, embarque, factura.proformaId)
     : []
   if (cuotasDte.length > 30) {
     throw new ValidationError(
@@ -1084,7 +1091,7 @@ export async function firmar(id: number, userId: string) {
   // Cuotas/cobranza SIEMPRE sobre el total del documento SII (2026-11-17):
   // suma → cierre + flete + seguro; resta → cierre − flete − seguro.
   // La referencia FACTURA de las cuotas usa la fecha del documento.
-  const cuotas = await construirCuotas(embarque.notaVentaId, totalDocumento110(factura), fechaDocumento, embarque)
+  const cuotas = await construirCuotas(embarque.notaVentaId, totalDocumento110(factura), fechaDocumento, embarque, factura.proformaId)
   // Estado de cartera inicial (Ciclo 2): nada pagado aún → PENDIENTE (o VENCIDA si
   // alguna cuota ya nace vencida; SIN_CUOTAS si la condición no genera cuotas).
   const estadoCobranza = derivarEstadoCobranza(

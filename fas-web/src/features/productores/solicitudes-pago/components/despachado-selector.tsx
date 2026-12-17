@@ -14,6 +14,7 @@ const REFERENCIA_LABELS: Record<string, string> = {
   ZARPE: 'desde zarpe',
   ENVIO_DOCUMENTOS: 'desde envío de documentos',
   ARRIBO: 'desde arribo',
+  PROFORMA: 'desde proforma',
 }
 
 export function claveCuota(ordenCompraId: number, embarqueId: number, cuotaId: number | null): string {

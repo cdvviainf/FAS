@@ -91,6 +91,7 @@ export const ETIQUETAS_PROFORMA = {
       ZARPE: 'Departure Date',
       ENVIO_DOCUMENTOS: 'Document Dispatch',
       ARRIBO: 'Arrival Date',
+      PROFORMA: 'Proforma Date',
     },
   },
   ES: {
@@ -161,6 +162,7 @@ export const ETIQUETAS_PROFORMA = {
       ZARPE: 'Fecha de Zarpe',
       ENVIO_DOCUMENTOS: 'Envío de Documentos',
       ARRIBO: 'Fecha de Arribo',
+      PROFORMA: 'Fecha de Proforma',
     },
   },
 } as const

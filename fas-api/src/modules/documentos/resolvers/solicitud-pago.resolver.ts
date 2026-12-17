@@ -9,6 +9,7 @@ const REFERENCIA_LABELS: Record<string, string> = {
   ZARPE: 'desde zarpe',
   ENVIO_DOCUMENTOS: 'desde envío de documentos',
   ARRIBO: 'desde arribo',
+  PROFORMA: 'desde proforma',
 }
 
 // Resolver de la Solicitud de Pago a Productores (2026-11-10). id = SolicitudPago.id.

@@ -88,7 +88,7 @@ export const proformaPdfPayloadSchema = z.object({
       monto: z.number(),
       // Clave cruda de FechaReferenciaPago (schema.prisma) — ProformaV1
       // traduce según `idioma` (FAS-PROF-EXP-006, QA ronda 1).
-      fechaReferencia: z.enum(['FACTURA', 'ZARPE', 'ENVIO_DOCUMENTOS', 'ARRIBO']),
+      fechaReferencia: z.enum(['FACTURA', 'ZARPE', 'ENVIO_DOCUMENTOS', 'ARRIBO', 'PROFORMA']),
       plazoDias: z.number().int(),
       fechaEstimada: z.string().nullable(), // ISO — null si la fecha base aún no se conoce
     }),

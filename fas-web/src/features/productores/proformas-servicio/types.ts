@@ -31,7 +31,7 @@ export const ESTADO_EMISION_LABELS: Record<EstadoEmisionProforma, string> = {
   EMITIDA: 'Emitida',
 }
 
-export type FechaReferenciaPago = 'FACTURA' | 'ZARPE' | 'ENVIO_DOCUMENTOS' | 'ARRIBO'
+export type FechaReferenciaPago = 'FACTURA' | 'ZARPE' | 'ENVIO_DOCUMENTOS' | 'ARRIBO' | 'PROFORMA'
 
 export interface ProformaProductorCuotaPagoItem {
   id: number

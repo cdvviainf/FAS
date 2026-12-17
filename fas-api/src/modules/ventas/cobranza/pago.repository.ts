@@ -644,11 +644,11 @@ type EmbarqueFechas = {
 
 // Fechas base para los vencimientos (CB6): FACTURA = fecha del documento;
 // ZARPE/ARRIBO/ENVIO_DOCUMENTOS del Embarque (si lo hay; envío de documentos
-// desde 2026-11-13).
-function fechasBase(fechaDocumento: Date | null, fechaEmision: Date | null, emb: EmbarqueFechas): FechasBase {
+// desde 2026-11-13); PROFORMA = fecha de la Proforma de origen (2026-12-17).
+function fechasBase(fechaDocumento: Date | null, fechaEmision: Date | null, emb: EmbarqueFechas, fechaProforma: Date | null): FechasBase {
   const zarpe = emb ? (emb.reservaManual ? emb.fechaZarpeManual : emb.solicitudReserva?.fechaZarpe ?? null) : null
   // Sin fecha de envío de documentos cargada → ETD + 7 días (2026-12-15).
-  return { FACTURA: fechaDocumento ?? fechaEmision ?? null, ZARPE: zarpe, ARRIBO: emb?.fechaArribo ?? null, ENVIO_DOCUMENTOS: fechaEnvioDocumentosEfectiva(emb?.fechaEnvioDocumentos, zarpe) }
+  return { FACTURA: fechaDocumento ?? fechaEmision ?? null, ZARPE: zarpe, ARRIBO: emb?.fechaArribo ?? null, ENVIO_DOCUMENTOS: fechaEnvioDocumentosEfectiva(emb?.fechaEnvioDocumentos, zarpe), PROFORMA: fechaProforma }
 }
 
 // Refresca UNA factura bajo su advisory lock (serializa con los pagos, FAS-COB-
@@ -706,22 +706,26 @@ export async function refrescarCarteraEmpresaActual(hoy: Date) {
   const [exp, nac] = await Promise.all([
     prisma.facturaExportacion.findMany({
       where: { eliminadoEn: null, estadoCobranza: { in: ESTADOS_CARTERA_ACTIVOS } },
-      select: { id: true, fechaDocumento: true, fechaEmision: true, embarque: { select: EMBARQUE_FECHAS_SELECT } },
+      select: { id: true, fechaDocumento: true, fechaEmision: true, embarque: { select: EMBARQUE_FECHAS_SELECT }, proforma: { select: { fechaDocumento: true, fechaEmision: true } } },
     }),
     prisma.facturaNacional.findMany({
       where: { eliminadoEn: null, estadoCobranza: { in: ESTADOS_CARTERA_ACTIVOS } },
-      select: { id: true, fechaDocumento: true, fechaEmision: true, embarque: { select: EMBARQUE_FECHAS_SELECT } },
+      select: {
+        id: true, fechaDocumento: true, fechaEmision: true, embarque: { select: EMBARQUE_FECHAS_SELECT },
+        proformaMaterial: { select: { creadoEn: true } },
+        proformaProductor: { select: { creadoEn: true } },
+      },
     }),
   ])
 
   const totales = { facturas: 0, cuotas: 0 }
   for (const f of exp) {
-    const r = await refrescarFacturaCartera('EXPORTACION', f.id, fechasBase(f.fechaDocumento, f.fechaEmision, f.embarque), hoy)
+    const r = await refrescarFacturaCartera('EXPORTACION', f.id, fechasBase(f.fechaDocumento, f.fechaEmision, f.embarque, f.proforma.fechaDocumento ?? f.proforma.fechaEmision), hoy)
     totales.facturas += r.factura
     totales.cuotas += r.cuotas
   }
   for (const f of nac) {
-    const r = await refrescarFacturaCartera('NACIONAL', f.id, fechasBase(f.fechaDocumento, f.fechaEmision, f.embarque), hoy)
+    const r = await refrescarFacturaCartera('NACIONAL', f.id, fechasBase(f.fechaDocumento, f.fechaEmision, f.embarque, f.proformaMaterial?.creadoEn ?? f.proformaProductor?.creadoEn ?? null), hoy)
     totales.facturas += r.factura
     totales.cuotas += r.cuotas
   }
