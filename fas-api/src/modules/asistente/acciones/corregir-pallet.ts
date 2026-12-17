@@ -16,7 +16,9 @@ import type { AccionAsistente, ContextoAccion } from '../asistente.types.js'
 //   (LISTO_PARA_CONFIRMAR) → ejecutar → EJECUTADA.
 //
 // - El pallet se busca por N° de Pallet en la empresa y la temporada
-//   predeterminada; varios → ELEGIR_OPCION. Reservado/despachado → ERROR (D6: no
+//   predeterminada; varios → ELEGIR_OPCION. Sin coincidencia exacta, por los
+//   últimos dígitos (≥ 2, solo pallets sin Embarque): 1 → ese; 2 a 10 →
+//   ELEGIR_OPCION; más → pide más dígitos. Reservado/despachado → ERROR (D6: no
 //   se ofrece eliminar).
 // - Un dato por línea con varias líneas → ELEGIR_OPCION de la línea.
 // - El valor se resuelve con las mismas búsquedas del motor de Recepción
@@ -25,19 +27,42 @@ import type { AccionAsistente, ContextoAccion } from '../asistente.types.js'
 // - `ejecutar` relee el pallet y cambia SOLO ese dato sobre el estado actual; si
 //   el dato cambió desde la propuesta, no se aplica.
 
+// `femenino`: concordancia en las preguntas ("¿Cuál es la nota de calidad
+// correcta?"). Cajas y completo tienen preguntas propias.
 export const CAMPOS = {
-  calibre: { etiqueta: 'Calibre', linea: true },
-  cajas: { etiqueta: 'Cajas', linea: true },
-  variedad: { etiqueta: 'Variedad', linea: true },
-  categoria: { etiqueta: 'Categoría', linea: true },
-  etiqueta: { etiqueta: 'Etiqueta', linea: true },
-  articulo: { etiqueta: 'Embalaje (artículo)', linea: true },
-  notaCalidad: { etiqueta: 'Nota de calidad', linea: false },
-  notaCondicion: { etiqueta: 'Nota de condición', linea: false },
-  completo: { etiqueta: 'Pallet completo', linea: false },
+  calibre: { etiqueta: 'Calibre', linea: true, femenino: false },
+  cajas: { etiqueta: 'Cajas', linea: true, femenino: true },
+  variedad: { etiqueta: 'Variedad', linea: true, femenino: true },
+  categoria: { etiqueta: 'Categoría', linea: true, femenino: true },
+  etiqueta: { etiqueta: 'Etiqueta', linea: true, femenino: true },
+  articulo: { etiqueta: 'Embalaje (artículo)', linea: true, femenino: false },
+  notaCalidad: { etiqueta: 'Nota de calidad', linea: false, femenino: true },
+  notaCondicion: { etiqueta: 'Nota de condición', linea: false, femenino: true },
+  completo: { etiqueta: 'Pallet completo', linea: false, femenino: false },
 } as const
 export type Campo = keyof typeof CAMPOS
 const esCampo = (v: string): v is Campo => Object.hasOwn(CAMPOS, v)
+
+/** "el calibre" / "la nota de calidad". */
+const conArticulo = (c: Campo) => `${CAMPOS[c].femenino ? 'la' : 'el'} ${CAMPOS[c].etiqueta.toLowerCase()}`
+/** "correcto" / "correcta", "válido" / "válida". */
+const concordar = (c: Campo, masculino: string) => (CAMPOS[c].femenino ? masculino.replace(/o$/, 'a') : masculino)
+
+/** "El pallet ya tiene 60 cajas." / "La nota de calidad del pallet ya es B." */
+function yaTiene(c: Campo, actual: string): string {
+  if (c === 'cajas') return `El pallet ya tiene ${actual} cajas.`
+  if (c === 'completo') return `El pallet ya está marcado como ${actual === 'Sí' ? 'completo' : 'incompleto'}.`
+  const nombre = conArticulo(c)
+  return `${nombre[0].toUpperCase()}${nombre.slice(1)} del pallet ya es ${actual}.`
+}
+
+// Descripción de `campo` para la IA del Asistente: cada clave con su nombre y
+// los sinónimos con que lo dice la gente (≤ 500 caracteres, contrato).
+const DESCRIPCION_CAMPO =
+  'Dato a corregir. calibre = Calibre; cajas = Cajas (cantidad); variedad = Variedad; ' +
+  'categoria = Categoría de la fruta (p. ej. CAT 1, Extra); etiqueta = Etiqueta (marca); ' +
+  'articulo = Embalaje / artículo; notaCalidad = Nota de calidad ("calidad", "nota", valores tipo A/B/C); ' +
+  'notaCondicion = Nota de condición ("condición"); completo = Pallet completo (sí/no).'
 
 type Valor = { valor: number | boolean | null; texto: string }
 
@@ -60,6 +85,11 @@ type Paso =
   | { estado: 'FALTAN_DATOS'; cuerpo: Omit<RespuestaAccion, 'refSistema'> }
   | { estado: 'PROPUESTA'; cuerpo: Omit<RespuestaAccion, 'refSistema'> }
   | { estado: 'ERROR'; cuerpo: Omit<RespuestaAccion, 'refSistema'> }
+
+// Búsqueda por los últimos dígitos del N° de Pallet: solo dígitos, mínimo 2;
+// más de MAX_POR_SUFIJO coincidencias → se piden más dígitos.
+const SUFIJO = /^\d{2,}$/
+const MAX_POR_SUFIJO = 10
 
 const SIN_NOTA = /^(sin nota|ninguna?|sin|nada|vac[ií]a?|-)$/i
 const SI = /^(s[ií]|si|true|1|completo)$/i
@@ -156,7 +186,7 @@ async function resolver(campo: Campo, valor: string, linea: Linea | null): Promi
 const pedirPallet = (): Faltante => ({
   tipo: 'TEXTO_LIBRE',
   clave: 'numeroPallet',
-  pregunta: '¿Qué pallet quiere corregir? Indique el N° de Pallet.',
+  pregunta: '¿Qué pallet quiere corregir? Indique el N° de Pallet o sus últimos dígitos.',
   tipoValor: 'TEXTO',
 })
 
@@ -179,7 +209,8 @@ async function elegirLinea(lote: Lote): Promise<Faltante> {
 }
 
 async function pedirValor(campo: Campo, linea: Linea | null): Promise<Faltante> {
-  const nombre = CAMPOS[campo].etiqueta.toLowerCase()
+  const nombre = conArticulo(campo)
+  const correcto = concordar(campo, 'correcto')
   if (campo === 'completo') {
     return {
       tipo: 'ELEGIR_OPCION',
@@ -198,15 +229,16 @@ async function pedirValor(campo: Campo, linea: Linea | null): Promise<Faltante> 
     return {
       tipo: 'ELEGIR_OPCION',
       clave: 'valorNuevo',
-      pregunta: `¿Cuál es el ${nombre} correcto?`,
+      pregunta: `¿Cuál es ${nombre} ${correcto}?`,
       opciones: [...opciones.map((o) => ({ valor: o.codigo, etiqueta: texto(o) })), ...sinNota].slice(0, 100),
     }
   }
-  return { tipo: 'TEXTO_LIBRE', clave: 'valorNuevo', pregunta: `¿Cuál es el ${nombre} correcto? (código o descripción)`, tipoValor: 'TEXTO' }
+  return { tipo: 'TEXTO_LIBRE', clave: 'valorNuevo', pregunta: `¿Cuál es ${nombre} ${correcto}? (código o descripción)`, tipoValor: 'TEXTO' }
 }
 
 async function confirmarValor(campo: Campo, leido: string, linea: Linea | null): Promise<Faltante> {
   const nombre = CAMPOS[campo].etiqueta.toLowerCase()
+  const valido = concordar(campo, 'válido')
   const opciones = (await opcionesValor(campo, linea)) ?? []
   return {
     tipo: 'CONFIRMAR_VALOR',
@@ -214,7 +246,7 @@ async function confirmarValor(campo: Campo, leido: string, linea: Linea | null):
     pregunta:
       campo === 'cajas'
         ? `«${leido}» no es una cantidad de cajas válida. ¿Cuántas cajas tiene?`
-        : `No encontré «${leido}» como ${nombre} válido para este pallet. ¿Cuál es?`,
+        : `No encontré «${leido}» como ${nombre} ${valido} para este pallet. ¿Cuál es?`,
     valorLeido: leido.slice(0, 500),
     ...(opciones.length > 0 ? { alternativas: opciones.slice(0, 50).map((o) => o.codigo) } : {}),
     tipoValor: campo === 'cajas' ? 'NUMERO' : 'TEXTO',
@@ -261,9 +293,20 @@ async function avanzar(ctx: ContextoAccion, p: Propuesta): Promise<Paso> {
   if (ctx.temporadaId == null) return terminalError('SIN_TEMPORADA', 'La empresa no tiene una temporada predeterminada en FAS.')
   if (p.palletId == null) {
     if (!p.numeroPallet) return faltan(p, pedirPallet())
-    const pallets = await repo.buscarPallets(p.numeroPallet, ctx.temporadaId)
+    const buscado = p.numeroPallet
+    let pallets = await repo.buscarPallets(buscado, ctx.temporadaId)
+    let porSufijo = false
+    // Sin coincidencia exacta: los últimos dígitos ("el que termina en 658").
+    if (pallets.length === 0 && SUFIJO.test(buscado)) {
+      pallets = await repo.buscarPalletsPorSufijo(buscado, ctx.temporadaId, MAX_POR_SUFIJO + 1)
+      porSufijo = true
+      if (pallets.length > MAX_POR_SUFIJO) {
+        const total = await repo.contarPalletsPorSufijo(buscado, ctx.temporadaId)
+        p.numeroPallet = undefined
+        return faltan(p, pedirPallet(), `Hay ${total} pallets que terminan en ${buscado}; escriba más dígitos.`)
+      }
+    }
     if (pallets.length === 0) {
-      const buscado = p.numeroPallet
       p.numeroPallet = undefined
       return faltan(p, pedirPallet(), `No encontré el pallet «${buscado}» en la temporada vigente.`)
     }
@@ -271,7 +314,9 @@ async function avanzar(ctx: ContextoAccion, p: Propuesta): Promise<Paso> {
       return faltan(p, {
         tipo: 'ELEGIR_OPCION',
         clave: 'pallet',
-        pregunta: `Hay ${pallets.length} pallets con el N° ${p.numeroPallet}. ¿Cuál es?`,
+        pregunta: porSufijo
+          ? `Hay ${pallets.length} pallets que terminan en ${buscado}. ¿Cuál es?`
+          : `Hay ${pallets.length} pallets con el N° ${buscado}. ¿Cuál es?`,
         opciones: pallets.map((x) => ({
           valor: String(x.id),
           etiqueta: `${x.numeroPallet} · ${x.productor.descripcion}`,
@@ -316,7 +361,7 @@ async function avanzar(ctx: ContextoAccion, p: Propuesta): Promise<Paso> {
   if (p.nuevo.valor === p.antes.valor) {
     const actual = p.antes.texto
     p.nuevo = undefined
-    return faltan(p, await pedirValor(p.campo, linea), `El pallet ya tiene ${CAMPOS[p.campo].etiqueta.toLowerCase()} ${actual}.`)
+    return faltan(p, await pedirValor(p.campo, linea), yaTiene(p.campo, actual))
   }
   p.faltante = undefined
   return { estado: 'PROPUESTA', cuerpo: { estado: 'LISTO_PARA_CONFIRMAR', resumen: resumen(p, lote, linea, false) } }
@@ -378,17 +423,21 @@ export const corregirPallet: AccionAsistente = {
     nombre: 'stock.corregir_pallet',
     titulo: 'Corregir un pallet',
     descripcion:
-      'Corregir un dato de un pallet en stock (calibre, cajas, variedad, categoría, etiqueta, embalaje, notas de calidad o condición, o si está completo). No elimina pallets.',
+      'Corregir un dato de un pallet en stock: calibre, cajas, variedad, categoría de la fruta, etiqueta (marca), ' +
+      'embalaje (artículo), nota de calidad ("calidad", "nota", A/B/C), nota de condición ("condición") o si está completo. ' +
+      'El pallet se indica por su N° de Pallet o por sus últimos dígitos. No elimina pallets.',
     ejemplos: [
-      'el pallet 123 tiene calibre XL, no J',
-      'corrige las cajas del pallet 4567, son 80',
-      'el pallet 98765 es variedad Santina',
+      'dejar el pallet 176943012658 en calidad B',
+      'el pallet 176943012658 tiene 60 cajas',
+      'cambiar el calibre del pallet 176943012658 a XL',
+      'el pallet que termina en 658 es variedad Santina',
+      'la condición del pallet 176943012658 es 2',
     ],
     parametros: {
       type: 'object',
       properties: {
-        numeroPallet: { type: 'string', description: 'N° de Pallet' },
-        campo: { type: 'string', enum: Object.keys(CAMPOS), description: 'Dato a corregir' },
+        numeroPallet: { type: 'string', description: 'N° de Pallet, completo o sus últimos dígitos' },
+        campo: { type: 'string', enum: Object.keys(CAMPOS), description: DESCRIPCION_CAMPO },
         valorNuevo: { type: 'string', description: 'Valor correcto (código o descripción)' },
       },
       additionalProperties: false,

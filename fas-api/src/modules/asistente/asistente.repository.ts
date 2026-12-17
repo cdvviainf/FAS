@@ -138,6 +138,30 @@ export async function buscarPallets(numeroPallet: string, temporadaId: number) {
   })
 }
 
+/**
+ * Pallets de la temporada cuyo N° termina en `sufijo` (búsqueda por los últimos
+ * dígitos). Solo los corregibles: sin Embarque (reservado o despachado).
+ * Trae hasta `limite` para saber si hay más de los que se pueden ofrecer.
+ */
+export async function buscarPalletsPorSufijo(sufijo: string, temporadaId: number, limite: number) {
+  return prisma.pallet.findMany({
+    where: { numeroPallet: { endsWith: sufijo }, temporadaId, embarqueId: null, eliminadoEn: null },
+    select: {
+      id: true,
+      numeroPallet: true,
+      embarqueId: true,
+      productor: { select: { codigo: true, descripcion: true } },
+      recepcion: { select: { numero: true } },
+    },
+    orderBy: { numeroPallet: 'asc' },
+    take: limite,
+  })
+}
+
+export async function contarPalletsPorSufijo(sufijo: string, temporadaId: number) {
+  return prisma.pallet.count({ where: { numeroPallet: { endsWith: sufijo }, temporadaId, embarqueId: null, eliminadoEn: null } })
+}
+
 const BASICO = { id: true, codigo: true, descripcion: true } as const
 const VIGENTE = { eliminadoEn: null, bloqueado: false }
 

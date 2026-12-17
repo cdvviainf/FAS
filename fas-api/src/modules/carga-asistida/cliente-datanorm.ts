@@ -47,6 +47,8 @@ type FabricaCliente = (config: ConfigExtraccion) => Pick<
   | 'obtenerExtraccion'
   | 'crearExtraccion' // Asistente (Etapa 2): extracción directa
   | 'enviarFeedback' // Asistente (Etapa 2): feedback tras cargar
+  | 'obtenerColumnas' // Asistente: columnas no encontradas (DataNorm 1.R11)
+  | 'emparejarColumnas'
   | 'cancelarSesionRevision'
   | 'reabrirSesionRevision'
   | 'listarFormatos'

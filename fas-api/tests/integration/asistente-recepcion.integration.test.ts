@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
-import { firmarSolicitud, manifiestoSchema, respuestaAccionSchema, type Respuesta, type RespuestaAccion } from '@agtechlive/contrato-asistente'
-import type { Extraccion, Feedback, SolicitudExtraccion } from '@agtechlive/data-norm'
+import { firmarSolicitud, manifiestoSchema, respuestaAccionOProcesandoSchema, respuestaAccionSchema, type Respuesta, type RespuestaAccion } from '@agtechlive/contrato-asistente'
+import { ErrorDataNorm, type ColumnasExtraccion, type EmparejarColumnas, type Extraccion, type Feedback, type SolicitudExtraccion } from '@agtechlive/data-norm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 // Etapa 2.4b — `recepcion.cargar` del Asistente (fas-integracion.md §5.1.b,
@@ -33,7 +33,19 @@ type Celda = { valor: string | number | boolean | null; confianza: 'ALTA' | 'MED
 const datanorm = {
   solicitudes: [] as { solicitud: SolicitudExtraccion; archivos: string[] }[],
   feedbacks: [] as { id: number; feedback: Feedback }[],
+  emparejamientos: [] as { id: number; columnas: EmparejarColumnas['columnas'] }[],
   extraccion: null as Extraccion | null,
+  columnas: {
+    pendientes: [], decididas: {},
+    columnas: [
+      { id: 'col-articulo', letra: 'D', cabecera: 'Código embalaje', ejemplos: ['ART', 'ART-2'] },
+      { id: 'col-calibre', letra: 'E', cabecera: 'Tamaño', ejemplos: ['XL', 'L'] },
+    ],
+    mapeo: [],
+  } as ColumnasExtraccion,
+  errorObtenerColumnas: null as Error | null,
+  errorEmparejarColumnas: null as Error | null,
+  extraccionEmparejada: null as Extraccion | null,
 }
 const clienteFalso = {
   async crearExtraccion(solicitud: SolicitudExtraccion, archivos: { nombre: string }[]) {
@@ -44,17 +56,31 @@ const clienteFalso = {
   async obtenerExtraccion(id: number) {
     return datanorm.extraccion ?? ({ id, estado: 'PROCESANDO', resultado: null, error: null } as unknown as Extraccion)
   },
+  async obtenerColumnas(_id: number) {
+    if (datanorm.errorObtenerColumnas) throw datanorm.errorObtenerColumnas
+    return datanorm.columnas
+  },
+  async emparejarColumnas(id: number, columnas: EmparejarColumnas['columnas']) {
+    datanorm.emparejamientos.push({ id, columnas })
+    if (datanorm.errorEmparejarColumnas) throw datanorm.errorEmparejarColumnas
+    return datanorm.extraccionEmparejada ?? datanorm.extraccion!
+  },
   async enviarFeedback(id: number, feedback: Feedback) {
     datanorm.feedbacks.push({ id, feedback })
     return { id, reemplazado: false, feedbackRecibidoEn: new Date().toISOString(), celdasRevisadas: 0, celdasCorregidas: 0, correcciones: 0, alias: { confirmados: 0, rechazados: 0 }, formato: null }
   },
 }
 
-function completar(filas: Record<string, Celda>[], cabecera: Record<string, Celda> = {}) {
-  datanorm.extraccion = {
+function extraccionCompleta(filas: Record<string, Celda>[], cabecera: Record<string, Celda> = {}, pendientes: string[] = []): Extraccion {
+  return {
     id: 77, espacio: 'x', estado: 'COMPLETADA', metodo: 'IA_VALORES', tipoDocumento: { clave: 'fas-recepcion-asistente', version: 1 },
     archivos: [], resultado: { metodo: 'IA_VALORES', cabecera, filas, advertencias: [] }, error: null, creadoEn: '', completadoEn: '',
+    columnas: { pendientes, decididas: {} },
   } as unknown as Extraccion
+}
+
+function completar(filas: Record<string, Celda>[], cabecera: Record<string, Celda> = {}, pendientes: string[] = []) {
+  datanorm.extraccion = extraccionCompleta(filas, cabecera, pendientes)
 }
 
 const alta = (valor: string | number | null): Celda => ({ valor, confianza: 'ALTA', fuente: 'ARCHIVO' })
@@ -83,7 +109,11 @@ async function limpiar() {
   `)
   datanorm.solicitudes = []
   datanorm.feedbacks = []
+  datanorm.emparejamientos = []
   datanorm.extraccion = null
+  datanorm.errorObtenerColumnas = null
+  datanorm.errorEmparejarColumnas = null
+  datanorm.extraccionEmparejada = null
 }
 
 async function fixtures(conIntegracion = true) {
@@ -231,6 +261,11 @@ async function estadoFinal(token: string, ref: string) {
 function contrato(r: { statusCode: number; json: () => unknown }): RespuestaAccion {
   expect(r.statusCode).toBe(200)
   return respuestaAccionSchema.parse(r.json())
+}
+
+function contratoOProcesando(r: { statusCode: number; json: () => unknown }) {
+  expect([200, 202]).toContain(r.statusCode)
+  return respuestaAccionOProcesandoSchema.parse(r.json())
 }
 
 describe('Asistente — recepcion.cargar', () => {
@@ -381,5 +416,97 @@ describe('Asistente — recepcion.cargar', () => {
     const d = await llamar(u.token, 'POST', `/acciones/${ACCION}/descartar`, { json: { refSistema: c } })
     expect(d.statusCode).toBe(204)
     expect((await ejecutar(u.token, c)).statusCode).toBe(409)
+  })
+
+  async function iniciarConPendientes(pendientes: string[]) {
+    const f = await fixtures()
+    const u = await usuario(f.emp.id)
+    const inicial = await proponer(u.token, { productor: 'Mondasol', planta: 'PLANTA-01', fecha: '2026-12-15' })
+    expect(contratoOProcesando(inicial)).toMatchObject({ estado: 'PROCESANDO' })
+    const ref = inicial.json().refSistema as string
+    completar([filaLeida('P-ORIGINAL', alta(50))], {}, pendientes)
+    return { f, u, ref, primera: contrato(await estadoFinal(u.token, ref)) }
+  }
+
+  it('pregunta la columna pendiente, la empareja y usa las filas releídas antes de continuar (caso 1)', async () => {
+    const { u, ref, primera } = await iniciarConPendientes(['ARTICULO'])
+    expect(primera).toMatchObject({
+      estado: 'FALTAN_DATOS',
+      faltante: {
+        tipo: 'ELEGIR_OPCION', clave: 'columna.ARTICULO',
+        opciones: [
+          { valor: '__no_viene__', etiqueta: 'No viene en el archivo' },
+          { valor: 'col-articulo', etiqueta: 'Código embalaje', detalle: 'ej.: ART, ART-2' },
+          { valor: 'col-calibre', etiqueta: 'Tamaño', detalle: 'ej.: XL, L' },
+        ],
+      },
+    })
+
+    datanorm.extraccionEmparejada = extraccionCompleta([filaLeida('P-NUEVO-1', alta(50)), filaLeida('P-NUEVO-2', alta(50))])
+    const siguiente = contrato(await responder(u.token, ref, { clave: 'columna.ARTICULO', tipo: 'OPCION', valor: 'col-articulo' }))
+    expect(datanorm.emparejamientos).toEqual([{ id: 77, columnas: [{ campo: 'ARTICULO', columna: 'col-articulo' }] }])
+    expect(siguiente.faltante?.clave?.startsWith('columna.')).not.toBe(true)
+    expect(JSON.stringify(siguiente)).toContain('P-NUEVO-1')
+    expect(JSON.stringify(siguiente)).not.toContain('P-ORIGINAL')
+  })
+
+  it('envía null cuando se responde que la columna no viene en el archivo (caso 2)', async () => {
+    const { u, ref } = await iniciarConPendientes(['ARTICULO'])
+    datanorm.extraccionEmparejada = extraccionCompleta([filaLeida('P-1', alta(50)), filaLeida('P-2', alta(50))])
+    const siguiente = contrato(await responder(u.token, ref, { clave: 'columna.ARTICULO', tipo: 'OPCION', valor: '__no_viene__' }))
+    expect(datanorm.emparejamientos).toEqual([{ id: 77, columnas: [{ campo: 'ARTICULO', columna: null }] }])
+    expect(siguiente.faltante?.clave?.startsWith('columna.')).not.toBe(true)
+  })
+
+  it('mantiene el mismo faltante recuperable si DataNorm rechaza el emparejamiento con 422 (caso 3)', async () => {
+    const { u, ref } = await iniciarConPendientes(['ARTICULO'])
+    datanorm.errorEmparejarColumnas = new ErrorDataNorm(422, 'VALIDATION_ERROR', 'columna incompatible')
+    const respuesta = contrato(await responder(u.token, ref, { clave: 'columna.ARTICULO', tipo: 'OPCION', valor: 'col-articulo' }))
+    expect(respuesta).toMatchObject({ estado: 'ERROR', error: { code: 'RESPUESTA_INVALIDA' }, faltante: { clave: 'columna.ARTICULO' } })
+  })
+
+  it('descarta la pendiente y continúa si DataNorm responde 409 (caso 4)', async () => {
+    const { u, ref } = await iniciarConPendientes(['ARTICULO'])
+    datanorm.errorEmparejarColumnas = new ErrorDataNorm(409, 'CONFLICT', 'feedback ya recibido')
+    const siguiente = contrato(await responder(u.token, ref, { clave: 'columna.ARTICULO', tipo: 'OPCION', valor: 'col-articulo' }))
+    expect(datanorm.emparejamientos).toHaveLength(1)
+    expect(siguiente.faltante?.clave?.startsWith('columna.')).not.toBe(true)
+  })
+
+  it('continúa con cabecera o filas cuando obtenerColumnas no está disponible (caso 5)', async () => {
+    datanorm.errorObtenerColumnas = new Error('endpoint no disponible')
+    const { primera } = await iniciarConPendientes(['ARTICULO'])
+    expect(primera.faltante?.clave?.startsWith('columna.')).not.toBe(true)
+    expect(datanorm.emparejamientos).toHaveLength(0)
+  })
+
+  it('pregunta varias columnas pendientes de a una y en orden (caso 6)', async () => {
+    const { u, ref, primera } = await iniciarConPendientes(['ARTICULO', 'CALIBRE'])
+    expect(primera.faltante?.clave).toBe('columna.ARTICULO')
+
+    datanorm.extraccionEmparejada = extraccionCompleta([filaLeida('P-1', alta(50)), filaLeida('P-2', alta(50))], {}, ['CALIBRE'])
+    const segunda = contrato(await responder(u.token, ref, { clave: 'columna.ARTICULO', tipo: 'OPCION', valor: 'col-articulo' }))
+    expect(segunda.faltante?.clave).toBe('columna.CALIBRE')
+
+    datanorm.extraccionEmparejada = extraccionCompleta([filaLeida('P-1', alta(50)), filaLeida('P-2', alta(50))])
+    const siguiente = contrato(await responder(u.token, ref, { clave: 'columna.CALIBRE', tipo: 'OPCION', valor: 'col-calibre' }))
+    expect(datanorm.emparejamientos.map((x) => x.columnas[0])).toEqual([
+      { campo: 'ARTICULO', columna: 'col-articulo' },
+      { campo: 'CALIBRE', columna: 'col-calibre' },
+    ])
+    expect(siguiente.faltante?.clave?.startsWith('columna.')).not.toBe(true)
+  })
+
+  it('rechaza una respuesta fuera de las opciones sin llamar a emparejarColumnas (caso 7)', async () => {
+    const { u, ref } = await iniciarConPendientes(['ARTICULO'])
+    const respuesta = contrato(await responder(u.token, ref, { clave: 'columna.ARTICULO', tipo: 'OPCION', valor: 'col-inexistente' }))
+    expect(respuesta).toMatchObject({ estado: 'ERROR', error: { code: 'RESPUESTA_INVALIDA' }, faltante: { clave: 'columna.ARTICULO' } })
+    expect(datanorm.emparejamientos).toHaveLength(0)
+  })
+
+  it('ignora pendientes de cabecera y sigue con el flujo normal (caso 8)', async () => {
+    const { primera } = await iniciarConPendientes(['productor'])
+    expect(primera.faltante?.clave?.startsWith('columna.')).not.toBe(true)
+    expect(datanorm.emparejamientos).toHaveLength(0)
   })
 })

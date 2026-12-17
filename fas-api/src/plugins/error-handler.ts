@@ -33,6 +33,13 @@ export async function errorHandler(app: FastifyInstance) {
     }
 
     request.log.error(error as Error)
+    // Rutas que consumen terceros (Asistente OpsRelay, OAuth, API Externa): sin
+    // detalle interno, solo el reqId para cruzarlo con el log (2026-12-16).
+    if (esRutaDeTerceros(request.url)) {
+      return reply.status(500).send({
+        error: { code: 'INTERNAL_ERROR', message: 'Error interno del servidor', reqId: request.id },
+      })
+    }
     // `debug` (2026-11-18): detalle técnico para diagnosticar desde la pestaña
     // Network del navegador sin entrar al log del servidor. La UI sigue
     // mostrando solo `message`. Sin stack trace; el mensaje se recorta.
@@ -44,6 +51,13 @@ export async function errorHandler(app: FastifyInstance) {
       },
     })
   })
+}
+
+const RUTAS_DE_TERCEROS = ['/api/asistente', '/api/oauth', '/api/externo']
+
+export function esRutaDeTerceros(url: string): boolean {
+  const ruta = url.split('?')[0]
+  return RUTAS_DE_TERCEROS.some((r) => ruta === r || ruta.startsWith(`${r}/`))
 }
 
 // Resumen técnico de un error no controlado (Prisma/Postgres u otro): tipo,

@@ -83,7 +83,15 @@ function Formatos() {
   )
 }
 
-const ESTADO_ALIAS: Record<string, string> = { ACTIVO: 'Se aplica solo', SUGERIDO: 'Sugerido', DESACTIVADO: 'Desactivado' }
+// DataNorm 0.11+: ACTIVO = 3 o más confirmaciones (se aplica solo); SUGERIDO =
+// 1–2 (se propone sin llenar la celda); SUSPENDIDO = se eligió otro código para
+// el mismo texto (deja de proponerse hasta volver a confirmarse).
+const ESTADO_ALIAS: Record<string, string> = {
+  ACTIVO: 'Se aplica solo',
+  SUGERIDO: 'Se sugiere',
+  SUSPENDIDO: 'Suspendido',
+  DESACTIVADO: 'Desactivado',
+}
 
 function AliasTabla() {
   const queryClient = useQueryClient()

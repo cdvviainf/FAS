@@ -104,7 +104,7 @@ async function crearFixtures() {
     })
   const p1 = await pallet('P-1', [linea(calJ.id, 80)])
   const p2 = await pallet('P-2', [linea(calJ.id, 40), linea(calXL.id, 40)])
-  return { empresa, temporada, calJ, calXL, p1, p2 }
+  return { empresa, temporada, calJ, calXL, p1, p2, pallet, linea }
 }
 
 // ─── Cliente del contrato (firma como el Asistente) ─────────────────────────
@@ -279,6 +279,59 @@ describe('Asistente — asistente-auth, manifiesto y stock.corregir_pallet', () 
     expect(contrato(await ejecutar(u.token, ref)).estado).toBe('EJECUTADA')
     const lineas = await prisma.palletLinea.findMany({ where: { palletId: f.p2.id, eliminadoEn: null }, orderBy: { id: 'asc' } })
     expect(lineas.map((l) => l.cajas)).toEqual([40, 55])
+  })
+
+  it('busca el pallet por sus últimos dígitos: 1 → ese, varios → elegir, más de 10 → pide más dígitos', async () => {
+    const f = await crearFixtures()
+    const u = await crearUsuario(f.empresa.id, 'TOTAL')
+    const unico = await f.pallet('176943012658', [f.linea(f.calJ.id, 60)])
+    await f.pallet('176943012758', [f.linea(f.calJ.id, 60)])
+    for (let i = 0; i < 11; i++) await f.pallet(`5000${i}099`, [f.linea(f.calJ.id, 10)])
+
+    // 1 coincidencia → se usa y sigue con el dato.
+    let r = contrato(await proponer(u.token, { numeroPallet: '658' }))
+    expect(r).toMatchObject({ estado: 'FALTAN_DATOS', faltante: { clave: 'campo' } })
+    r = contrato(await proponer(u.token, { numeroPallet: '658', campo: 'cajas', valorNuevo: '61' }))
+    expect(r.estado).toBe('LISTO_PARA_CONFIRMAR')
+    expect(r.resumen!.campos).toEqual(expect.arrayContaining([{ etiqueta: 'Pallet', valor: '176943012658 · Mondasol' }]))
+
+    // 2 coincidencias → elegir entre ellas.
+    r = contrato(await proponer(u.token, { numeroPallet: '58' }))
+    expect(r).toMatchObject({ estado: 'FALTAN_DATOS', faltante: { tipo: 'ELEGIR_OPCION', clave: 'pallet' } })
+    if (r.faltante?.tipo !== 'ELEGIR_OPCION') throw new Error('esperaba ELEGIR_OPCION')
+    expect(r.faltante.pregunta).toContain('terminan en 58')
+    expect(r.faltante.opciones.map((o) => o.etiqueta)).toEqual(['176943012658 · Mondasol', '176943012758 · Mondasol'])
+    r = contrato(await responder(u.token, r.refSistema, { clave: 'pallet', tipo: 'OPCION', valor: String(unico.id) }))
+    expect(r).toMatchObject({ estado: 'FALTAN_DATOS', faltante: { clave: 'campo' } })
+
+    // Más de 10 → pide más dígitos; 1 dígito no busca por terminación.
+    r = contrato(await proponer(u.token, { numeroPallet: '099' }))
+    expect(r).toMatchObject({ estado: 'FALTAN_DATOS', faltante: { clave: 'numeroPallet' }, mensaje: 'Hay 11 pallets que terminan en 099; escriba más dígitos.' })
+    r = contrato(await proponer(u.token, { numeroPallet: '8' }))
+    expect(r).toMatchObject({ estado: 'FALTAN_DATOS', faltante: { clave: 'numeroPallet' }, mensaje: expect.stringContaining('No encontré') })
+  })
+
+  it('las preguntas concuerdan en género y el manifiesto explica cada dato', async () => {
+    const f = await crearFixtures()
+    const u = await crearUsuario(f.empresa.id, 'TOTAL')
+
+    let r = contrato(await proponer(u.token, { numeroPallet: 'P-1', campo: 'categoria', valorNuevo: 'B' }))
+    expect(r).toMatchObject({ estado: 'FALTAN_DATOS', faltante: { tipo: 'CONFIRMAR_VALOR' } })
+    expect(r.faltante!.pregunta).toBe('No encontré «B» como categoría válida para este pallet. ¿Cuál es?')
+
+    r = contrato(await proponer(u.token, { numeroPallet: 'P-1', campo: 'notaCalidad' }))
+    expect(r.faltante!.pregunta).toMatch(/^¿Cuál es la nota de calidad correcta\?/)
+    r = contrato(await proponer(u.token, { numeroPallet: 'P-1', campo: 'calibre', valorNuevo: 'J' }))
+    expect(r).toMatchObject({ estado: 'FALTAN_DATOS', mensaje: 'El calibre del pallet ya es J · Jumbo.' })
+    expect(r.faltante!.pregunta).toBe('¿Cuál es el calibre correcto?')
+    r = contrato(await proponer(u.token, { numeroPallet: 'P-1', campo: 'cajas', valorNuevo: '80' }))
+    expect(r).toMatchObject({ mensaje: 'El pallet ya tiene 80 cajas.' })
+
+    const m = await llamar(u.token, 'GET', '/manifiesto')
+    const accion = (m.json() as { acciones: { nombre: string; parametros: { properties: { campo: { description: string } } } }[] }).acciones.find(
+      (a) => a.nombre === ACCION,
+    )!
+    expect(accion.parametros.properties.campo.description).toContain('notaCalidad = Nota de calidad')
   })
 
   it('no aplica si el dato cambió desde la propuesta; descartar cierra la propuesta; solo el creador la ve', async () => {

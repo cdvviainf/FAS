@@ -77,6 +77,8 @@ type Propuesta = {
   /** Celdas críticas ya confirmadas por el usuario ("CAJAS.3"). */
   confirmadas?: string[]
   faltante?: Faltante
+  /** Campos de fila sin columna en el documento que DataNorm espera que se decidan (1.R11). */
+  columnasPendientes?: string[]
   /** Solo durante `ejecutar` con aceptarAdvertencias=true. */
   aceptarTodas?: boolean
 }
@@ -337,8 +339,28 @@ function motorEnMemoria(ordenCompraId: number): RecepcionParaMotor {
 
 const aFeedback = (filas: Fila[]): FilaFeedback[] => filas.map((f) => ({ origen: f.origen, valores: f.valores }))
 
+/** "VAR0032 · Lapins" (o solo el código si no hay descripción distinta). */
+function codigoConDescripcion(codigo: string, descripcion: string | undefined) {
+  const d = descripcion?.trim()
+  return d && d.toUpperCase() !== codigo.trim().toUpperCase() ? `${codigo} · ${d}` : codigo
+}
+
+/** El valor de la celda con la descripción del maestro si es un código conocido. */
+function textoDescrito(listas: Listas, campo: string, fila: Fila, texto: string) {
+  if (!texto) return texto
+  const u = texto.trim().toUpperCase()
+  const op = opcionesDe(listas, campo, fila).find((o) => o.codigo.trim().toUpperCase() === u)
+  return op ? codigoConDescripcion(op.codigo, op.descripcion) : texto
+}
+
 function preguntaColumna(campo: string, indices: number[], filas: Fila[], listas: Listas, motivo: (i: number) => string | undefined, pregunta: string): Faltante {
-  const opciones = [...new Map(indices.flatMap((i) => opcionesDe(listas, campo, filas[i])).map((o) => [o.codigo, o.codigo])).values()]
+  // Únicas por código (contrato 0.2.0: sin valores repetidos); la etiqueta lleva la descripción.
+  const porCodigo = new Map<string, string>()
+  for (const o of indices.flatMap((i) => opcionesDe(listas, campo, filas[i]))) {
+    const codigo = o.codigo.trim()
+    if (codigo && codigo.length <= 200 && !porCodigo.has(codigo)) porCodigo.set(codigo, o.descripcion)
+  }
+  const opciones = [...porCodigo.keys()]
   if (indices.length === 1) {
     const i = indices[0]!
     const f = filas[i]!
@@ -364,13 +386,20 @@ function preguntaColumna(campo: string, indices: number[], filas: Fila[], listas
         ref: String(i + 1),
         etiqueta: recortar(`Pallet ${numeroPallet(f, i)}`, 200),
         contexto: {
-          ...(leido ? { leído: recortar(leido, 300) } : {}),
+          ...(leido ? { leído: recortar(textoDescrito(listas, campo, f, leido), 300) } : {}),
           ...(m ? { motivo: recortar(m, 300) } : {}),
-          ...(textoCelda(f.valores.VARIEDAD) ? { variedad: recortar(textoCelda(f.valores.VARIEDAD), 300) } : {}),
+          ...(textoCelda(f.valores.VARIEDAD)
+            ? { variedad: recortar(textoDescrito(listas, 'VARIEDAD', f, textoCelda(f.valores.VARIEDAD)), 300) }
+            : {}),
         },
       }
     }),
-    ...(opciones.length > 0 ? { opcionesValidas: opciones.slice(0, 500) } : {}),
+    ...(opciones.length > 0
+      ? {
+          opcionesValidas: opciones.slice(0, 500),
+          opciones: opciones.slice(0, 500).map((codigo) => ({ valor: codigo, etiqueta: recortar(codigoConDescripcion(codigo, porCodigo.get(codigo)), 300) })),
+        }
+      : {}),
   }
 }
 
@@ -467,8 +496,86 @@ function resumen(p: Propuesta, filas: Fila[], recepcion: { id: number; numero: s
   }
 }
 
+// ─── Columnas no encontradas (DataNorm 1.R11) ────────────────────────────────
+//
+// DataNorm avisa en `columnas.pendientes` los campos de fila que no encontró en
+// el documento (ej. ARTICULO cuando la planilla dice "Codigo Embalaje"). Se
+// preguntan antes que todo lo demás, uno por mensaje: de qué columna se lee o
+// que no viene. Al responder, DataNorm relee la extracción con lo elegido y se
+// sigue con esas filas. Lo elegido se aprende con el feedback de `ejecutar`.
+
+const NO_VIENE = '__no_viene__'
+const PREFIJO_COLUMNA = 'columna.'
+const etiquetaCampoDocumento = (campo: string) => TIPO_DOCUMENTO.campos.find((c) => c.clave === campo)?.etiqueta ?? etiquetaCampo(campo)
+
+/** Pregunta la columna del campo; null si DataNorm no entrega las columnas (se sigue sin preguntar). */
+async function preguntarColumna(p: Propuesta, campo: string): Promise<Paso | null> {
+  const config = await obtenerConfigExtraccion()
+  if (!config) return terminal('CARGA_ASISTIDA_NO_DISPONIBLE', 'La carga asistida no está habilitada en esta empresa.')
+  let columnas: Awaited<ReturnType<ReturnType<typeof clienteDataNorm>['obtenerColumnas']>>['columnas']
+  try {
+    ;({ columnas } = await clienteDataNorm(config).obtenerColumnas(p.extraccionId!))
+  } catch (err) {
+    // Sin la lista de columnas no se puede preguntar: el dato faltante igual se
+    // pide pallet por pallet al validar las filas.
+    logger.warn({ extraccionId: p.extraccionId, campo, err: err instanceof Error ? err.message : String(err) }, 'Asistente: columnas de DataNorm no disponibles')
+    p.columnasPendientes = (p.columnasPendientes ?? []).filter((c) => c !== campo)
+    return null
+  }
+  const opciones = columnas
+    .filter((col) => col.id.trim() !== '' && col.id.length <= 200)
+    .slice(0, 99)
+    .map((col) => ({
+      valor: col.id,
+      etiqueta: recortar(col.cabecera.trim() || `Columna ${col.letra ?? col.id}`, 300),
+      ...(col.ejemplos.length > 0 ? { detalle: recortar(`ej.: ${col.ejemplos.join(', ')}`, 500) } : {}),
+    }))
+  return faltan(p, {
+    tipo: 'ELEGIR_OPCION',
+    clave: `${PREFIJO_COLUMNA}${campo}`,
+    pregunta: recortar(`En el archivo no encontré la columna "${etiquetaCampoDocumento(campo)}". ¿De cuál columna la leo?`, 1000),
+    opciones: [{ valor: NO_VIENE, etiqueta: 'No viene en el archivo' }, ...opciones],
+  })
+}
+
+/**
+ * Respuesta a una columna pendiente: DataNorm relee la extracción. Devuelve el
+ * problema (respuesta inválida o falla recuperable) o null si se aplicó.
+ */
+async function responderColumna(p: Propuesta, r: Respuesta): Promise<string | null> {
+  const f = p.faltante!
+  const campo = f.clave.slice(PREFIJO_COLUMNA.length)
+  const valor = r.tipo === 'OPCION' || r.tipo === 'VALOR' ? r.valor.trim() : ''
+  if (f.tipo !== 'ELEGIR_OPCION' || !f.opciones.some((o) => o.valor === valor)) return 'Elija una de las columnas de la lista.'
+  const config = await obtenerConfigExtraccion()
+  if (!config) return 'La carga asistida no está habilitada en esta empresa.'
+  const sacarPendiente = () => {
+    p.columnasPendientes = (p.columnasPendientes ?? []).filter((c) => c !== campo)
+  }
+  try {
+    const ext = await clienteDataNorm(config).emparejarColumnas(p.extraccionId!, [{ campo, columna: valor === NO_VIENE ? null : valor }])
+    if (ext.estado !== 'COMPLETADA' || !ext.resultado) return 'El documento se está releyendo. Intente de nuevo en unos segundos.'
+    desdeExtraccion(p, ext)
+    sacarPendiente()
+    return null
+  } catch (err) {
+    if (err instanceof ErrorDataNorm && err.status === 422) return `No pude usar esa columna: ${err.message}. Elija otra.`
+    // 409: la extracción ya recibió feedback; se sigue con lo leído.
+    if (err instanceof ErrorDataNorm && err.status === 409) {
+      sacarPendiente()
+      return null
+    }
+    logger.warn({ extraccionId: p.extraccionId, err: err instanceof Error ? err.message : String(err) }, 'Asistente: emparejar columnas falló')
+    return 'El servicio de lectura de documentos no respondió. Intente de nuevo.'
+  }
+}
+
 async function avanzar(ctx: ContextoAccion, p: Propuesta): Promise<Paso> {
   if (ctx.temporadaId == null) return terminal('SIN_TEMPORADA', 'La empresa no tiene una temporada predeterminada en FAS.')
+  for (let pendiente = p.columnasPendientes?.[0]; pendiente; pendiente = p.columnasPendientes?.[0]) {
+    const paso = await preguntarColumna(p, pendiente)
+    if (paso) return paso
+  }
   const filas = p.filas ?? []
   if (filas.length === 0) return terminal('SIN_FILAS', 'No pude leer pallets en el documento. Pruebe con otra foto o el archivo original.')
   return (await resolverCabecera(ctx, p, filas)) ?? (await validarFilas(p, filas))
@@ -579,6 +686,8 @@ function desdeExtraccion(p: Propuesta, ext: Extraccion) {
     }
     return { origen, valores, meta }
   })
+  // Solo los campos de fila que FAS lee (la cabecera se pregunta aparte).
+  p.columnasPendientes = (ext.columnas?.pendientes ?? []).filter((c) => (CAMPOS_RECEPCION as readonly string[]).includes(c))
 }
 
 /** Listas para la extracción: maestros completos + cabecera (productores, plantas, OC abiertas). */
@@ -834,7 +943,7 @@ export const recepcionCargar: AccionAsistente = {
       c.ordenCompraId != null && c.productorId != null
         ? await armarValoresValidos({ ordenCompraId: c.ordenCompraId, instructivoIds: [], productorIds: [c.productorId] })
         : null
-    const problema = aplicarRespuesta(p, respuesta, listas)
+    const problema = p.faltante.clave.startsWith(PREFIJO_COLUMNA) ? await responderColumna(p, respuesta) : aplicarRespuesta(p, respuesta, listas)
     let estado: Paso['estado']
     let resultado: RespuestaAccion
     if (problema) {
