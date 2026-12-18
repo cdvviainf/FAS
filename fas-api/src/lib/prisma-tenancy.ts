@@ -64,6 +64,7 @@ const MODELOS_TENANT = new Set([
   'Recepcion',
   // Carga asistida (DataNorm, 2026-12-08): plantas habituales y sesiones de carga.
   'ProductorPlanta',
+  'ProductorPacking',
   'SesionCarga',
   'Pallet',
   'TemplateCarga',

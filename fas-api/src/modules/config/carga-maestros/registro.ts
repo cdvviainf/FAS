@@ -224,6 +224,9 @@ export const REGISTRO_MAESTROS: HojaSpec[] = [
       { encabezado: 'Código Externo', campo: 'codigoExterno', tipo: 'texto' },
       { encabezado: 'Tipos (separados por coma)', campo: 'tipos', tipo: 'enumMulti', requerido: true, enumValores: ENUM_TIPO_ENTIDAD },
       { encabezado: 'TAXID', campo: 'taxId', tipo: 'texto', ayuda: 'Identificador tributario del Cliente Extranjero (Notify/Consignatario). En la carga masiva puede quedar vacío y completarse después.' },
+      // Packing (2026-12-17): CSP y Nombre SAG obligatorios si el tipo es PACKING.
+      { encabezado: 'CSP (Packing)', campo: 'csp', tipo: 'texto', ayuda: 'Obligatorio si la entidad es Packing. Solo aplica a Packing.' },
+      { encabezado: 'Nombre SAG (Packing)', campo: 'nombreSag', tipo: 'texto', ayuda: 'Obligatorio si la entidad es Packing. Solo aplica a Packing.' },
     ],
   },
   {

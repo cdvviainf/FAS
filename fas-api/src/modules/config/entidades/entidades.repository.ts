@@ -186,20 +186,63 @@ export async function findEntidadByCodigo(codigo: string, excludeId?: number) {
   })
 }
 
-export async function findEntidadByIdentificador(identificador: string, excludeId?: number) {
-  return prisma.entidad.findFirst({
-    where: {
-      identificador,
-      eliminadoEn: null,
-      ...(excludeId ? { id: { not: excludeId } } : {}),
+// RUT ya ocupado (2026-12-17): compara la forma canónica (sin puntos ni
+// espacios, sin ceros a la izquierda, K mayúscula) también contra datos
+// antiguos guardados con puntos. Las entidades PACKING no cuentan: un Packing
+// puede repetir el RUT de su Productor (y viceversa).
+export async function findEntidadByIdentificador(rutNormalizado: string, excludeId?: number) {
+  const empresaId = getEmpresaIdActual()
+  const filas = await prisma.$queryRaw<{ id: number }[]>`
+    SELECT "id" FROM "entidades"
+    WHERE "empresaId" = ${empresaId}
+      AND "eliminadoEn" IS NULL
+      AND NOT ('PACKING' = ANY("tipos"))
+      AND "id" <> ${excludeId ?? 0}
+      AND regexp_replace(upper(regexp_replace(coalesce("identificador", ''), '[.[:space:]]', '', 'g')), '^0+(?=[0-9])', '') = ${rutNormalizado}
+    LIMIT 1`
+  return filas[0] ?? null
+}
+
+// Packing propio del Productor (2026-12-17): Entidad PACKING aparte con los
+// datos tributarios del Productor + Nombre / Nombre SAG / CSP, asociada a él.
+export interface PackingPropioCrear {
+  codigo: string
+  descripcion: string
+  nombreSag: string
+  csp: string
+}
+
+async function crearPackingPropio(tx: Prisma.TransactionClient, productor: {
+  id: number; razonSocial: string; giro: string | null; identificador: string | null; paisId: number; email: string | null; telefono: string | null
+}, packing: PackingPropioCrear, creadoPor: string) {
+  const empresaId = getEmpresaIdActual()!
+  const creado = await tx.entidad.create({
+    data: {
+      empresaId,
+      codigo: packing.codigo,
+      descripcion: packing.descripcion,
+      razonSocial: productor.razonSocial,
+      giro: productor.giro,
+      identificador: productor.identificador,
+      paisId: productor.paisId,
+      email: productor.email,
+      telefono: productor.telefono,
+      csp: packing.csp,
+      nombreSag: packing.nombreSag,
+      activo: true,
+      tipos: ['PACKING'],
+      creadoPor,
     },
+    select: { id: true },
   })
+  await tx.productorPacking.create({ data: { empresaId, productorId: productor.id, packingId: creado.id, creadoPor } })
 }
 
 export async function createEntidad(
-  data: Omit<EntidadCreateInput, 'notifyIds' | 'consignatarioIds'>,
+  data: Omit<EntidadCreateInput, 'notifyIds' | 'consignatarioIds' | 'packingPropio'>,
   relaciones: RelacionesCliente,
   creadoPor: string,
+  packingPropio?: PackingPropioCrear,
 ) {
   return prisma.$transaction(async (tx) => {
   const creada = await tx.entidad.create({
@@ -219,6 +262,7 @@ export async function createEntidad(
       telefono: data.telefono,
       codigoExterno: data.codigoExterno,
       csp: data.csp,
+      nombreSag: data.nombreSag,
       taxId: data.taxId,
       activo: data.activo,
       tipos: data.tipos,
@@ -231,15 +275,17 @@ export async function createEntidad(
     },
   })
   await reemplazarRelaciones(tx, creada.id, relaciones)
+  if (packingPropio) await crearPackingPropio(tx, creada, packingPropio, creadoPor)
   return creada
   })
 }
 
 export async function updateEntidad(
   id: number,
-  data: Omit<EntidadUpdateInput, 'notifyIds' | 'consignatarioIds'>,
+  data: Omit<EntidadUpdateInput, 'notifyIds' | 'consignatarioIds' | 'packingPropio'>,
   relaciones: RelacionesCliente | undefined,
   actualizadoPor: string,
+  packingPropio?: PackingPropioCrear,
 ) {
   return prisma.$transaction(async (tx) => {
   const actualizada = await tx.entidad.update({
@@ -256,6 +302,7 @@ export async function updateEntidad(
       ...(data.telefono !== undefined ? { telefono: data.telefono } : {}),
       ...(data.codigoExterno !== undefined ? { codigoExterno: data.codigoExterno } : {}),
       ...(data.csp !== undefined ? { csp: data.csp } : {}),
+      ...(data.nombreSag !== undefined ? { nombreSag: data.nombreSag } : {}),
       ...(data.taxId !== undefined ? { taxId: data.taxId } : {}),
       ...(data.activo !== undefined ? { activo: data.activo } : {}),
       ...(data.tipos !== undefined ? { tipos: data.tipos } : {}),
@@ -268,6 +315,7 @@ export async function updateEntidad(
     },
   })
   if (relaciones) await reemplazarRelaciones(tx, id, relaciones)
+  if (packingPropio) await crearPackingPropio(tx, actualizada, packingPropio, actualizadoPor)
   return actualizada
   })
 }
@@ -285,12 +333,22 @@ export async function countEntidadUsos(id: number): Promise<number> {
   // QAS-SI-001: solicitudes de inspección vigentes que usan esta entidad como productor.
   // QAS-SI-014: también como cliente (extranjero) del Documento 107.
   // 2026-11-05: también como Notify/Consignatario de un Cliente Extranjero vigente.
-  const [comoProductor, comoCliente, comoRelacionada] = await Promise.all([
+  // 2026-12-17 (FAS-PP-R3-004): también asociaciones vigentes Productor ↔ Packing.
+  const [comoProductor, comoCliente, comoRelacionada, productorPacking] = await Promise.all([
     prisma.solicitudInspeccion.count({ where: { entidadProductorId: id, eliminadoEn: null } }),
     prisma.solicitudInspeccion.count({ where: { clienteId: id, eliminadoEn: null } }),
     prisma.entidadRelacionCliente.count({ where: { entidadId: id, cliente: { eliminadoEn: null } } }),
+    prisma.productorPacking.count({
+      where: {
+        eliminadoEn: null,
+        OR: [
+          { productorId: id, packing: { eliminadoEn: null } },
+          { packingId: id, productor: { eliminadoEn: null } },
+        ],
+      },
+    }),
   ])
-  return comoProductor + comoCliente + comoRelacionada
+  return comoProductor + comoCliente + comoRelacionada + productorPacking
 }
 
 /** Solicitudes de inspección vigentes que usan una dirección de entidad. */

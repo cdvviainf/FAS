@@ -335,6 +335,7 @@ model Empresa {
   correosEnviados CorreoEnviado[]
 
   productorPlantas ProductorPlanta[]
+  productorPackings ProductorPacking[]
   sesionesCarga    SesionCarga[]
 
   @@map("empresas")
@@ -1899,6 +1900,10 @@ model Entidad {
   // CSP: obligatorio cuando la entidad es PLANTA (se valida en el service según
   // `tipos`, no con NOT NULL en BD — misma convención que giro/identificador).
   csp                            String?
+  // Nombre SAG del Packing (2026-12-17): obligatorio cuando la entidad es
+  // PACKING, junto con la descripción (Nombre) y el CSP. El CSP solo aplica a
+  // PACKING (ya no a PLANTA, que deja de pedirlo).
+  nombreSag                      String?
   // TAXID: obligatorio cuando la entidad es CLIENTE_EXTRANJERO (ídem).
   taxId                          String?
   activo                         Boolean                     @default(true)
@@ -1943,6 +1948,9 @@ model Entidad {
   // Plantas habituales del Productor (D14, carga asistida 2026-12-08).
   plantasHabituales              ProductorPlanta[]           @relation("ProductorPlantaProductor")
   productoresHabituales          ProductorPlanta[]           @relation("ProductorPlantaPlanta")
+  // Packings del Productor (2026-12-17, "tal como Plantas").
+  packingsDelProductor           ProductorPacking[]          @relation("ProductorPackingProductor")
+  productoresDelPacking          ProductorPacking[]          @relation("ProductorPackingPacking")
   palletsProductor               Pallet[]                    @relation("PalletProductor")
   palletsEmisorGuia              Pallet[]                    @relation("PalletEmisorGuia")
   palletLineasPacking            PalletLinea[]               @relation("PalletLineaPacking")
@@ -6638,6 +6646,32 @@ model ProductorPlanta {
   @@index([productorId])
   @@index([plantaId])
   @@map("productor_plantas")
+}
+
+// ─── Packings del Productor (2026-12-17, "tal como Plantas") ─────────────────
+// Relación Productor ↔ Packing (ambos Entidad; el Packing es una Entidad aparte
+// aunque repita el RUT del Productor). Sugiere y acota el Packing de las líneas
+// en la carga de stock de la Recepción y en la carga asistida. Único entre
+// vigentes por índice parcial (empresaId, productorId, packingId) WHERE
+// eliminadoEn IS NULL.
+model ProductorPacking {
+  id          Int     @id @default(autoincrement())
+  empresaId   Int
+  empresa     Empresa @relation(fields: [empresaId], references: [id])
+  productorId Int
+  productor   Entidad @relation("ProductorPackingProductor", fields: [empresaId, productorId], references: [empresaId, id])
+  packingId   Int
+  packing     Entidad @relation("ProductorPackingPacking", fields: [empresaId, packingId], references: [empresaId, id])
+
+  creadoEn     DateTime  @default(now())
+  creadoPor    String
+  eliminadoEn  DateTime?
+  eliminadoPor String?
+
+  @@index([empresaId])
+  @@index([productorId])
+  @@index([packingId])
+  @@map("productor_packings")
 }
 
 // ─── Carga asistida con DataNorm (carga-asistida/fas-integracion.md §4.1) ─────

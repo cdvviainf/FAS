@@ -7,6 +7,7 @@ import { cuentaCorrienteRoutes } from './cuenta-corriente/cuenta-corriente.route
 import { proformasProductorRoutes } from './proformas/proformas.routes.js'
 import { solicitudesPagoRoutes } from './solicitudes-pago/solicitudes-pago.routes.js'
 import { plantasRoutes } from './plantas/plantas.routes.js'
+import { packingsRoutes } from './packings/packings.routes.js'
 
 const ITEM = 'PROD_FICHA'
 
@@ -19,6 +20,7 @@ export async function productoresRoutes(app: FastifyInstance) {
   await app.register(proformasProductorRoutes)
   await app.register(solicitudesPagoRoutes)
   await app.register(plantasRoutes)
+  await app.register(packingsRoutes)
 
   // Paramétrica al final para no capturar /proformas, /predios, etc.
   app.get('/:entidadId', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.getFicha)

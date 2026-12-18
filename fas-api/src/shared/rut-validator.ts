@@ -51,6 +51,19 @@ export function formatearRut(rut: string): string {
   return limpio
 }
 
+/**
+ * Forma canónica con que se GUARDA y COMPARA un RUT chileno (2026-12-17):
+ * sin puntos ni espacios, con guion, K mayúscula y sin ceros a la izquierda.
+ * "10.870.659-7", "10870659-7" y "010870659-7" → "10870659-7".
+ */
+export function normalizarRut(rut: string): string {
+  const f = formatearRut(rut)
+  const guion = f.lastIndexOf('-')
+  if (guion <= 0) return f
+  const cuerpo = f.slice(0, guion).replace(/^0+(?=\d)/, '')
+  return `${cuerpo}-${f.slice(guion + 1)}`
+}
+
 // ─── Interno ──────────────────────────────────────────────────────────────────
 
 function calcularDV(cuerpo: string): string {

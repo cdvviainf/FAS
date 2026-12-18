@@ -288,6 +288,23 @@ export async function especiesDeReferencia(ordenCompraId: number | null, instruc
 }
 
 // Predios con CSG de los productores esperados (columna PRODUCTOR = predio, D12).
+// Packings asociados a los productores esperados (2026-12-17, "tal como
+// Plantas"): si hay, la lista de valores válidos de PACKING se acota a ellos.
+export async function getPackingsDeProductores(productorIds: number[]) {
+  if (productorIds.length === 0) return []
+  const filas = await prisma.productorPacking.findMany({
+    where: {
+      productorId: { in: productorIds },
+      eliminadoEn: null,
+      packing: { eliminadoEn: null, activo: true, tipos: { has: 'PACKING' } },
+    },
+    select: { packing: { select: BASICO } },
+    orderBy: { packing: { codigo: 'asc' } },
+  })
+  const vistos = new Set<number>()
+  return filas.map((f) => f.packing).filter((p) => (vistos.has(p.id) ? false : (vistos.add(p.id), true)))
+}
+
 export async function getPrediosConCsg(productorIds: number[]) {
   if (productorIds.length === 0) return []
   return prisma.predio.findMany({

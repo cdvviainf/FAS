@@ -10,6 +10,7 @@ import { PrediosTab } from '../predios/components/predios-tab'
 import { ContratosTab } from '../contratos/components/contratos-tab'
 import { CuentaCorrienteTab } from '../cuenta-corriente/components/cuenta-corriente-tab'
 import { PlantasTab } from '../plantas/components/plantas-tab'
+import { PackingsTab } from '../packings/components/packings-tab'
 
 export function ProductorFichaClient({ entidadId }: { entidadId: number }) {
   const searchParams = useSearchParams()
@@ -51,6 +52,7 @@ export function ProductorFichaClient({ entidadId }: { entidadId: number }) {
         <TabsList>
           <TabsTrigger value='predios'>Predios</TabsTrigger>
           <TabsTrigger value='plantas'>Plantas habituales</TabsTrigger>
+          <TabsTrigger value='packings'>Packings</TabsTrigger>
           {puedeVerContrato && <TabsTrigger value='contrato'>Contrato</TabsTrigger>}
           {puedeVerCtaCte && <TabsTrigger value='cuenta-corriente'>Cuenta Corriente</TabsTrigger>}
         </TabsList>
@@ -59,6 +61,9 @@ export function ProductorFichaClient({ entidadId }: { entidadId: number }) {
         </TabsContent>
         <TabsContent value='plantas'>
           <PlantasTab entidadId={entidadId} />
+        </TabsContent>
+        <TabsContent value='packings'>
+          <PackingsTab entidadId={entidadId} />
         </TabsContent>
         {puedeVerContrato && (
           <TabsContent value='contrato'>

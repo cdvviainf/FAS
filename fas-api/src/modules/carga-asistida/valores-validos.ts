@@ -79,11 +79,12 @@ export async function armarValoresValidos(ref: {
   instructivoIds: number[]
   productorIds: number[]
 }): Promise<ValoresValidosCampo[]> {
-  const [maestros, predios, referencia, notas] = await Promise.all([
+  const [maestros, predios, referencia, notas, packingsProductor] = await Promise.all([
     repo.getMaestrosFruta(),
     repo.getPrediosConCsg(ref.productorIds),
     repo.getReferenciaParaValores(ref.ordenCompraId, ref.instructivoIds),
     repo.getNotasPermitidasDeReferencia(ref.ordenCompraId, ref.instructivoIds),
+    repo.getPackingsDeProductores(ref.productorIds),
   ])
 
   const listas: (ValoresValidosCampo | null)[] = []
@@ -96,7 +97,9 @@ export async function armarValoresValidos(ref: {
   )
   listas.push(lista('NOTA_CALIDAD', notas.notasCalidad.length > 0 ? notas.notasCalidad : maestros.notasCalidad))
   listas.push(lista('NOTA_CONDICION', notas.notasCondicion.length > 0 ? notas.notasCondicion : maestros.notasCondicion))
-  listas.push(lista('PACKING', maestros.packings))
+  // Packings del Productor (2026-12-17): si los productores esperados tienen
+  // packings asociados, solo esos; si no, todos los activos.
+  listas.push(lista('PACKING', packingsProductor.length > 0 ? packingsProductor : maestros.packings))
 
   if (referencia && referencia.lineas.length > 0) {
     const lineas = referencia.lineas

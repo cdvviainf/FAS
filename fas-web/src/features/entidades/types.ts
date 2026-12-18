@@ -137,6 +137,8 @@ export interface EntidadDetalle {
   telefono: string | null
   codigoExterno: string | null
   csp: string | null
+  // Nombre SAG del Packing (2026-12-17).
+  nombreSag: string | null
   taxId: string | null
   activo: boolean
   tipos: TipoEntidad[]
@@ -164,11 +166,21 @@ export interface EntidadCreateInput {
   telefono?: string
   codigoExterno?: string
   csp?: string
+  nombreSag?: string
   taxId?: string
   activo: boolean
   tipos: TipoEntidad[]
   notifyIds?: number[]
   consignatarioIds?: number[]
+  // Productor que es su propio Packing (2026-12-17): se crea una Entidad
+  // Packing aparte (mismo RUT) con estos datos, asociada al Productor.
+  packingPropio?: PackingPropioInput
+}
+
+export interface PackingPropioInput {
+  descripcion: string
+  nombreSag: string
+  csp: string
 }
 
 export interface DireccionCreateInput {

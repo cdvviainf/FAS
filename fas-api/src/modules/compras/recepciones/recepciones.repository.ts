@@ -548,6 +548,7 @@ export async function getOrdenCompraParaFormatoBase(id: number) {
       // Productor (2026-10-14); el match de carga es por el código CSG.
       entidadProductor: {
         select: {
+          id: true,
           descripcion: true,
           predios: { where: { eliminadoEn: null }, select: { codigoCsg: true, nombreCsg: true } },
         },
@@ -591,16 +592,30 @@ export async function getPlantaParaFormatoBase(plantaId: number) {
 // Packings activos (2026-12-15): alimentan el dropdown de la columna Packing del
 // formato base. Rótulo "CSP - Nombre" (lo que matchea findPackingByTexto por
 // CSP); sin CSP, solo el nombre (matchea por descripción/razón social).
-export async function getPackingsParaFormatoBase() {
+// Packings del Productor (2026-12-17): si el Productor de la OC tiene packings
+// asociados, el dropdown se acota a ellos; si no tiene, se ofrecen todos.
+export async function getPackingsParaFormatoBase(productorId?: number | null) {
+  const asociados = productorId != null
+    ? (await prisma.productorPacking.findMany({
+        where: { productorId, eliminadoEn: null, packing: { eliminadoEn: null, activo: true, tipos: { has: 'PACKING' } } },
+        select: { packingId: true },
+      })).map((a) => a.packingId)
+    : []
   const packings = await prisma.entidad.findMany({
-    where: { eliminadoEn: null, activo: true, tipos: { has: 'PACKING' } },
+    where: {
+      eliminadoEn: null,
+      activo: true,
+      tipos: { has: 'PACKING' },
+      ...(asociados.length > 0 ? { id: { in: asociados } } : {}),
+    },
     select: { descripcion: true, razonSocial: true, csp: true },
   })
   const rotulos = packings.map((p) => {
     const nombre = p.descripcion || p.razonSocial
     return p.csp ? `${p.csp} - ${nombre}` : nombre
   })
-  return [...new Set(rotulos.filter((r): r is string => !!r?.trim()))].sort((a, b) => a.localeCompare(b))
+  const opciones = [...new Set(rotulos.filter((r): r is string => !!r?.trim()))].sort((a, b) => a.localeCompare(b))
+  return { opciones, acotado: asociados.length > 0 }
 }
 
 // Notas de Calidad/Condición activas (2026-10-14): alimentan los dropdowns del

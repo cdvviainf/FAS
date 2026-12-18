@@ -7,6 +7,13 @@ const tipoEntidadValues = Object.values(TipoEntidad) as [TipoEntidad, ...TipoEnt
 
 // ─── Entidad ──────────────────────────────────────────────────────────────────
 
+// Datos del Packing propio de un Productor (2026-12-17): Nombre, Nombre SAG y CSP.
+const packingPropioSchema = z.object({
+  descripcion: z.string().min(1, 'El nombre del packing es requerido').max(200).trim(),
+  nombreSag: z.string().min(1, 'El nombre SAG del packing es requerido').max(200).trim(),
+  csp: z.string().min(1, 'El CSP del packing es requerido').max(50).trim(),
+})
+
 export const entidadCreateSchema = z.object({
   codigo: z.string().min(1, 'El código es requerido').max(50).trim(),
   descripcion: z.string().min(1, 'La descripción es requerida').max(200).trim(),
@@ -18,8 +25,14 @@ export const entidadCreateSchema = z.object({
   email: z.string().email('Email inválido').max(200).trim().optional(),
   telefono: z.string().max(50).trim().optional(),
   codigoExterno: z.string().max(50).trim().optional(),
-  // Obligatoriedad condicional por tipo (PLANTA / CLIENTE_EXTRANJERO) en el service.
+  // Obligatoriedad condicional por tipo en el service: CSP y Nombre SAG solo
+  // para PACKING (2026-12-17); TAXID para CLIENTE_EXTRANJERO.
   csp: z.string().max(50).trim().optional(),
+  nombreSag: z.string().max(200).trim().optional(),
+  // Productor que es su propio Packing (2026-12-17): con tipos PRODUCTOR +
+  // PACKING se crea una Entidad Packing APARTE (mismo RUT) con estos datos,
+  // asociada al Productor; el Productor queda sin el tipo PACKING ni CSP.
+  packingPropio: packingPropioSchema.optional(),
   taxId: z.string().max(50).trim().optional(),
   activo: z.boolean().default(true),
   tipos: z.array(z.enum(tipoEntidadValues)).min(1, 'Debe tener al menos un tipo'),
@@ -42,6 +55,8 @@ export const entidadUpdateSchema = z.object({
   telefono: z.string().max(50).trim().nullable().optional(),
   codigoExterno: z.string().max(50).trim().nullable().optional(),
   csp: z.string().max(50).trim().nullable().optional(),
+  nombreSag: z.string().max(200).trim().nullable().optional(),
+  packingPropio: packingPropioSchema.optional(),
   taxId: z.string().max(50).trim().nullable().optional(),
   activo: z.boolean().optional(),
   tipos: z.array(z.enum(tipoEntidadValues)).min(1).optional(),

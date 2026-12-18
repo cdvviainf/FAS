@@ -64,6 +64,10 @@ const FIELD_TAB: Record<string, 'entidad' | 'direcciones' | 'contactos'> = {
   giro: 'entidad',
   identificador: 'entidad',
   csp: 'entidad',
+  nombreSag: 'entidad',
+  packingDescripcion: 'entidad',
+  packingNombreSag: 'entidad',
+  packingCsp: 'entidad',
   taxId: 'entidad',
   direcciones: 'direcciones',
   direccionesPorDefecto: 'direcciones',
@@ -604,6 +608,7 @@ interface BaseFields {
   telefono: string
   codigoExterno: string
   csp: string
+  nombreSag: string
   taxId: string
   activo: boolean
   tipos: TipoEntidad[]
@@ -633,10 +638,13 @@ export function EntidadForm({ entidadId }: EntidadFormProps) {
     telefono: '',
     codigoExterno: '',
     csp: '',
+    nombreSag: '',
     taxId: '',
     activo: true,
     tipos: [],
   })
+  // Packing propio de un Productor (2026-12-17): se crea como entidad aparte.
+  const [packingPropio, setPackingPropio] = useState({ descripcion: '', nombreSag: '', csp: '' })
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [activeTab, setActiveTab] = useState<'entidad' | 'direcciones' | 'contactos'>('entidad')
 
@@ -673,9 +681,12 @@ export function EntidadForm({ entidadId }: EntidadFormProps) {
   // mano por Agrosan — se exime del RUT/giro obligatorios de Chile y se
   // asume un RUT genérico si no se indica uno (decisión de negocio).
   const esSoloPacking = fields.tipos.length === 1 && fields.tipos[0] === 'PACKING'
-  // CSP obligatorio si es PLANTA o PACKING; TAXID obligatorio si es CLIENTE_EXTRANJERO.
-  const esPlanta = fields.tipos.includes('PLANTA')
-  const cspRequerido = esPlanta || fields.tipos.includes('PACKING')
+  // Packing (2026-12-17): CSP y Nombre SAG solo aplican a Packing (la Planta ya
+  // no pide CSP). Un Productor que marca Packing no se vuelve Packing: se crea
+  // una Entidad Packing APARTE con su mismo RUT (packingPropio), asociada a él.
+  const esPacking = fields.tipos.includes('PACKING')
+  const packingAparte = esPacking && fields.tipos.includes('PRODUCTOR')
+  const cspRequerido = esPacking && !packingAparte
   const esClienteExtranjero = fields.tipos.includes('CLIENTE_EXTRANJERO')
 
   // ── Load existing entity ──
@@ -693,6 +704,7 @@ export function EntidadForm({ entidadId }: EntidadFormProps) {
         telefono: entidad.telefono ?? '',
         codigoExterno: entidad.codigoExterno ?? '',
         csp: entidad.csp ?? '',
+        nombreSag: entidad.nombreSag ?? '',
         taxId: entidad.taxId ?? '',
         activo: entidad.activo,
         tipos: entidad.tipos,
@@ -748,7 +760,13 @@ export function EntidadForm({ entidadId }: EntidadFormProps) {
     if (selectedPaisEsChile && !esSoloPacking && fields.identificador.trim()) {
       if (!validarRutChileno(fields.identificador)) e.identificador = 'RUT inválido'
     }
-    if (cspRequerido && !fields.csp.trim()) e.csp = 'El CSP es requerido para Planta o Packing'
+    if (cspRequerido && !fields.csp.trim()) e.csp = 'El CSP es requerido para Packing'
+    if (cspRequerido && !fields.nombreSag.trim()) e.nombreSag = 'El Nombre SAG es requerido para Packing'
+    if (packingAparte) {
+      if (!packingPropio.descripcion.trim()) e.packingDescripcion = 'El nombre del packing es requerido'
+      if (!packingPropio.nombreSag.trim()) e.packingNombreSag = 'El Nombre SAG del packing es requerido'
+      if (!packingPropio.csp.trim()) e.packingCsp = 'El CSP del packing es requerido'
+    }
     if (esClienteExtranjero && !fields.taxId.trim()) e.taxId = 'El TAXID es requerido para Cliente Extranjero'
     // Cliente Extranjero: al menos un Notify y un Consignatario (él mismo si
     // tiene el tipo marcado, u otra entidad agregada).
@@ -839,10 +857,15 @@ export function EntidadForm({ entidadId }: EntidadFormProps) {
       email: fields.email.trim() || undefined,
       telefono: fields.telefono.trim() || undefined,
       codigoExterno: fields.codigoExterno.trim() || undefined,
-      csp: fields.csp.trim() || undefined,
+      // CSP / Nombre SAG solo para Packing (2026-12-17).
+      csp: cspRequerido ? fields.csp.trim() || undefined : undefined,
+      nombreSag: cspRequerido ? fields.nombreSag.trim() || undefined : undefined,
       taxId: fields.taxId.trim() || undefined,
       activo: fields.activo,
       tipos: fields.tipos,
+      packingPropio: packingAparte
+        ? { descripcion: packingPropio.descripcion.trim(), nombreSag: packingPropio.nombreSag.trim(), csp: packingPropio.csp.trim() }
+        : undefined,
       notifyIds: esClienteExtranjero ? relaciones.NOTIFY.map((e) => e.id) : [],
       consignatarioIds: esClienteExtranjero ? relaciones.CONSIGNATARIO.map((e) => e.id) : [],
     }
@@ -1133,7 +1156,11 @@ export function EntidadForm({ entidadId }: EntidadFormProps) {
                   <Input
                     value={fields.identificador}
                     onChange={(e) => setFields((f) => ({ ...f, identificador: e.target.value }))}
-                    placeholder={esSoloPacking ? 'Vacío = se asume 1-9' : selectedPaisEsChile ? '12.345.678-9' : 'Identificador fiscal'}
+                    // RUT sin puntos (2026-12-17): se guarda "12345678-9".
+                    onBlur={() => {
+                      if (selectedPaisEsChile) setFields((f) => ({ ...f, identificador: f.identificador.replace(/[.\s]/g, '').toUpperCase() }))
+                    }}
+                    placeholder={esSoloPacking ? 'Vacío = se asume 1-9' : selectedPaisEsChile ? '12345678-9' : 'Identificador fiscal'}
                   />
                   {fieldErrors.identificador && <p className='text-xs text-destructive'>{fieldErrors.identificador}</p>}
                 </div>
@@ -1175,18 +1202,55 @@ export function EntidadForm({ entidadId }: EntidadFormProps) {
                     placeholder='Código en sistema anterior'
                   />
                 </div>
-                <div className='space-y-1.5'>
-                  <Label>
-                    CSP
-                    {cspRequerido && <span className='text-destructive ml-1'>*</span>}
-                  </Label>
-                  <Input
-                    value={fields.csp}
-                    onChange={(e) => setFields((f) => ({ ...f, csp: e.target.value }))}
-                    placeholder={cspRequerido ? 'CSP de la planta/packing' : 'Aplica a Planta o Packing'}
-                  />
-                  {fieldErrors.csp && <p className='text-xs text-destructive'>{fieldErrors.csp}</p>}
-                </div>
+                {cspRequerido && (
+                  <>
+                    <div className='space-y-1.5'>
+                      <Label>CSP<span className='text-destructive ml-1'>*</span></Label>
+                      <Input
+                        value={fields.csp}
+                        onChange={(e) => setFields((f) => ({ ...f, csp: e.target.value }))}
+                        placeholder='CSP del packing'
+                      />
+                      {fieldErrors.csp && <p className='text-xs text-destructive'>{fieldErrors.csp}</p>}
+                    </div>
+                    <div className='space-y-1.5'>
+                      <Label>Nombre SAG<span className='text-destructive ml-1'>*</span></Label>
+                      <Input
+                        value={fields.nombreSag}
+                        onChange={(e) => setFields((f) => ({ ...f, nombreSag: e.target.value }))}
+                        placeholder='Nombre del packing en el SAG'
+                      />
+                      {fieldErrors.nombreSag && <p className='text-xs text-destructive'>{fieldErrors.nombreSag}</p>}
+                    </div>
+                  </>
+                )}
+                {packingAparte && (
+                  <div className='space-y-3 rounded-md border p-3 sm:col-span-2'>
+                    <div>
+                      <p className='text-sm font-medium'>Packing propio</p>
+                      <p className='text-xs text-muted-foreground'>
+                        Un Productor no puede ser Packing en la misma entidad: al guardar se crea un Packing aparte con el mismo RUT, asociado a este Productor.
+                      </p>
+                    </div>
+                    <div className='grid gap-3 sm:grid-cols-3'>
+                      <div className='space-y-1.5'>
+                        <Label>Nombre del packing<span className='text-destructive ml-1'>*</span></Label>
+                        <Input value={packingPropio.descripcion} onChange={(e) => setPackingPropio((p) => ({ ...p, descripcion: e.target.value }))} />
+                        {fieldErrors.packingDescripcion && <p className='text-xs text-destructive'>{fieldErrors.packingDescripcion}</p>}
+                      </div>
+                      <div className='space-y-1.5'>
+                        <Label>Nombre SAG<span className='text-destructive ml-1'>*</span></Label>
+                        <Input value={packingPropio.nombreSag} onChange={(e) => setPackingPropio((p) => ({ ...p, nombreSag: e.target.value }))} />
+                        {fieldErrors.packingNombreSag && <p className='text-xs text-destructive'>{fieldErrors.packingNombreSag}</p>}
+                      </div>
+                      <div className='space-y-1.5'>
+                        <Label>CSP<span className='text-destructive ml-1'>*</span></Label>
+                        <Input value={packingPropio.csp} onChange={(e) => setPackingPropio((p) => ({ ...p, csp: e.target.value }))} />
+                        {fieldErrors.packingCsp && <p className='text-xs text-destructive'>{fieldErrors.packingCsp}</p>}
+                      </div>
+                    </div>
+                  </div>
+                )}
                 <div className='space-y-1.5'>
                   <Label>
                     TAXID
