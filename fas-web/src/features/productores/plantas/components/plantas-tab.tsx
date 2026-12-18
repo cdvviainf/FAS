@@ -65,6 +65,7 @@ export function PlantasTab({ entidadId }: { entidadId: number }) {
             selectedIds={seleccionadas}
             onChange={setSeleccion}
             placeholder='Agregar planta...'
+            buscable
             disabled={!puedeEscribir || guardar.isPending}
           />
         )}

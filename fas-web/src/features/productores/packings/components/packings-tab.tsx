@@ -70,6 +70,7 @@ export function PackingsTab({ entidadId }: { entidadId: number }) {
             selectedIds={seleccionadas}
             onChange={setSeleccion}
             placeholder='Agregar packing...'
+            buscable
             disabled={!puedeEscribir || guardar.isPending}
           />
         )}
