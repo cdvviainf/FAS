@@ -169,7 +169,8 @@ async function resolverContraMaestros(
   const cacheNotaCalidad = new Map<string, Awaited<ReturnType<typeof repo.findNotaCalidadByTexto>>>()
   const cacheNotaCondicion = new Map<string, Awaited<ReturnType<typeof repo.findNotaCondicionByTexto>>>()
   const cacheEtiqueta = new Map<string, Awaited<ReturnType<typeof repo.findEtiquetaByTexto>>>()
-  const cachePacking = new Map<string, Awaited<ReturnType<typeof repo.findPackingByTexto>>>()
+  const cachePacking = new Map<string, Awaited<ReturnType<typeof repo.resolverPackingPorTexto>>>()
+  const cacheAsociados = new Map<number, { id: number; nombre: string }[]>()
 
   const errores: string[] = []
   const filas: FilaResuelta[] = []
@@ -287,10 +288,35 @@ async function resolverContraMaestros(
       }
     }
 
-    const keyPacking = cruda.packing.toLowerCase()
-    if (!cachePacking.has(keyPacking)) cachePacking.set(keyPacking, await repo.findPackingByTexto(cruda.packing))
-    const packing = cachePacking.get(keyPacking)
-    if (!packing) erroresFila.push(`Fila ${cruda.fila}: Packing "${cruda.packing}" no existe en el maestro`)
+    // Packings del Productor (2026-12-18): si el Productor de la línea tiene
+    // packings asociados, el Packing debe ser uno de ellos (error); si no
+    // tiene ninguno, se acepta cualquier Packing activo.
+    let asociados: { id: number; nombre: string }[] | undefined
+    if (productor) {
+      if (!cacheAsociados.has(productor.id)) {
+        const mapa = await repo.getPackingsAsociadosPorProductor([productor.id])
+        cacheAsociados.set(productor.id, mapa.get(productor.id) ?? [])
+      }
+      const lista = cacheAsociados.get(productor.id)!
+      if (lista.length > 0) asociados = lista
+    }
+    const keyPacking = `${asociados ? productor!.id : '*'}|${cruda.packing.toLowerCase()}`
+    if (!cachePacking.has(keyPacking)) {
+      cachePacking.set(keyPacking, await repo.resolverPackingPorTexto(cruda.packing, asociados?.map((a) => a.id)))
+    }
+    const resolucionPacking = cachePacking.get(keyPacking)!
+    const packing = resolucionPacking.packing
+    if (resolucionPacking.ambiguos.length > 0) {
+      erroresFila.push(
+        `Fila ${cruda.fila}: el Packing "${cruda.packing}" corresponde a varios packings (${resolucionPacking.ambiguos.join('; ')}) — use el código del packing${asociados ? '' : ' o asocie el packing al productor'}`,
+      )
+    } else if (!packing) {
+      erroresFila.push(
+        asociados
+          ? `Fila ${cruda.fila}: el Packing "${cruda.packing}" no está asociado al productor "${productor!.descripcion}" — packings permitidos: ${asociados.map((a) => a.nombre).join(', ')}`
+          : `Fila ${cruda.fila}: Packing "${cruda.packing}" no existe en el maestro`,
+      )
+    }
 
     if (erroresFila.length > 0) {
       errores.push(...erroresFila)

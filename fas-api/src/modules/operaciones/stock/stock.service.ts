@@ -115,7 +115,7 @@ export async function obtenerLote(id: number) {
 }
 
 // Valida existencia + coherencia de especie de todas las líneas del lote.
-async function validarLineasLote(data: LoteEditarInput, productorId: number) {
+async function validarLineasLote(data: LoteEditarInput, productorId: number, packingsActuales: number[] = []) {
   const especieIds = [...new Set(data.lineas.map((l) => l.especieId))]
   const variedadIds = [...new Set(data.lineas.map((l) => l.variedadId))]
   const categoriaIds = [...new Set(data.lineas.map((l) => l.categoriaId))]
@@ -154,6 +154,8 @@ async function validarLineasLote(data: LoteEditarInput, productorId: number) {
   )
   // Packing = Entidad tipo PACKING activa (FAS-DEV-QA-R3-010) — no cualquier Entidad.
   const packingSet = new Set(packings.filter((p) => p.activo && p.tipos.includes('PACKING')).map((p) => p.id))
+  const asociados = await repo.getPackingIdsAsociados(productorId)
+  const packingsPermitidos = asociados.length > 0 ? new Set(asociados) : null
 
   data.lineas.forEach((l, i) => {
     const n = i + 1
@@ -186,6 +188,12 @@ async function validarLineasLote(data: LoteEditarInput, productorId: number) {
       throw new ValidationError(`Línea ${n}: la etiqueta no está permitida para el artículo`)
     }
     if (l.packingId != null && !packingSet.has(l.packingId)) throw new ValidationError(`Línea ${n}: el packing no existe, está inactivo o no es tipo Packing`)
+    // Packings del Productor (2026-12-18): con packings asociados, solo esos
+    // (más los que el pallet ya traía, para no bloquear la edición de datos
+    // históricos). Sin asociados, cualquier Packing activo.
+    if (l.packingId != null && packingsPermitidos && !packingsPermitidos.has(l.packingId) && !packingsActuales.includes(l.packingId)) {
+      throw new ValidationError(`Línea ${n}: el packing no está asociado al productor del pallet`)
+    }
     // CSG (2026-11-19): el predio debe ser del productor del pallet.
     if (l.predioId != null) {
       const dueno = predioProductor.get(l.predioId)
@@ -212,7 +220,9 @@ export async function editarLote(id: number, data: LoteEditarInput, userId: stri
     }
   }
   await validarReferencias({ notaCalidadId: data.notaCalidadId, notaCondicionId: data.notaCondicionId })
-  await validarLineasLote(data, data.productorId ?? lote.productorId)
+  // Packings que el pallet ya trae: se pueden conservar aunque no estén asociados.
+  const packingsActuales = lote.lineas.map((l) => l.packingId).filter((v): v is number => v != null)
+  await validarLineasLote(data, data.productorId ?? lote.productorId, packingsActuales)
 
   if (data.numeroPallet !== undefined && data.numeroPallet !== lote.numeroPallet) {
     if (await repo.existeOtroPalletConFolio(id, data.numeroPallet, lote.temporadaId)) {

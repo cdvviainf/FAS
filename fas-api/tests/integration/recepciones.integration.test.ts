@@ -12,8 +12,9 @@ import { crearSolicitud as crearSolicitudSvc, notificarSolicitud as notificarSol
 import type { RecepcionCreateInput } from '../../src/modules/compras/recepciones/recepciones.types.js'
 import { backfillPredioPalletLineas } from '../../src/scripts/backfill-predio-pallet-lineas.js'
 import type { OrdenCompraCreateInput, OrdenCompraLineaCreateInput } from '../../src/modules/compras/ordenes-compra/ordenes-compra.types.js'
-import { asignarNotasMasivo as asignarNotasMasivoSvc } from '../../src/modules/operaciones/stock/stock.service.js'
+import { asignarNotasMasivo as asignarNotasMasivoSvc, editarLote as editarLoteSvc } from '../../src/modules/operaciones/stock/stock.service.js'
 import type { SolicitudCreateBody } from '../../src/modules/calidad/solicitudes/solicitudes.schema.js'
+import { resolverPackingPorTexto } from '../../src/modules/compras/recepciones/recepciones.repository.js'
 
 // Mismo patrón que ventas-compras.integration.test.ts: los servicios que usan
 // prisma.$transaction() internamente pierden el contexto ALS si solo se
@@ -67,36 +68,13 @@ if (databaseName !== 'fas_test') {
 }
 
 async function limpiarDatos() {
-  await prisma.$executeRawUnsafe(`
-    TRUNCATE TABLE
-      "pallet_lineas",
-      "pallets",
-      "recepcion_adjuntos_contenido",
-      "recepcion_adjuntos",
-      "recepciones",
-      "templates_carga_campos",
-      "templates_carga",
-      "orden_compra_linea",
-      "orden_compra_cuota_pago",
-      "ordenes_compra",
-      "articulos",
-      "monedas",
-      "calibres",
-      "categorias",
-      "variedades",
-      "grupos_variedad",
-      "especies",
-      "predios",
-      "entidad_direcciones",
-      "entidades",
-      "etiquetas",
-      "tipos_pallet",
-      "paises",
-      "temporadas",
-      "usuarios",
-      "perfiles"
-    RESTART IDENTITY CASCADE
-  `)
+  const empresa = await prisma.empresa.findFirst({ where: { codigo: 'EMP-TEST', eliminadoEn: null }, select: { id: true } })
+  if (empresa) {
+    await prisma.empresa.update({
+      where: { id: empresa.id },
+      data: { codigo: `EMP-TEST-ELIMINADA-${empresa.id}`, eliminadoEn: new Date(), eliminadoPor: 'test' },
+    })
+  }
 }
 
 async function obtenerEmpresaTest() {
@@ -112,7 +90,8 @@ async function entrarContextoEmpresa() {
 
 async function crearFixtures() {
   const empresa = await obtenerEmpresaTest()
-  const pais = await prisma.pais.create({ data: { codigo: 'CHL', descripcion: 'Chile', creadoPor: 'test' } })
+  const pais = await prisma.pais.findFirst({ where: { codigo: 'CHL', eliminadoEn: null } })
+    ?? await prisma.pais.create({ data: { codigo: 'CHL', descripcion: 'Chile', creadoPor: 'test' } })
   const productor = await prisma.entidad.create({
     data: { empresaId: empresa.id, codigo: 'PROD-01', descripcion: 'Productor Uno', razonSocial: 'Productor Uno SpA', paisId: pais.id, tipos: ['PRODUCTOR'], creadoPor: 'test' },
   })
@@ -139,10 +118,8 @@ async function crearFixtures() {
   const calibreChico = await prisma.calibre.create({ data: { empresaId: empresa.id, codigo: 'XL', descripcion: 'XL', especieId: especie.id, orden: 1, control: [], creadoPor: 'test' } })
   const calibreGrande = await prisma.calibre.create({ data: { empresaId: empresa.id, codigo: 'XXL', descripcion: 'XXL', especieId: especie.id, orden: 2, control: [], creadoPor: 'test' } })
   const tipoPallet = await prisma.tipoPallet.create({ data: { empresaId: empresa.id, codigo: 'TP-1', descripcion: 'Tipo Pallet 1', creadoPor: 'test' } })
-  const unidad = await prisma.unidadMedida.upsert({
-    where: { id: 1 },
-    update: {},
-    create: { id: 1, empresaId: empresa.id, codigo: 'CAJA', descripcion: 'Caja', creadoPor: 'test' },
+  const unidad = await prisma.unidadMedida.create({
+    data: { id: 1_000_000 + empresa.id, empresaId: empresa.id, codigo: 'CAJA', descripcion: 'Caja', creadoPor: 'test' },
   })
   // Fecha de Embalaje/Etiqueta/Packing (compras.md §4.10) — maestros que
   // resuelven las 3 columnas nuevas y obligatorias del Excel de Recepción.
@@ -159,12 +136,12 @@ async function crearFixtures() {
     data: { empresaId: empresa.id, codigo: 'PACK-01', descripcion: 'Packing Uno', razonSocial: 'Packing Uno SpA', paisId: pais.id, tipos: ['PACKING'], creadoPor: 'test' },
   })
 
-  const perfilInspector = await prisma.perfil.create({ data: { codigo: 'PERFIL-INSPECTOR', descripcion: 'Inspector', creadoPor: 'test' } })
+  const perfilInspector = await prisma.perfil.create({ data: { codigo: `PERFIL-INSPECTOR-${empresa.id}`, descripcion: 'Inspector', creadoPor: 'test' } })
   const usuarioInspector = await prisma.usuario.create({
-    data: { id: 'usuario-inspector', nombre: 'Usuario Inspector', email: 'inspector@example.invalid', perfilId: perfilInspector.id, esInspectorCalidad: true, creadoPor: 'test' },
+    data: { id: `usuario-inspector-${empresa.id}`, nombre: 'Usuario Inspector', email: `inspector-${empresa.id}@example.invalid`, perfilId: perfilInspector.id, esInspectorCalidad: true, creadoPor: 'test' },
   })
   const usuarioNotificado = await prisma.usuario.create({
-    data: { id: 'usuario-notificado', nombre: 'Usuario Notificado', email: 'notificado@example.invalid', perfilId: perfilInspector.id, creadoPor: 'test' },
+    data: { id: `usuario-notificado-${empresa.id}`, nombre: 'Usuario Notificado', email: `notificado-${empresa.id}@example.invalid`, perfilId: perfilInspector.id, creadoPor: 'test' },
   })
   const temporada = await prisma.temporada.create({
     data: { empresaId: empresa.id, codigo: 'TEMP-1', descripcion: 'Temporada 1', fechaInicio: new Date('2026-01-01'), fechaTermino: new Date('2026-12-31'), creadoPor: 'test' },
@@ -277,7 +254,8 @@ describe('Motor de validación de Recepción contra PostgreSQL (compras.md §7)'
     const oc = await crearOrdenCompra(f.empresa.id, {
       entidadProductorId: f.productor.id,
       solicitudInspeccionIds: [f.solicitudInspeccionCompraAprobada.id],
-      monedaId: (await prisma.moneda.create({ data: { codigo: 'USD', descripcion: 'Dólar', creadoPor: 'test' } })).id,
+      monedaId: (await prisma.moneda.findFirst({ where: { codigo: 'USD', eliminadoEn: null } })
+        ?? await prisma.moneda.create({ data: { codigo: 'USD', descripcion: 'Dólar', creadoPor: 'test' } })).id,
     }, 'test')
     await agregarLinea(f.empresa.id, oc.id, {
       especieId: f.especie.id,
@@ -493,6 +471,132 @@ describe('Motor de validación de Recepción contra PostgreSQL (compras.md §7)'
     ).rejects.toMatchObject({
       statusCode: 422,
       details: { diferencias: [expect.stringContaining('Variedad "Variedad Inexistente" no existe')] },
+    })
+  })
+
+  it('Packings por Productor: rechaza uno activo no asociado e informa los permitidos', async () => {
+    const f = await crearFixtures()
+    const permitido = await prisma.entidad.create({
+      data: { empresaId: f.empresa.id, codigo: 'PACK-PERMITIDO', descripcion: 'Packing Permitido', razonSocial: 'Packing Permitido SpA', paisId: f.pais.id, tipos: ['PACKING'], csp: 'CSP-P', nombreSag: 'SAG P', creadoPor: 'test' },
+    })
+    await prisma.productorPacking.create({ data: { empresaId: f.empresa.id, productorId: f.productor.id, packingId: permitido.id, creadoPor: 'test' } })
+    const oc = await crearOcEmitida(f, 100, 1)
+    const template = await crearTemplateCarga(f.empresa.id)
+    const recepcion = await crearRecepcion(f.empresa.id, { ordenCompraId: oc.id, plantaId: f.planta.id, direccionPlantaId: f.direccionPlanta.id, templateCargaId: template.id }, 'test')
+
+    await expect(subirAdjunto(f.empresa.id, recepcion.id, {
+      nombre: 'packing-no-asociado.xlsx', mime: MIME_XLSX, datos: await armarExcel([filaBase(f)]),
+    }, 'test')).rejects.toMatchObject({
+      statusCode: 422,
+      details: { diferencias: [expect.stringContaining(`no está asociado al productor "${f.productor.descripcion}" — packings permitidos: CSP-P - Packing Permitido`)] },
+    })
+  })
+
+  it('Packings por Productor: sin asociaciones acepta cualquier Packing activo', async () => {
+    const f = await crearFixtures()
+    const oc = await crearOcEmitida(f, 100, 1)
+    const template = await crearTemplateCarga(f.empresa.id)
+    const recepcion = await crearRecepcion(f.empresa.id, { ordenCompraId: oc.id, plantaId: f.planta.id, direccionPlantaId: f.direccionPlanta.id, templateCargaId: template.id }, 'test')
+
+    const resultado = await subirAdjunto(f.empresa.id, recepcion.id, {
+      nombre: 'packing-fallback.xlsx', mime: MIME_XLSX, datos: await armarExcel([filaBase(f)]),
+    }, 'test')
+    expect(resultado.recepcion.estado).toBe('VALIDADA')
+    expect((await prisma.palletLinea.findFirstOrThrow({ where: { pallet: { recepcionId: recepcion.id } } })).packingId).toBe(f.packing.id)
+  })
+
+  it('Packings por Productor: dos asociados con el mismo CSP son ambiguos y no persisten pallets', async () => {
+    const f = await crearFixtures()
+    const packingA = await prisma.entidad.create({
+      data: { empresaId: f.empresa.id, codigo: 'PACK-CSP-A', descripcion: 'Packing CSP A', razonSocial: 'Packing CSP A SpA', paisId: f.pais.id, tipos: ['PACKING'], csp: 'CSP-DUP', nombreSag: 'SAG A', creadoPor: 'test' },
+    })
+    const packingB = await prisma.entidad.create({
+      data: { empresaId: f.empresa.id, codigo: 'PACK-CSP-B', descripcion: 'Packing CSP B', razonSocial: 'Packing CSP B SpA', paisId: f.pais.id, tipos: ['PACKING'], csp: 'CSP-DUP', nombreSag: 'SAG B', creadoPor: 'test' },
+    })
+    await prisma.productorPacking.createMany({
+      data: [packingA, packingB].map((packing) => ({ empresaId: f.empresa.id, productorId: f.productor.id, packingId: packing.id, creadoPor: 'test' })),
+    })
+    const oc = await crearOcEmitida(f, 100, 1)
+    const template = await crearTemplateCarga(f.empresa.id)
+    const recepcion = await crearRecepcion(f.empresa.id, { ordenCompraId: oc.id, plantaId: f.planta.id, direccionPlantaId: f.direccionPlanta.id, templateCargaId: template.id }, 'test')
+
+    await expect(subirAdjunto(f.empresa.id, recepcion.id, {
+      nombre: 'packing-csp-ambiguo.xlsx', mime: MIME_XLSX, datos: await armarExcel([filaBase(f, { packing: 'CSP-DUP' })]),
+    }, 'test')).rejects.toMatchObject({
+      statusCode: 422,
+      details: { diferencias: [expect.stringMatching(/corresponde a varios packings.*PACK-CSP-A - Packing CSP A.*PACK-CSP-B - Packing CSP B/)] },
+    })
+    expect(await prisma.pallet.count({ where: { recepcionId: recepcion.id } })).toBe(0)
+    expect(await prisma.palletLinea.count({ where: { pallet: { recepcionId: recepcion.id } } })).toBe(0)
+  })
+
+  it('Packings por Productor: el código exacto desempata entre asociados con el mismo CSP', async () => {
+    const f = await crearFixtures()
+    const porCsp = await prisma.entidad.create({
+      data: { empresaId: f.empresa.id, codigo: 'PACK-OTRO', descripcion: 'Packing por CSP', razonSocial: 'Packing por CSP SpA', paisId: f.pais.id, tipos: ['PACKING'], csp: 'PACK-EXACTO', creadoPor: 'test' },
+    })
+    const porCodigo = await prisma.entidad.create({
+      data: { empresaId: f.empresa.id, codigo: 'PACK-EXACTO', descripcion: 'Packing por Código', razonSocial: 'Packing por Código SpA', paisId: f.pais.id, tipos: ['PACKING'], csp: 'PACK-EXACTO', creadoPor: 'test' },
+    })
+    await prisma.productorPacking.createMany({
+      data: [porCsp, porCodigo].map((packing) => ({ empresaId: f.empresa.id, productorId: f.productor.id, packingId: packing.id, creadoPor: 'test' })),
+    })
+    const oc = await crearOcEmitida(f, 100, 1)
+    const template = await crearTemplateCarga(f.empresa.id)
+    const recepcion = await crearRecepcion(f.empresa.id, { ordenCompraId: oc.id, plantaId: f.planta.id, direccionPlantaId: f.direccionPlanta.id, templateCargaId: template.id }, 'test')
+
+    await subirAdjunto(f.empresa.id, recepcion.id, {
+      nombre: 'packing-codigo-exacto.xlsx', mime: MIME_XLSX, datos: await armarExcel([filaBase(f, { packing: 'PACK-EXACTO' })]),
+    }, 'test')
+    expect((await prisma.palletLinea.findFirstOrThrow({ where: { pallet: { recepcionId: recepcion.id } } })).packingId).toBe(porCodigo.id)
+  })
+
+  it('resolverPackingPorTexto prioriza el código exacto de id más alto aunque haya más de 10 candidatos', async () => {
+    const f = await crearFixtures()
+    const candidatos = await Promise.all(Array.from({ length: 11 }, (_, i) => prisma.entidad.create({
+      data: { empresaId: f.empresa.id, codigo: `PACK-LIM-${i + 1}`, descripcion: `Packing límite ${i + 1}`, razonSocial: `Packing límite ${i + 1} SpA`, paisId: f.pais.id, tipos: ['PACKING'], csp: 'CODIGO-MAS-ALTO', creadoPor: 'test' },
+    })))
+    const exacto = await prisma.entidad.create({
+      data: { empresaId: f.empresa.id, codigo: 'CODIGO-MAS-ALTO', descripcion: 'Packing exacto de id mayor', razonSocial: 'Packing exacto SpA', paisId: f.pais.id, tipos: ['PACKING'], csp: 'CODIGO-MAS-ALTO', creadoPor: 'test' },
+    })
+    expect(exacto.id).toBeGreaterThan(Math.max(...candidatos.map((c) => c.id)))
+
+    const resultado = await empresaContext.run({ empresaId: f.empresa.id }, () => resolverPackingPorTexto('CODIGO-MAS-ALTO'))
+
+    expect(resultado).toEqual({ packing: { id: exacto.id, codigo: exacto.codigo, descripcion: exacto.descripcion }, ambiguos: [] })
+  })
+
+  it('Edición de Stock aplica asociaciones, conserva el Packing histórico y hace fallback sin asociaciones', async () => {
+    const f = await crearFixtures()
+    const packingAsociado = await prisma.entidad.create({
+      data: { empresaId: f.empresa.id, codigo: 'PACK-ASOC', descripcion: 'Packing Asociado', razonSocial: 'Packing Asociado SpA', paisId: f.pais.id, tipos: ['PACKING'], csp: 'CSP-A', nombreSag: 'SAG A', creadoPor: 'test' },
+    })
+    const packingOtro = await prisma.entidad.create({
+      data: { empresaId: f.empresa.id, codigo: 'PACK-OTRO', descripcion: 'Packing Otro', razonSocial: 'Packing Otro SpA', paisId: f.pais.id, tipos: ['PACKING'], csp: 'CSP-O', nombreSag: 'SAG O', creadoPor: 'test' },
+    })
+    const oc = await crearOcEmitida(f, 100, 1)
+    const template = await crearTemplateCarga(f.empresa.id)
+    const recepcion = await crearRecepcion(f.empresa.id, { ordenCompraId: oc.id, plantaId: f.planta.id, direccionPlantaId: f.direccionPlanta.id, templateCargaId: template.id }, 'test')
+    await subirAdjunto(f.empresa.id, recepcion.id, { nombre: 'historico.xlsx', mime: MIME_XLSX, datos: await armarExcel([filaBase(f)]) }, 'test')
+    const pallet = await prisma.pallet.findFirstOrThrow({ where: { recepcionId: recepcion.id }, include: { lineas: true } })
+    const linea = pallet.lineas[0]!
+    await prisma.productorPacking.create({ data: { empresaId: f.empresa.id, productorId: f.productor.id, packingId: packingAsociado.id, creadoPor: 'test' } })
+    const body = (packingId: number, productorId?: number) => ({
+      ...(productorId ? { productorId } : {}),
+      lineas: [{ id: linea.id, especieId: linea.especieId, variedadId: linea.variedadId, categoriaId: linea.categoriaId, articuloId: linea.articuloId, calibreId: linea.calibreId, cajas: linea.cajas, fechaEmbalaje: linea.fechaEmbalaje, etiquetaId: linea.etiquetaId, packingId, predioId: null }],
+    })
+    const editar = (data: ReturnType<typeof body>) => empresaContext.run({ empresaId: f.empresa.id }, () => editarLoteSvc(pallet.id, data, 'test'))
+
+    await expect(editar(body(f.packing.id))).resolves.toMatchObject({ lineas: [{ packingId: f.packing.id }] })
+    await expect(editar(body(packingOtro.id))).rejects.toMatchObject({ statusCode: 422, message: expect.stringContaining('no está asociado') })
+    await expect(editar(body(packingAsociado.id))).resolves.toMatchObject({ lineas: [{ packingId: packingAsociado.id }] })
+
+    const productorSinAsociaciones = await prisma.entidad.create({
+      data: { empresaId: f.empresa.id, codigo: 'PROD-SIN-PACK', descripcion: 'Productor sin Packing', razonSocial: 'Productor sin Packing SpA', paisId: f.pais.id, tipos: ['PRODUCTOR'], creadoPor: 'test' },
+    })
+    await expect(editar(body(packingOtro.id, productorSinAsociaciones.id))).resolves.toMatchObject({
+      productorId: productorSinAsociaciones.id,
+      lineas: [{ packingId: packingOtro.id }],
     })
   })
 

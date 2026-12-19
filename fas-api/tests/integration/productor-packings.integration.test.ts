@@ -21,18 +21,23 @@ if (databaseName !== 'fas_test') {
 }
 
 async function limpiar() {
-  await prisma.$executeRawUnsafe(`
-    TRUNCATE TABLE "productor_packings", "entidades", "paises", "empresas"
-    RESTART IDENTITY CASCADE
-  `)
+  // SQL dirigido: el cliente Prisma prohíbe deleteMany por la política de
+  // soft-delete. Estos códigos están reservados para esta suite y evitan el
+  // TRUNCATE global que antes vaciaba fas_test y contaminaba otras suites.
+  await prisma.$transaction([
+    prisma.$executeRaw`DELETE FROM "productor_packings" WHERE "empresaId" IN (SELECT id FROM "empresas" WHERE codigo IN ('QA-PACK-A', 'QA-PACK-B'))`,
+    prisma.$executeRaw`DELETE FROM "entidades" WHERE "empresaId" IN (SELECT id FROM "empresas" WHERE codigo IN ('QA-PACK-A', 'QA-PACK-B'))`,
+    prisma.$executeRaw`DELETE FROM "empresas" WHERE codigo IN ('QA-PACK-A', 'QA-PACK-B')`,
+    prisma.$executeRaw`DELETE FROM "paises" WHERE codigo IN ('QA-CL-A', 'QA-CL-B')`,
+  ])
 }
 
-async function fixtures(codigoEmpresa = 'EMP-A') {
+async function fixtures(codigoEmpresa = 'QA-PACK-A') {
   const empresa = await prisma.empresa.create({
     data: { codigo: codigoEmpresa, razonSocial: `Empresa ${codigoEmpresa}`, creadoPor: 'test' },
   })
   const chile = await prisma.pais.create({
-    data: { codigo: `CL${empresa.id}`, descripcion: 'Chile', esPaisNacional: true, creadoPor: 'test' },
+    data: { codigo: codigoEmpresa === 'QA-PACK-A' ? 'QA-CL-A' : 'QA-CL-B', descripcion: 'Chile', esPaisNacional: true, creadoPor: 'test' },
   })
   return { empresa, chile }
 }
@@ -159,8 +164,8 @@ describe('RUT canónico y Packings del Productor', () => {
   })
 
   it('casos 7 y 8: GET/PUT/POST, soft delete, re-agregado, activos, tenant y bloqueo de eliminación', async () => {
-    const a = await fixtures('EMP-A')
-    const b = await fixtures('EMP-B')
+    const a = await fixtures('QA-PACK-A')
+    const b = await fixtures('QA-PACK-B')
     const crear = async (empresaId: number, paisId: number, codigo: string, tipos: Array<'PRODUCTOR' | 'PACKING'>, activo = true) =>
       enEmpresa(empresaId, () => crearEntidad(payload(paisId, codigo, tipos, tipos.includes('PACKING')
         ? { csp: 'C', nombreSag: 'S', activo, identificador: undefined, giro: undefined }

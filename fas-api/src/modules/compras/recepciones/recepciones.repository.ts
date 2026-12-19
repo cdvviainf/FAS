@@ -505,21 +505,69 @@ export async function findEtiquetaByTexto(texto: string) {
   })
 }
 
-export async function findPackingByTexto(texto: string) {
-  // El formato base precarga "CSP - Nombre" del Packing → match por CSP (parte
-  // antes de " - "). Se mantiene el match por código/descripción/razón social.
+// Resolución del Packing de una línea de carga (2026-12-18, FAS-PVC-QA-R2-001):
+// el formato base precarga "CSP - Nombre" → match por CSP (parte antes de
+// " - ") y por código/descripción/razón social, sin elegir al azar entre varios.
+// `idsPermitidos`: packings asociados al Productor (undefined = cualquiera activo).
+// Si el texto coincide con más de un packing (p. ej. CSP repetido), se prefiere
+// el de CÓDIGO exacto; si aún quedan varios, se devuelven como ambiguos y la
+// fila da error. Aplica siempre (con o sin packings asociados al productor).
+export async function resolverPackingPorTexto(texto: string, idsPermitidos?: number[]) {
+  const base = {
+    eliminadoEn: null,
+    activo: true,
+    tipos: { has: 'PACKING' as const },
+    ...(idsPermitidos ? { id: { in: idsPermitidos } } : {}),
+  }
+  const select = { id: true, codigo: true, descripcion: true } as const
+  // 1) Código exacto primero, en consulta propia (FAS-PVC-QA-R4-001): el
+  // desempate no depende del límite de candidatos de abajo.
+  const porCodigo = await prisma.entidad.findMany({
+    where: { ...base, codigo: { equals: texto.trim(), ...insensible } },
+    select,
+    orderBy: { id: 'asc' },
+    take: 2,
+  })
+  if (porCodigo.length === 1) return { packing: porCodigo[0], ambiguos: [] as string[] }
+  // 2) Resto de coincidencias. El límite solo acota la lista del mensaje.
   const csp = codigoAntesDeGuion(texto)
-  return prisma.entidad.findFirst({
+  const candidatos = await prisma.entidad.findMany({
     where: {
-      eliminadoEn: null,
-      activo: true,
-      tipos: { has: 'PACKING' },
+      ...base,
       OR: [
         ...condicionesPorCampos(['codigo', 'descripcion', 'razonSocial'], texto),
         { csp: { equals: csp, ...insensible } },
       ],
     },
+    select,
+    orderBy: { id: 'asc' },
+    take: 10,
   })
+  if (candidatos.length <= 1) return { packing: candidatos[0] ?? null, ambiguos: [] as string[] }
+  return { packing: null, ambiguos: candidatos.map((c) => `${c.codigo} - ${c.descripcion}`) }
+}
+
+// Packings asociados (vigentes y activos) de cada Productor (2026-12-18): la
+// carga de stock limita el Packing de una línea a los de su Productor; un
+// Productor sin asociaciones no aparece en el mapa (acepta cualquiera).
+export async function getPackingsAsociadosPorProductor(productorIds: number[]) {
+  const mapa = new Map<number, { id: number; nombre: string }[]>()
+  if (productorIds.length === 0) return mapa
+  const filas = await prisma.productorPacking.findMany({
+    where: {
+      productorId: { in: productorIds },
+      eliminadoEn: null,
+      packing: { eliminadoEn: null, activo: true, tipos: { has: 'PACKING' } },
+    },
+    select: { productorId: true, packing: { select: { id: true, descripcion: true, csp: true } } },
+    orderBy: { id: 'asc' },
+  })
+  for (const f of filas) {
+    const lista = mapa.get(f.productorId) ?? []
+    lista.push({ id: f.packing.id, nombre: f.packing.csp ? `${f.packing.csp} - ${f.packing.descripcion}` : f.packing.descripcion })
+    mapa.set(f.productorId, lista)
+  }
+  return mapa
 }
 
 // OC con lineas + calibres, para el motor de comparación §7.2. Distinta de
@@ -590,7 +638,7 @@ export async function getPlantaParaFormatoBase(plantaId: number) {
 }
 
 // Packings activos (2026-12-15): alimentan el dropdown de la columna Packing del
-// formato base. Rótulo "CSP - Nombre" (lo que matchea findPackingByTexto por
+// formato base. Rótulo "CSP - Nombre" (lo que matchea resolverPackingPorTexto por
 // CSP); sin CSP, solo el nombre (matchea por descripción/razón social).
 // Packings del Productor (2026-12-17): si el Productor de la OC tiene packings
 // asociados, el dropdown se acota a ellos; si no tiene, se ofrecen todos.

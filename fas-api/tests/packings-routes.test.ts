@@ -16,7 +16,7 @@ vi.mock('../src/modules/productores/packings/packings.controller.js', () => ({
 import { packingsRoutes } from '../src/modules/productores/packings/packings.routes.js'
 
 describe('permisos de rutas de Packings del Productor', () => {
-  it('caso 7: lectura acepta PROD_FICHA o COMPRAS_RECEPCION; escritura exige TOTAL', async () => {
+  it('caso 7: lectura acepta ficha, recepción o edición de stock; escritura exige TOTAL', async () => {
     const rutas = new Map<string, { preHandler: unknown[] }>()
     const app = {
       get: (url: string, opts: { preHandler: unknown[] }) => rutas.set(`GET ${url}`, opts),
@@ -26,7 +26,7 @@ describe('permisos de rutas de Packings del Productor', () => {
 
     await packingsRoutes(app as never)
 
-    expect(guardias.requireAnyLevel).toHaveBeenCalledWith(['PROD_FICHA', 'COMPRAS_RECEPCION'], 'LECTURA')
+    expect(guardias.requireAnyLevel).toHaveBeenCalledWith(['PROD_FICHA', 'COMPRAS_RECEPCION', 'OPER_STOCK_EDICION'], 'LECTURA')
     expect(guardias.requireLevel).toHaveBeenCalledWith('PROD_FICHA', 'TOTAL')
     expect(guardias.requireAnyLevel).toHaveBeenCalledWith(['PROD_FICHA', 'COMPRAS_RECEPCION'], 'TOTAL')
     expect([...rutas.keys()]).toEqual([

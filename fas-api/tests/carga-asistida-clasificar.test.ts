@@ -8,6 +8,7 @@ const variedades = [
   { id: 10, codigo: 'LAP', descripcion: 'Lapins', especieId: 1 },
   { id: 11, codigo: 'SAN', descripcion: 'Santina', especieId: 1 },
 ]
+const resolucionesPacking = new Map<string, { packing: { id: number; codigo: string; descripcion: string } | null; ambiguos: string[] }>()
 
 vi.mock('../src/modules/compras/recepciones/recepciones.repository.js', () => {
   const porTexto = <T extends { codigo: string; descripcion: string }>(xs: T[], t: string) =>
@@ -21,7 +22,7 @@ vi.mock('../src/modules/compras/recepciones/recepciones.repository.js', () => {
     findEtiquetaByTexto: vi.fn(async () => null),
     findNotaCalidadByTexto: vi.fn(async () => null),
     findNotaCondicionByTexto: vi.fn(async () => null),
-    findPackingByTexto: vi.fn(async () => null),
+    resolverPackingPorTexto: vi.fn(async (t: string) => resolucionesPacking.get(t) ?? { packing: null, ambiguos: [] }),
     findProductorYPredioByTexto: vi.fn(async (t: string) =>
       t === '999'
         ? { productor: { id: 77, descripcion: 'Otro Productor' }, predio: { codigoCsg: '999', nombreCsg: 'Fundo Otro', descripcion: null }, ambiguos: [] }
@@ -64,7 +65,56 @@ describe('lecturasDeResultado', () => {
 })
 
 describe('clasificarNoReconocidos', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resolucionesPacking.clear()
+  })
+
+  it('PACKING ambiguo informa candidatos sin emitir el mensaje genérico "elíjalo"', async () => {
+    resolucionesPacking.set('CSP-DUP', {
+      packing: null,
+      ambiguos: ['PACK-01 - Packing Norte', 'PACK-02 - Packing Sur'],
+    })
+
+    const { errores } = await clasificarNoReconocidos(
+      [fila(0, { PACKING: null })],
+      new Map([[0, { PACKING: 'CSP-DUP' }]]),
+      { referencia: referenciaOc, productoresEsperados: [5] },
+    )
+
+    expect(errores).toHaveLength(1)
+    expect(errores[0]).toMatchObject({ fila: 0, campo: 'PACKING' })
+    expect(errores[0]!.mensaje).toContain('corresponde a varios packings (PACK-01 - Packing Norte, PACK-02 - Packing Sur)')
+    expect(errores[0]!.mensaje).toContain('elija el packing en la celda')
+    expect(errores[0]!.mensaje).not.toContain('elíjalo')
+  })
+
+  it('PACKING único sigue el flujo común de revisión', async () => {
+    resolucionesPacking.set('PACK-01', {
+      packing: { id: 31, codigo: 'PACK-01', descripcion: 'Packing Norte' },
+      ambiguos: [],
+    })
+
+    const { errores } = await clasificarNoReconocidos(
+      [fila(0, { PACKING: null })],
+      new Map([[0, { PACKING: 'PACK-01' }]]),
+      { referencia: referenciaOc, productoresEsperados: [5] },
+    )
+
+    expect(errores).toHaveLength(1)
+    expect(errores[0]!.mensaje).toBe('Revisar: Packing «PACK-01» corresponde a «Packing Norte» (PACK-01): elíjalo en la celda.')
+  })
+
+  it('PACKING inexistente informa que no existe en el maestro', async () => {
+    const { errores } = await clasificarNoReconocidos(
+      [fila(0, { PACKING: null })],
+      new Map([[0, { PACKING: 'PACK-X' }]]),
+      { referencia: referenciaOc, productoresEsperados: [5] },
+    )
+
+    expect(errores).toHaveLength(1)
+    expect(errores[0]!.mensaje).toBe('No existe en el maestro: Packing «PACK-X».')
+  })
 
   it('distingue "no coincide con la OC" de "no existe en el maestro" y de "revisar"', async () => {
     const filas = [

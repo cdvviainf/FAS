@@ -158,6 +158,15 @@ export async function getLoteParaEditar(id: number) {
   })
 }
 
+// Packings asociados (vigentes y activos) del Productor del pallet (2026-12-18).
+export async function getPackingIdsAsociados(productorId: number): Promise<number[]> {
+  const filas = await prisma.productorPacking.findMany({
+    where: { productorId, eliminadoEn: null, packing: { eliminadoEn: null, activo: true, tipos: { has: 'PACKING' } } },
+    select: { packingId: true },
+  })
+  return filas.map((f) => f.packingId)
+}
+
 // Lookups de validación (bulk) — existencia + coherencia de especie.
 export async function getVariedadesByIds(ids: number[]) {
   return prisma.variedad.findMany({ where: { id: { in: ids }, eliminadoEn: null }, select: { id: true, especieId: true } })

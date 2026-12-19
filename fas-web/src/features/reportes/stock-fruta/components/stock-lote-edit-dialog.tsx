@@ -1,5 +1,6 @@
 'use client'
 
+import { packingsProductorKeys, packingsProductorService } from '@/features/productores/packings/service'
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -109,6 +110,26 @@ export function StockLoteEditDialog({ palletId, open, onOpenChange }: Props) {
   const { data: packings } = useQuery({ queryKey: ['entidades-packing-options'], queryFn: () => entidadesService.list({ tipo: 'PACKING', activo: true, limit: 500 }), enabled: open, staleTime: 5 * 60_000 })
   // CSG (predios) del productor elegido en el lote (2026-11-19).
   const productorNum = productorId !== NINGUNO ? Number(productorId) : null
+  // Packings del Productor (2026-12-18): si tiene asociados, el selector ofrece
+  // solo esos (más los que el pallet ya traía); si no tiene, todos. El backend
+  // valida la misma regla.
+  const { data: packingsProductor, isSuccess: asociacionesConocidas, isError: asociacionesError } = useQuery({
+    queryKey: [...packingsProductorKeys.productor(productorNum ?? 0)],
+    queryFn: () => packingsProductorService.list(productorNum!),
+    enabled: open && productorNum != null,
+    staleTime: 60_000,
+  })
+  const asociadosIds = new Set((packingsProductor?.data ?? []).map((p) => p.id))
+  const packingsActuales = new Set((loteData?.data.lineas ?? []).map((x) => x.packingId).filter((v): v is number => v != null))
+  // FAS-PVC-QA-R2-002: hasta conocer las asociaciones (o si la consulta falla)
+  // solo se ofrecen los packings que el pallet ya trae y el selector queda
+  // deshabilitado; solo una respuesta exitosa vacía habilita todos.
+  const packingsDefinidos = productorNum == null || asociacionesConocidas
+  const opcionesPacking = !packingsDefinidos
+    ? (packings?.data ?? []).filter((p) => packingsActuales.has(p.id))
+    : asociadosIds.size > 0
+      ? (packings?.data ?? []).filter((p) => asociadosIds.has(p.id) || packingsActuales.has(p.id))
+      : packings?.data
   const { data: predios } = useQuery({
     queryKey: ['stock-predios-productor', productorNum],
     queryFn: () => stockFrutaService.prediosDeProductor(productorNum!),
@@ -345,7 +366,10 @@ export function StockLoteEditDialog({ palletId, open, onOpenChange }: Props) {
                       className='h-8'
                     />
                   </div>
-                  <SelectField label='Packing' value={l.packingId ?? 0} onChange={(v) => setLinea(i, { packingId: v || null })} items={packings?.data} nullable />
+                  <div className='space-y-1'>
+                    <SelectField label='Packing' value={l.packingId ?? 0} onChange={(v) => setLinea(i, { packingId: v || null })} items={opcionesPacking} nullable disabled={!packingsDefinidos} />
+                    {asociacionesError && <p className='text-xs text-destructive'>No se pudieron cargar los packings del productor.</p>}
+                  </div>
                   <SelectField label='CSG' value={l.predioId ?? 0} onChange={(v) => setLinea(i, { predioId: v || null })} items={opcionesCsg} nullable disabled={productorNum == null} />
                   <div className='min-w-0 space-y-1'>
                     <Label className='text-[10px] uppercase'>Cajas</Label>

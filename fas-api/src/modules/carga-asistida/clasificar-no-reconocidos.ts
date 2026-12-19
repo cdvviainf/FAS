@@ -85,7 +85,7 @@ async function buscarEnMaestro(campo: string, texto: string, especieId: number |
     case 'NOTA_CONDICION':
       return recepcionesRepo.findNotaCondicionByTexto(texto)
     case 'PACKING':
-      return recepcionesRepo.findPackingByTexto(texto)
+      return (await recepcionesRepo.resolverPackingPorTexto(texto)).packing
     default:
       return null
   }
@@ -146,6 +146,17 @@ export async function clasificarNoReconocidos(
           agregar(`Revisar: «${texto}» es el productor ${r.productor!.descripcion}, pero la columna debe identificar el predio (CSG): elija el predio en la celda.`)
         }
         continue
+      }
+
+      // Packing (FAS-PVC-QA-R3-001): misma resolución que el motor — nunca se
+      // elige uno al azar; un CSP repetido se informa como ambiguo para que el
+      // usuario elija el packing en la celda. Si es inequívoco sigue el flujo común.
+      if (campo === 'PACKING') {
+        const r = await memo(`PACKING_AMBIGUO|${texto}`, () => recepcionesRepo.resolverPackingPorTexto(texto))
+        if (r.ambiguos.length > 0) {
+          agregar(`Revisar: ${etiqueta} «${texto}» corresponde a varios packings (${r.ambiguos.join(', ')}): elija el packing en la celda.`)
+          continue
+        }
       }
 
       let idEspecie: number | null = null
