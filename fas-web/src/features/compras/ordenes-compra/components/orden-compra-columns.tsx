@@ -163,12 +163,8 @@ export const ordenCompraColumns: ColumnDef<OrdenCompraListItem>[] = [
   {
     id: 'productor',
     header: 'Productor',
-    cell: ({ row }) => (
-      <div>
-        <p className='font-medium'>{row.original.entidadProductor.descripcion}</p>
-        <p className='text-xs text-muted-foreground'>{row.original.entidadProductor.razonSocial}</p>
-      </div>
-    ),
+    // Una sola línea (2026-12-21), como el resto de los listados.
+    cell: ({ row }) => <span className='text-sm'>{row.original.entidadProductor.descripcion}</span>,
   },
   {
     id: 'especies',

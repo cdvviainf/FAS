@@ -137,12 +137,8 @@ export const ordenCompraMaterialColumns: ColumnDef<OrdenCompraMaterialListItem>[
   {
     id: 'proveedor',
     header: 'Proveedor',
-    cell: ({ row }) => (
-      <div>
-        <p className='font-medium'>{row.original.entidadProveedor.descripcion}</p>
-        <p className='text-xs text-muted-foreground'>{row.original.entidadProveedor.razonSocial}</p>
-      </div>
-    ),
+    // Una sola línea (2026-12-21), como el resto de los listados.
+    cell: ({ row }) => <span className='text-sm'>{row.original.entidadProveedor.descripcion}</span>,
   },
   {
     id: 'moneda',
