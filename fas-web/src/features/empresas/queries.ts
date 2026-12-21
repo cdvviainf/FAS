@@ -7,6 +7,7 @@ export const empresasKeys = {
   detail: (id: number) => ['empresas', 'detail', id] as const,
   paises: ['empresas-paises'] as const,
   comunas: ['empresas-comunas'] as const,
+  reglasCalce: (id: number) => ['empresas', 'reglas-calce', id] as const,
 }
 
 export function empresasListOptions(filters: { page?: number; limit?: number; q?: string; activo?: boolean } = {}) {

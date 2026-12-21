@@ -498,3 +498,17 @@ Implementados (Etapa 1):
 - La suite existente `recepciones.integration.test.ts` sigue verde (motor sin cambios de comportamiento).
 
 Etapa 2 (implementados 2026-12-16): `oauth.integration.test.ts` (autorizar, PKCE, JWKS, rotación y reuso del refresh, revocación), `asistente.integration.test.ts` (asistente-auth, manifiesto filtrado, `stock.corregir_pallet` con faltantes, idempotencia y dato modificado) y `asistente-recepcion.integration.test.ts` (manifiesto con EXTRACCION, caso Mondasol completo con feedback, extracción fallida, sin OC, descartar). Pendiente: corrección rechazada por `embarqueId` (el fixture de Embarque es costoso; el guard es el mismo de `editarLote`).
+
+
+## 9.6b Perfil `fas-recepcion-despacho` (2026-12-20, empresas.md "Fase 2") — para instalar en DataNorm (AGTech)
+
+Empresas con modo de despacho `RECEPCION` (sin Packing List, p. ej. Agrosan LLC) usan este perfil en lugar de `fas-recepcion`. Es **igual a `fas-recepcion`** (mismos campos, tipos, maestros, ámbitos y sinónimos) **más cuatro campos de FILA**, todos **no obligatorios** en el perfil (la obligatoriedad depende de cada empresa y la exige FAS en la validación en seco):
+
+| Clave | Etiqueta | Tipo | Obligatorio | Crítico | Maestro | Sinónimos |
+|---|---|---|---|---|---|---|
+| `NUMERO_GUIA` | N° Guía de Despacho | TEXTO | no | no | — | Guía, N° Guía, Guía de despacho |
+| `EMISOR_GUIA` | Emisor de la Guía | CODIGO | no | no | — (la lista viaja en cada sesión: productores de la OC/Instructivos + Planta de la Recepción) | Emisor, Emisor guía |
+| `TERMOGRAFO` | Termógrafo | TEXTO | no | no | — | Termógrafo, Termografo |
+| `TEMPERATURA` | Temperatura (°C) | NUMERO | no | no | — | Temperatura, Temp, T° |
+
+Fuente: `fas-api/src/modules/carga-asistida/perfil-recepcion.ts` (`PERFIL_RECEPCION_DESPACHO_CAMPOS`). FAS elige el perfil por la empresa (no por el parámetro `PERFIL` de la Integración). Mientras AGTech no lo instale, la carga asistida de esas empresas fallará al crear la revisión; la carga manual con template `RECEPCION_DESPACHO` funciona igual.

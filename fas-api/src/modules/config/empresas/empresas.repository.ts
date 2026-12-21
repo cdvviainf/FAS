@@ -472,3 +472,60 @@ export async function reemplazarTerminosOc(
     return tx.empresaClausulaOc.findMany({ where: { empresaId }, orderBy: { orden: 'asc' } })
   })
 }
+
+// ─── Reglas de validación ("calce") por empresa (2026-12-20) ─────────────────
+// Filas vigentes (sin fila = activo). Se leen con empresaId explícito: el
+// modelo no es tenant.
+export async function getReglasCalce(empresaId: number) {
+  return prisma.empresaReglaCalce.findMany({
+    where: { empresaId, eliminadoEn: null },
+    select: { validacion: true, campo: true, activo: true },
+  })
+}
+
+// Guarda el estado de cada campo: actualiza la fila vigente o crea una nueva
+// (nunca borra; soft delete no aplica porque la fila solo cambia de estado).
+export async function guardarReglasCalce(
+  empresaId: number,
+  reglas: { validacion: string; campo: string; activo: boolean }[],
+  userId: string,
+) {
+  await prisma.$transaction(async (tx) => {
+    const vigentes = await tx.empresaReglaCalce.findMany({
+      where: { empresaId, eliminadoEn: null },
+      select: { id: true, validacion: true, campo: true, activo: true },
+    })
+    const porClave = new Map(vigentes.map((v) => [`${v.validacion}.${v.campo}`, v]))
+    for (const r of reglas) {
+      const actual = porClave.get(`${r.validacion}.${r.campo}`)
+      if (actual) {
+        if (actual.activo !== r.activo) {
+          await tx.empresaReglaCalce.update({ where: { id: actual.id }, data: { activo: r.activo, actualizadoPor: userId } })
+        }
+      } else {
+        await tx.empresaReglaCalce.create({ data: { empresaId, validacion: r.validacion, campo: r.campo, activo: r.activo, creadoPor: userId } })
+      }
+    }
+  })
+  return getReglasCalce(empresaId)
+}
+
+// ─── Modo de despacho (2026-12-20, Fase 2) ───────────────────────────────────
+export async function getConfigDespacho(empresaId: number) {
+  return prisma.empresa.findFirst({
+    where: { id: empresaId },
+    select: { modoDespacho: true, datosDespachoObligatorios: true },
+  })
+}
+
+export async function guardarConfigDespacho(
+  empresaId: number,
+  data: { modoDespacho: 'PACKING_LIST' | 'RECEPCION'; datosDespachoObligatorios: string[] },
+  userId: string,
+) {
+  return prisma.empresa.update({
+    where: { id: empresaId },
+    data: { modoDespacho: data.modoDespacho, datosDespachoObligatorios: data.datosDespachoObligatorios, actualizadoPor: userId },
+    select: { modoDespacho: true, datosDespachoObligatorios: true },
+  })
+}

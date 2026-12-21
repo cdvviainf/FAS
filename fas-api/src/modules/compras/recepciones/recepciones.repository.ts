@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { obtenerReglasCalce } from '../../config/empresas/reglas-calce.js'
 import { prisma } from '../../../lib/prisma.js'
 import { filtroTemporadaActiva } from '../../../shared/temporada-documento.js'
 import { buscarEntidad, contiene } from '../../../shared/busqueda-listado.js'
@@ -289,6 +290,9 @@ export async function getTemplateCargaParaLectura(id: number) {
   return prisma.templateCarga.findFirst({
     where: { id, eliminadoEn: null },
     select: {
+      // tipo (2026-12-20, FAS-MDE-004): el motor rechaza el template mixto
+      // RECEPCION_DESPACHO si la empresa ya no despacha con datos de la Recepción.
+      tipo: true,
       tieneCabecera: true,
       filaCabecera: true,
       filaPrimerRegistro: true,
@@ -730,6 +734,12 @@ export async function crearPalletsYValidar(
     notaCalidadId: number | null
     notaCondicionId: number | null
     completo: boolean
+    // Datos de despacho por pallet (2026-12-20, modo de despacho RECEPCION):
+    // solo vienen con el template mixto; ausentes = no se declararon.
+    numeroGuiaDespacho?: string
+    emisorGuiaId?: number
+    termografo?: string
+    temperatura?: number
     lineas: Array<{
       especieId: number
       variedadId: number
@@ -803,7 +813,7 @@ export async function crearPalletsYValidar(
       if (ocFresca.estado !== 'EMITIDA') {
         throw new ValidationError('La Orden de Compra ya no está en estado Emitida — no se pudo recepcionar')
       }
-      const { advertencias, errores } = compararLineasOcConExcel(ocFresca.lineas, filas)
+      const { advertencias, errores } = compararLineasOcConExcel(ocFresca.lineas, filas, await obtenerReglasCalce())
       // Estructurales (calibre/fruta no en la OC) → siempre bloquean.
       if (errores.length > 0) {
         throw new ValidationError('No coincide la OC con la carga', { diferencias: errores })
@@ -835,7 +845,7 @@ export async function crearPalletsYValidar(
           calibreId: l.calibreId,
         })),
       )
-      advertenciasAceptadasDetalle = compararInstructivoConExcel(detalle, filasParaComparar)
+      advertenciasAceptadasDetalle = compararInstructivoConExcel(detalle, filasParaComparar, await obtenerReglasCalce())
       if (advertenciasAceptadasDetalle.length > 0 && !opciones.aceptarAdvertencias) {
         throw new ValidationError('La carga no coincide con los Instructivos de Embalaje seleccionados', {
           advertencias: advertenciasAceptadasDetalle,
@@ -860,6 +870,10 @@ export async function crearPalletsYValidar(
           notaCalidadId: p.notaCalidadId,
           notaCondicionId: p.notaCondicionId,
           completo: p.completo,
+          ...(p.numeroGuiaDespacho !== undefined ? { numeroGuiaDespacho: p.numeroGuiaDespacho } : {}),
+          ...(p.emisorGuiaId !== undefined ? { emisorGuiaId: p.emisorGuiaId } : {}),
+          ...(p.termografo !== undefined ? { termografo: p.termografo } : {}),
+          ...(p.temperatura !== undefined ? { temperatura: p.temperatura } : {}),
           lineas: { create: p.lineas },
         },
       })
@@ -1038,4 +1052,18 @@ export async function liberarRecepcion(id: number, modo: 'ELIMINAR' | 'REABRIR',
       include: includeDetalle,
     })
   })
+}
+
+// Emisores de la Guía válidos en una Recepción con datos de despacho
+// (2026-12-20, modo RECEPCION): los productores esperados (OC o Instructivos)
+// y la Planta de la Recepción.
+export async function getEntidadesEmisorRecepcion(recepcionId: number, productorIds: number[]) {
+  const recepcion = await prisma.recepcion.findFirst({ where: { id: recepcionId }, select: { plantaId: true } })
+  const ids = [...new Set([...productorIds, ...(recepcion?.plantaId != null ? [recepcion.plantaId] : [])])]
+  if (ids.length === 0) return []
+  const entidades = await prisma.entidad.findMany({
+    where: { id: { in: ids }, eliminadoEn: null },
+    select: { id: true, codigo: true, descripcion: true, razonSocial: true },
+  })
+  return entidades.map((e) => ({ ...e, razonSocial: e.razonSocial ?? '' }))
 }

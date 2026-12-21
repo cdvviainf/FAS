@@ -147,3 +147,25 @@ export type ContactoCreateInput = z.infer<typeof contactoCreateSchema>
 export type ContactoUpdateInput = z.infer<typeof contactoUpdateSchema>
 export type EmpresaListQuery = z.infer<typeof empresaListQuerySchema>
 export type TerminosOcInput = z.infer<typeof terminosOcSchema>
+
+// Reglas de validación por empresa (2026-12-20). El par validación/campo se
+// valida contra el catálogo en el service (src/shared/reglas-calce.ts).
+export const reglasCalceSchema = z.object({
+  reglas: z
+    .array(
+      z.object({
+        validacion: z.string().min(1).max(50),
+        campo: z.string().min(1).max(50),
+        activo: z.boolean(),
+      }),
+    )
+    .max(100),
+})
+export type ReglasCalceInput = z.infer<typeof reglasCalceSchema>
+
+// Modo de despacho por empresa (2026-12-20, Fase 2).
+export const configDespachoSchema = z.object({
+  modoDespacho: z.enum(['PACKING_LIST', 'RECEPCION']),
+  datosDespachoObligatorios: z.array(z.enum(['NUMERO_GUIA', 'EMISOR_GUIA', 'TERMOGRAFO', 'TEMPERATURA'])).max(4),
+})
+export type ConfigDespachoInput = z.infer<typeof configDespachoSchema>

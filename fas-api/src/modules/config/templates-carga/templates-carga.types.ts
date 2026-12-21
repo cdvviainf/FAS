@@ -4,21 +4,24 @@
 // debe requerir migración, mismo criterio que MODELOS_CON_CODIGO en
 // Prefijos de Código. Inmutable tras crear un TemplateCarga (ver
 // templates-carga.schema.ts): cambiarlo invalidaría los campos ya mapeados.
-export const TIPOS_TEMPLATE_CARGA = ['RECEPCION', 'PACKING_LIST'] as const
+// RECEPCION_DESPACHO (2026-12-20, empresas.md "Fase 2"): template mixto
+// Recepción + datos de despacho por pallet, para empresas con modo de despacho
+// RECEPCION (sin Packing List).
+export const TIPOS_TEMPLATE_CARGA = ['RECEPCION', 'PACKING_LIST', 'RECEPCION_DESPACHO'] as const
 
 export type TipoTemplateCarga = (typeof TIPOS_TEMPLATE_CARGA)[number]
 
 export const TIPO_TEMPLATE_CARGA_LABELS: Record<TipoTemplateCarga, string> = {
   RECEPCION: 'Recepción de Fruta',
   PACKING_LIST: 'Packing List',
+  RECEPCION_DESPACHO: 'Recepción + Despacho (sin Packing List)',
 }
 
 // Campos objetivo que puede mapear un Template de Carga hacia el Excel, por
 // tipo (compras.md §9.2/§7). Whitelist en backend (no enum Prisma) por el
 // mismo motivo que TIPOS_TEMPLATE_CARGA arriba.
 //
-export const CAMPOS_POR_TIPO: Record<TipoTemplateCarga, readonly string[]> = {
-  RECEPCION: [
+const CAMPOS_RECEPCION = [
     'NUMERO_PALLET',
     'ESPECIE',
     'VARIEDAD',
@@ -35,7 +38,10 @@ export const CAMPOS_POR_TIPO: Record<TipoTemplateCarga, readonly string[]> = {
     'FECHA_EMBALAJE',
     'ETIQUETA',
     'PACKING',
-  ],
+] as const
+
+export const CAMPOS_POR_TIPO: Record<TipoTemplateCarga, readonly string[]> = {
+  RECEPCION: CAMPOS_RECEPCION,
   // Formato de carga del Packing List (2026-09-21) — mismos campos que
   // Recepción salvo Nota Calidad/Condición/Completo y Packing (no aplican
   // acá). TERMOGRAFO (2026-10-12) es opcional (ver CAMPOS_OPCIONALES_POR_TIPO);
@@ -63,6 +69,10 @@ export const CAMPOS_POR_TIPO: Record<TipoTemplateCarga, readonly string[]> = {
     'NUMERO_GUIA',
     'EMISOR_GUIA',
   ],
+  // Mixto (2026-12-20): Recepción + datos de despacho por pallet. Cuáles son
+  // obligatorios lo define la empresa (Empresa.datosDespachoObligatorios) y se
+  // exige al cargar la Recepción, no al crear el template.
+  RECEPCION_DESPACHO: [...CAMPOS_RECEPCION, 'NUMERO_GUIA', 'EMISOR_GUIA', 'TERMOGRAFO', 'TEMPERATURA'],
 }
 
 // Campos del tipo que NO son obligatorios de mapear al crear/editar un
@@ -78,6 +88,7 @@ export const CAMPOS_OPCIONALES_POR_TIPO: Record<TipoTemplateCarga, readonly stri
   // deben mapearse en el template y traer valor en la carga (los templates
   // existentes sin esas columnas deben actualizarse).
   PACKING_LIST: ['TERMOGRAFO', 'TEMPERATURA'],
+  RECEPCION_DESPACHO: ['NOTA_CALIDAD', 'NOTA_CONDICION', 'COMPLETO', 'NUMERO_GUIA', 'EMISOR_GUIA', 'TERMOGRAFO', 'TEMPERATURA'],
 }
 
 export const CAMPO_TEMPLATE_CARGA_LABELS: Record<string, string> = {

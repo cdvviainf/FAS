@@ -21,19 +21,24 @@ import { ordenesCompraKeys } from '../queries'
 import { ordenesCompraService } from '../service'
 import type { NotaVentaDetalleDisponibilidad, OrdenCompraLineaItem } from '../types'
 import { lineaAdmiteVariedad, textoVariedades } from '@/lib/variedades-linea'
+import { useReglasCalce } from '@/hooks/use-reglas-calce'
 
 // Mismo criterio que el backend (diferenciasConLineaCierre): coincidencia exacta;
 // la variedad debe estar entre las de la línea del Cierre (o ser "Todas").
-function calzaConCierre(l: OrdenCompraLineaItem, d: NotaVentaDetalleDisponibilidad): boolean {
+// Reglas por empresa (2026-12-20): un campo inactivo en OC_CIERRE no se compara.
+function calzaConCierre(
+  l: OrdenCompraLineaItem,
+  d: NotaVentaDetalleDisponibilidad,
+  activo: (validacion: string, campo: string) => boolean,
+): boolean {
   const calibresCierre = new Set(d.calibres.map((c) => c.calibre.id))
   return (
     l.especieId === d.especieId &&
-    lineaAdmiteVariedad(d, l.variedadId) &&
-    d.categoriaId != null &&
-    l.categoriaId === d.categoriaId &&
+    (!activo('OC_CIERRE', 'VARIEDAD') || lineaAdmiteVariedad(d, l.variedadId)) &&
+    (!activo('OC_CIERRE', 'CATEGORIA') || (d.categoriaId != null && l.categoriaId === d.categoriaId)) &&
     l.articuloId === d.articuloId &&
-    l.tipoPalletId === d.tipoPalletId &&
-    l.calibres.every((c) => calibresCierre.has(c.calibre.id))
+    (!activo('OC_CIERRE', 'TIPO_PALLET') || l.tipoPalletId === d.tipoPalletId) &&
+    (!activo('OC_CIERRE', 'CALIBRE') || l.calibres.every((c) => calibresCierre.has(c.calibre.id)))
   )
 }
 
@@ -51,6 +56,7 @@ interface Props {
 
 export function VinculoCierreCard({ ordenCompraId, notaVentaId, lineas, detallesCierre, puedeEditar }: Props) {
   const queryClient = useQueryClient()
+  const { activo } = useReglasCalce()
   const [seleccion, setSeleccion] = useState<Record<number, string>>({})
 
   const mutation = useMutation({
@@ -99,7 +105,7 @@ export function VinculoCierreCard({ ordenCompraId, notaVentaId, lineas, detalles
             <TableBody>
               {lineas.map((l) => {
                 const vinculada = l.notaVentaDetalleId != null ? detallePorId.get(l.notaVentaDetalleId) : undefined
-                const candidatos = detallesCierre.filter((d) => calzaConCierre(l, d))
+                const candidatos = detallesCierre.filter((d) => calzaConCierre(l, d, activo))
                 const elegido = seleccion[l.id] ?? (candidatos.length === 1 ? String(candidatos[0].id) : '')
                 const pendiente = mutation.isPending && mutation.variables?.lineaId === l.id
                 return (

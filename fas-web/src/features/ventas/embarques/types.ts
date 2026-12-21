@@ -94,6 +94,9 @@ export interface PalletResumen {
   notaCondicionId: number | null
   notaCondicion: MantenedorRef | null
   completo: boolean
+  // Solo en pallets-disponibles (2026-12-20): si se puede seleccionar según
+  // las reglas de validación de la empresa (pallet calificado o no exigido).
+  seleccionable?: boolean
   recepcion: PalletOrigenRecepcion
   lineas: PalletLineaResumen[]
 }

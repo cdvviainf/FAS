@@ -13,7 +13,10 @@ import {
   LOCK_NAMESPACE_EMBARQUE_CORRELATIVO,
   LOCK_NAMESPACE_DOCUMENTO_DTE_EMISION,
 } from '../../../shared/advisory-locks.js'
-import { palletCalzaConDetalleNV, type LineaNotaVentaParaComparar, type NotasPalletParaComparar } from './embarques.comparacion.js'
+import { palletCalzaConDetalleNV, palletSeleccionable, type LineaNotaVentaParaComparar, type NotasPalletParaComparar } from './embarques.comparacion.js'
+import { obtenerReglasCalce } from '../../config/empresas/reglas-calce.js'
+import { campoActivo } from '../../../shared/reglas-calce.js'
+import { CONFIG_DESPACHO_POR_DEFECTO, ETIQUETAS_DATO_DESPACHO, type ConfigDespacho, type DatoDespacho } from '../../../shared/despacho-empresa.js'
 import type { DatoPalletReconciliado } from './embarques.packing-list.motor.js'
 import { variedadesLineaCierreSelect, variedadIdsDeLinea } from '../../../shared/variedades-linea-cierre.js'
 import type { DatosReservaManualInput, DatosReservaBaseInput, DatosInstructivoInput, InstructivoHijoUpdateInput, DatosContenedorInput, DatosComercialesInput } from './embarques.types.js'
@@ -400,7 +403,13 @@ export async function getPalletsDisponibles(detalleNV: DetalleNVConHasta) {
     orderBy: { creadoEn: 'asc' },
   })
   const lineasNV = detalleParaComparar(detalleNV)
-  return pallets.filter((p) => palletCalzaConDetalleNV(p.lineas, lineasNV, notasDePallet(p)))
+  // Reglas por empresa (2026-12-20): el calce y la exigencia de "calificado"
+  // dependen de PALLETS_CIERRE; `seleccionable` le dice al frontend si el
+  // pallet se puede marcar (antes lo deducía él con la regla fija).
+  const reglas = await obtenerReglasCalce()
+  return pallets
+    .filter((p) => palletCalzaConDetalleNV(p.lineas, lineasNV, notasDePallet(p), reglas))
+    .map((p) => ({ ...p, seleccionable: palletSeleccionable(p, reglas) }))
 }
 
 // Reclamo atómico (mismo patrón que folios de Instructivo/Recepción de
@@ -435,7 +444,8 @@ export async function reservarPalletsEnEmbarque(palletIds: number[], embarqueId:
         lineas: { where: { eliminadoEn: null }, select: { especieId: true, variedadId: true, categoriaId: true, articuloId: true, calibreId: true } },
       },
     })
-    const noCalzan = pallets.filter((p) => !palletCalzaConDetalleNV(p.lineas, lineasNV, notasDePallet(p)))
+    const reglas = await obtenerReglasCalce()
+    const noCalzan = pallets.filter((p) => !palletCalzaConDetalleNV(p.lineas, lineasNV, notasDePallet(p), reglas))
     if (pallets.length !== palletIds.length || noCalzan.length > 0) {
       throw new ValidationError('Uno o más pallets no calzan con el detalle del Cierre Comercial o su calidad no está permitida')
     }
@@ -445,19 +455,29 @@ export async function reservarPalletsEnEmbarque(palletIds: number[], embarqueId:
       // Defensa en profundidad / anti-carrera: aunque el frontend deshabilita
       // los no calificados, esto rechaza un pallet que se descalifique justo
       // entre el listado y la reserva (o un llamado directo a la API).
+      // Por empresa (2026-12-20): solo se exige lo que PALLETS_CIERRE deja
+      // activo (CALIFICADO y, dentro de él, cada nota). Las notas leídas se
+      // fijan igual en el claim (si cambian en el hueco, se revierte todo).
+      const exigeCalificado = campoActivo(reglas, 'PALLETS_CIERRE', 'CALIFICADO')
+      const exigeCalidad = exigeCalificado && campoActivo(reglas, 'PALLETS_CIERRE', 'NOTA_CALIDAD')
+      const exigeCondicion = exigeCalificado && campoActivo(reglas, 'PALLETS_CIERRE', 'NOTA_CONDICION')
       const claim = await tx.pallet.updateMany({
         where: {
           id: p.id,
           embarqueId: null,
           eliminadoEn: null,
-          completo: true,
-          notaCalidadId: p.notaCalidadId ?? { not: null },
-          notaCondicionId: p.notaCondicionId ?? { not: null },
+          ...(exigeCalificado ? { completo: true } : {}),
+          notaCalidadId: p.notaCalidadId ?? (exigeCalidad ? { not: null } : null),
+          notaCondicionId: p.notaCondicionId ?? (exigeCondicion ? { not: null } : null),
         },
         data: { embarqueId },
       })
       if (claim.count !== 1) {
-        throw new ValidationError('Uno o más pallets ya no están disponibles o no están calificados (requieren Nota de Calidad, Nota de Condición y estar Completos)')
+        throw new ValidationError(
+          exigeCalificado
+            ? 'Uno o más pallets ya no están disponibles o no están calificados (requieren estar Completos y con las notas que exige la empresa)'
+            : 'Uno o más pallets ya no están disponibles',
+        )
       }
     }
   })
@@ -499,7 +519,14 @@ export async function desvincularPallet(embarqueId: number, palletId: number): P
 // advisory lock por embarqueId que desvincularPallet (EP-QA-002, QA ronda 2)
 // — serializa ambas operaciones entre sí, y ahora también contra
 // guardarPackingList y anularDespacho.
-export async function confirmarDespacho(embarqueId: number, despachadoPor: string) {
+export async function confirmarDespacho(
+  embarqueId: number,
+  despachadoPor: string,
+  // Modo de despacho de la empresa (2026-12-20, empresas.md "Fase 2"): en
+  // RECEPCION no se exige Packing List; cada pallet reservado debe traer los
+  // datos de despacho obligatorios (los cargó la Recepción).
+  despacho: ConfigDespacho = CONFIG_DESPACHO_POR_DEFECTO,
+) {
   // El read final (getEmbarqueById) corre DESPUÉS de que la transacción
   // commitea, no adentro — usar `prisma` en vez de `tx` dentro del callback
   // haría un read sucio contra una escritura todavía no confirmada.
@@ -509,7 +536,9 @@ export async function confirmarDespacho(embarqueId: number, despachadoPor: strin
     const embarque = await tx.embarque.findFirst({
       where: { id: embarqueId, eliminadoEn: null },
       include: {
-        pallets: { select: { numeroPallet: true } },
+        pallets: {
+          select: { numeroPallet: true, numeroGuiaDespacho: true, emisorGuiaId: true, termografo: true, temperatura: true },
+        },
         packingLists: { where: { eliminadoEn: null }, select: { estado: true, numerosPallet: true } },
       },
     })
@@ -517,6 +546,19 @@ export async function confirmarDespacho(embarqueId: number, despachadoPor: strin
     const efectivamenteDespachado = !!embarque.despachadoEn && !embarque.despachoAnuladoEn
     if (efectivamenteDespachado) return 'YA_DESPACHADO' as const
     if (embarque.pallets.length === 0) return 'SIN_PALLETS' as const
+    if (despacho.modo === 'RECEPCION') {
+      type PalletDespacho = { numeroGuiaDespacho: string | null; emisorGuiaId: number | null; termografo: string | null; temperatura: unknown }
+      const tiene: Record<DatoDespacho, (p: PalletDespacho) => boolean> = {
+        NUMERO_GUIA: (p) => !!p.numeroGuiaDespacho?.trim(),
+        EMISOR_GUIA: (p) => p.emisorGuiaId != null,
+        TERMOGRAFO: (p) => !!p.termografo?.trim(),
+        TEMPERATURA: (p) => p.temperatura != null,
+      }
+      const faltantes = embarque.pallets.flatMap((p) =>
+        [...despacho.obligatorios].filter((d) => !tiene[d](p)).map((d) => `${p.numeroPallet}: ${ETIQUETAS_DATO_DESPACHO[d]}`),
+      )
+      if (faltantes.length > 0) return { error: 'DATOS_DESPACHO_FALTANTES' as const, faltantes }
+    } else {
     if (embarque.packingLists.length === 0) return 'SIN_PACKING_LIST' as const
     if (embarque.packingLists.some((pl) => pl.estado !== 'OK')) return 'PACKING_LIST_CON_DISCREPANCIAS' as const
     // Packing parcializado (2026-09-28): la UNIÓN de los archivos OK debe cubrir
@@ -532,6 +574,7 @@ export async function confirmarDespacho(embarqueId: number, despachadoPor: strin
     const faltantes = [...numerosReservados].filter((n) => !cubiertos.has(n))
     const sobrantes = [...cubiertos].filter((n) => !numerosReservados.has(n))
     if (faltantes.length > 0 || sobrantes.length > 0) return 'PACKING_LIST_INCOMPLETO' as const
+    }
 
     // Re-despachar tras una anulación pisa la confirmación anterior (no se
     // conserva historial de ciclos completos, ver comentario en el schema).

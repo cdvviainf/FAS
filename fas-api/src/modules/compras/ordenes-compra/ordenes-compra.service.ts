@@ -11,6 +11,8 @@ import type {
   OrdenCompraUpdateInput,
 } from './ordenes-compra.types.js'
 import { descripcionComercialArticulo } from '../../../shared/articulo-descripcion.js'
+import { obtenerReglasCalce } from '../../config/empresas/reglas-calce.js'
+import { campoActivo } from '../../../shared/reglas-calce.js'
 
 async function validarLinea(linea: OrdenCompraLineaInput, index: number, modalidad: 'CAJAS' | 'GRANEL') {
   const prefijo = `Línea ${index + 1}:`
@@ -155,11 +157,12 @@ async function resolverLineaDesdeCierre(
   if (detalle.categoriaId == null) {
     throw new ValidationError(`${prefijo} la línea del Cierre Comercial no tiene categoría definida — no se puede usar para una Orden de Compra`)
   }
+  const reglas = await obtenerReglasCalce()
   const calibresPermitidos = new Set(detalle.calibres.map((c) => c.calibreId))
-  if (linea.calibreIds.some((id) => !calibresPermitidos.has(id))) {
+  if (campoActivo(reglas, 'OC_CIERRE', 'CALIBRE') && linea.calibreIds.some((id) => !calibresPermitidos.has(id))) {
     throw new ValidationError(`${prefijo} uno o más calibres no están permitidos por la línea del Cierre Comercial`)
   }
-  if (!lineaCierreAdmiteVariedad(detalle, linea.variedadId)) {
+  if (campoActivo(reglas, 'OC_CIERRE', 'VARIEDAD') && !lineaCierreAdmiteVariedad(detalle, linea.variedadId)) {
     throw new ValidationError(`${prefijo} la variedad no está entre las de la línea del Cierre Comercial`)
   }
   const comprometido = await repo.getCajasComprometidas(notaVentaDetalleId, excluirLineaId)
@@ -167,7 +170,7 @@ async function resolverLineaDesdeCierre(
   // Líneas de Cierre solo existen en modalidad CAJAS (el service bloquea el
   // Cierre en granel), así que `cajas` siempre viene con valor en este camino.
   const cajasSolicitadas = linea.cajas ?? 0
-  if (cajasSolicitadas > disponible) {
+  if (campoActivo(reglas, 'OC_CIERRE', 'DISPONIBLE') && cajasSolicitadas > disponible) {
     throw new ValidationError(`${prefijo} la línea de Cierre Comercial solo tiene ${disponible} caja(s) disponible(s) (solicitadas: ${cajasSolicitadas})`)
   }
   return {

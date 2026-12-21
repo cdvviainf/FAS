@@ -1,17 +1,19 @@
 // Tipos de Template de Carga (compras.md §9.2). Espejo exacto del whitelist
 // del backend (templates-carga.types.ts) — agregar un tipo nuevo se hace acá
 // y allá, nada más cambia.
-export const TIPOS_TEMPLATE_CARGA = ['RECEPCION', 'PACKING_LIST'] as const
+// RECEPCION_DESPACHO (2026-12-20): template mixto para empresas que despachan
+// sin Packing List (Docs/empresas.md "Fase 2").
+export const TIPOS_TEMPLATE_CARGA = ['RECEPCION', 'PACKING_LIST', 'RECEPCION_DESPACHO'] as const
 
 export type TipoTemplateCarga = (typeof TIPOS_TEMPLATE_CARGA)[number]
 
 export const TIPO_TEMPLATE_CARGA_LABELS: Record<TipoTemplateCarga, string> = {
   RECEPCION: 'Recepción de Fruta',
   PACKING_LIST: 'Packing List',
+  RECEPCION_DESPACHO: 'Recepción + Despacho (sin Packing List)',
 }
 
-export const CAMPOS_POR_TIPO: Record<TipoTemplateCarga, readonly string[]> = {
-  RECEPCION: [
+const CAMPOS_RECEPCION = [
     'NUMERO_PALLET',
     'ESPECIE',
     'VARIEDAD',
@@ -26,7 +28,10 @@ export const CAMPOS_POR_TIPO: Record<TipoTemplateCarga, readonly string[]> = {
     'FECHA_EMBALAJE',
     'ETIQUETA',
     'PACKING',
-  ],
+] as const
+
+export const CAMPOS_POR_TIPO: Record<TipoTemplateCarga, readonly string[]> = {
+  RECEPCION: CAMPOS_RECEPCION,
   // Formato de carga del Packing List (2026-09-21) — mismos campos que
   // Recepción salvo Nota Calidad/Condición/Completo y Packing. TERMOGRAFO
   // (2026-10-12) es opcional (ver CAMPOS_OPCIONALES_POR_TIPO).
@@ -50,6 +55,9 @@ export const CAMPOS_POR_TIPO: Record<TipoTemplateCarga, readonly string[]> = {
     'NUMERO_GUIA',
     'EMISOR_GUIA',
   ],
+  // Mixto (2026-12-20): Recepción + datos de despacho por pallet; cuáles son
+  // obligatorios lo define la empresa y se exige al cargar la Recepción.
+  RECEPCION_DESPACHO: [...CAMPOS_RECEPCION, 'NUMERO_GUIA', 'EMISOR_GUIA', 'TERMOGRAFO', 'TEMPERATURA'],
 }
 
 // Campos del tipo que NO son obligatorios de mapear (2026-09-02, compras.md
@@ -59,6 +67,7 @@ export const CAMPOS_OPCIONALES_POR_TIPO: Record<TipoTemplateCarga, readonly stri
   // NUMERO_GUIA y EMISOR_GUIA pasaron a OBLIGATORIOS (2026-10-27) — espejo del
   // backend (templates-carga.types.ts). Solo TERMOGRAFO/TEMPERATURA opcionales.
   PACKING_LIST: ['TERMOGRAFO', 'TEMPERATURA'],
+  RECEPCION_DESPACHO: ['NOTA_CALIDAD', 'NOTA_CONDICION', 'COMPLETO', 'NUMERO_GUIA', 'EMISOR_GUIA', 'TERMOGRAFO', 'TEMPERATURA'],
 }
 
 export const CAMPO_TEMPLATE_CARGA_LABELS: Record<string, string> = {

@@ -16,6 +16,11 @@ import {
   subirLogo,
   descargarLogo,
   eliminarLogo,
+  getReglasCalce,
+  updateReglasCalce,
+  getReglasCalceActual,
+  updateConfigDespacho,
+  getConfigDespachoActual,
 } from './empresas.controller.js'
 
 const ITEM = 'CONFIG_EMPRESAS'
@@ -54,6 +59,31 @@ export async function empresasRoutes(app: FastifyInstance) {
     { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] },
     updateTerminosOc,
   )
+
+  // ── Reglas de validación por empresa (2026-12-20, Docs/empresas.md) ───────
+  app.get(
+    '/empresas/:id/reglas-calce',
+    { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] },
+    getReglasCalce,
+  )
+  // Reglas efectivas de la empresa del request (sin ítem de menú: las
+  // pantallas de OC, Embarque y Stock las usan para mostrar lo mismo que valida
+  // el backend).
+  app.get('/reglas-calce', { preHandler: [requireAuth] }, getReglasCalceActual)
+  app.put(
+    '/empresas/:id/reglas-calce',
+    { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] },
+    updateReglasCalce,
+  )
+
+  // ── Modo de despacho por empresa (2026-12-20, Fase 2) ─────────────────────
+  app.put(
+    '/empresas/:id/despacho',
+    { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] },
+    updateConfigDespacho,
+  )
+  // Configuración de la empresa del request (Recepción, Embarque, Stock).
+  app.get('/despacho', { preHandler: [requireAuth] }, getConfigDespachoActual)
 
   // ── Direcciones ────────────────────────────────────────────────────────────
   app.post(

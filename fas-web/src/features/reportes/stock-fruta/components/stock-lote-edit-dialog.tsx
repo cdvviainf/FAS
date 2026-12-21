@@ -1,6 +1,8 @@
 'use client'
 
 import { packingsProductorKeys, packingsProductorService } from '@/features/productores/packings/service'
+import { useReglasCalce } from '@/hooks/use-reglas-calce'
+import { useConfigDespacho } from '@/hooks/use-config-despacho'
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -66,6 +68,13 @@ export function StockLoteEditDialog({ palletId, open, onOpenChange }: Props) {
   const [notaCalidadId, setNotaCalidadId] = useState<string>(NINGUNO)
   const [notaCondicionId, setNotaCondicionId] = useState<string>(NINGUNO)
   const [completo, setCompleto] = useState(false)
+  // Datos de despacho (2026-12-20, empresas.md "Fase 2"): solo en modo RECEPCION.
+  const { modo: modoDespacho } = useConfigDespacho()
+  const conDespacho = modoDespacho === 'RECEPCION'
+  const [numeroGuia, setNumeroGuia] = useState('')
+  const [emisorGuiaId, setEmisorGuiaId] = useState<string>(NINGUNO)
+  const [termografo, setTermografo] = useState('')
+  const [temperatura, setTemperatura] = useState('')
   const [lineas, setLineas] = useState<LoteLineaInput[]>([])
 
   const { data: loteData, isPending } = useQuery({
@@ -83,6 +92,10 @@ export function StockLoteEditDialog({ palletId, open, onOpenChange }: Props) {
     setNotaCalidadId(l.notaCalidadId != null ? String(l.notaCalidadId) : NINGUNO)
     setNotaCondicionId(l.notaCondicionId != null ? String(l.notaCondicionId) : NINGUNO)
     setCompleto(l.completo)
+    setNumeroGuia(l.numeroGuiaDespacho ?? '')
+    setEmisorGuiaId(l.emisorGuiaId != null ? String(l.emisorGuiaId) : NINGUNO)
+    setTermografo(l.termografo ?? '')
+    setTemperatura(l.temperatura != null ? String(l.temperatura) : '')
     setLineas(
       l.lineas.map((x) => ({
         id: x.id,
@@ -107,6 +120,8 @@ export function StockLoteEditDialog({ palletId, open, onOpenChange }: Props) {
   const { data: calibres } = useQuery({ queryKey: ['calibres-options'], queryFn: () => calibresService.list(opts), enabled: open, staleTime: 5 * 60_000 })
   const { data: articulos } = useQuery({ queryKey: ['articulos-embalaje-options'], queryFn: () => articulosService.list({ tipo: 'EMBALAJE', activo: true, limit: 500 }), enabled: open, staleTime: 5 * 60_000 })
   const { data: productores } = useQuery({ queryKey: ['entidades-productor-options'], queryFn: () => entidadesService.list({ tipo: 'PRODUCTOR', activo: true, limit: 500 }), enabled: open, staleTime: 5 * 60_000 })
+  // Emisores de la Guía (modo RECEPCION): productores y plantas activos.
+  const { data: plantas } = useQuery({ queryKey: ['entidades-planta-options'], queryFn: () => entidadesService.list({ tipo: 'PLANTA', activo: true, limit: 500 }), enabled: open && conDespacho, staleTime: 5 * 60_000 })
   const { data: packings } = useQuery({ queryKey: ['entidades-packing-options'], queryFn: () => entidadesService.list({ tipo: 'PACKING', activo: true, limit: 500 }), enabled: open, staleTime: 5 * 60_000 })
   // CSG (predios) del productor elegido en el lote (2026-11-19).
   const productorNum = productorId !== NINGUNO ? Number(productorId) : null
@@ -124,8 +139,14 @@ export function StockLoteEditDialog({ palletId, open, onOpenChange }: Props) {
   // FAS-PVC-QA-R2-002: hasta conocer las asociaciones (o si la consulta falla)
   // solo se ofrecen los packings que el pallet ya trae y el selector queda
   // deshabilitado; solo una respuesta exitosa vacía habilita todos.
-  const packingsDefinidos = productorNum == null || asociacionesConocidas
-  const opcionesPacking = !packingsDefinidos
+  // Reglas por empresa (2026-12-20): con PACKING_PRODUCTOR.PACKING inactivo no
+  // se acota por asociación (todos los packings activos).
+  const reglasCalce = useReglasCalce()
+  const sinRestriccionPacking = reglasCalce.cargado && !reglasCalce.activo('PACKING_PRODUCTOR', 'PACKING')
+  const packingsDefinidos = productorNum == null || sinRestriccionPacking || asociacionesConocidas
+  const opcionesPacking = sinRestriccionPacking
+    ? packings?.data
+    : !packingsDefinidos
     ? (packings?.data ?? []).filter((p) => packingsActuales.has(p.id))
     : asociadosIds.size > 0
       ? (packings?.data ?? []).filter((p) => asociadosIds.has(p.id) || packingsActuales.has(p.id))
@@ -184,6 +205,11 @@ export function StockLoteEditDialog({ palletId, open, onOpenChange }: Props) {
     )
   }
 
+  // FAS-MDE-001: una temperatura no numérica o fuera de rango no se envía
+  // (antes viajaba como null y borraba el valor guardado).
+  const temperaturaNum = temperatura.trim() ? Number(temperatura.trim().replace(',', '.')) : null
+  const temperaturaInvalida =
+    conDespacho && temperaturaNum != null && (!Number.isFinite(temperaturaNum) || temperaturaNum < -50 || temperaturaNum > 50)
   const guardar = useMutation({
     mutationFn: () =>
       stockFrutaService.editarLote(palletId!, {
@@ -192,6 +218,14 @@ export function StockLoteEditDialog({ palletId, open, onOpenChange }: Props) {
         notaCalidadId: notaCalidadId !== NINGUNO ? Number(notaCalidadId) : null,
         notaCondicionId: notaCondicionId !== NINGUNO ? Number(notaCondicionId) : null,
         completo,
+        ...(conDespacho
+          ? {
+              numeroGuiaDespacho: numeroGuia.trim() || null,
+              emisorGuiaId: emisorGuiaId !== NINGUNO ? Number(emisorGuiaId) : null,
+              termografo: termografo.trim() || null,
+              temperatura: temperatura.trim() ? Number(temperatura.trim().replace(',', '.')) : null,
+            }
+          : {}),
         lineas,
       }),
     onSuccess: () => {
@@ -217,6 +251,10 @@ export function StockLoteEditDialog({ palletId, open, onOpenChange }: Props) {
         toast.error('Completa especie, variedad, categoría, artículo, calibre y cajas en todas las líneas')
         return
       }
+    }
+    if (temperaturaInvalida) {
+      toast.error('La temperatura debe ser un número entre -50 y 50 °C')
+      return
     }
     guardar.mutate()
   }
@@ -277,6 +315,34 @@ export function StockLoteEditDialog({ palletId, open, onOpenChange }: Props) {
                 <Label htmlFor='lote-completo'>Completo</Label>
               </div>
             </div>
+
+            {conDespacho && (
+              <div className='grid gap-3 sm:grid-cols-4'>
+                <div className='space-y-1.5'>
+                  <Label>N° Guía de Despacho</Label>
+                  <Input value={numeroGuia} onChange={(e) => setNumeroGuia(e.target.value)} maxLength={50} />
+                </div>
+                <div className='min-w-0 space-y-1.5'>
+                  <Label>Emisor de la Guía</Label>
+                  <Combobox
+                    options={toOptions([...new Map([...(productores?.data ?? []), ...(plantas?.data ?? [])].map((e) => [e.id, e])).values()])}
+                    value={emisorGuiaId !== NINGUNO ? emisorGuiaId : null}
+                    onChange={(v) => setEmisorGuiaId(v ?? NINGUNO)}
+                    placeholder='Seleccionar emisor...'
+                    searchPlaceholder='Buscar productor o planta...'
+                  />
+                </div>
+                <div className='space-y-1.5'>
+                  <Label>Termógrafo</Label>
+                  <Input value={termografo} onChange={(e) => setTermografo(e.target.value)} maxLength={100} />
+                </div>
+                <div className='space-y-1.5'>
+                  <Label>Temperatura (°C)</Label>
+                  <Input value={temperatura} onChange={(e) => setTemperatura(e.target.value)} inputMode='decimal' aria-invalid={temperaturaInvalida} />
+                  {temperaturaInvalida && <p className='text-xs text-destructive'>Ingrese un número entre -50 y 50 °C.</p>}
+                </div>
+              </div>
+            )}
 
             <div className='space-y-2'>
               <div className='flex items-center justify-between'>
@@ -368,7 +434,7 @@ export function StockLoteEditDialog({ palletId, open, onOpenChange }: Props) {
                   </div>
                   <div className='space-y-1'>
                     <SelectField label='Packing' value={l.packingId ?? 0} onChange={(v) => setLinea(i, { packingId: v || null })} items={opcionesPacking} nullable disabled={!packingsDefinidos} />
-                    {asociacionesError && <p className='text-xs text-destructive'>No se pudieron cargar los packings del productor.</p>}
+                    {asociacionesError && !sinRestriccionPacking && <p className='text-xs text-destructive'>No se pudieron cargar los packings del productor.</p>}
                   </div>
                   <SelectField label='CSG' value={l.predioId ?? 0} onChange={(v) => setLinea(i, { predioId: v || null })} items={opcionesCsg} nullable disabled={productorNum == null} />
                   <div className='min-w-0 space-y-1'>

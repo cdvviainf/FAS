@@ -17,7 +17,15 @@ export const CLAVE_PERFIL_RECEPCION = 'fas-recepcion'
 
 export const CAMPOS_RECEPCION = CAMPOS_POR_TIPO.RECEPCION
 
-type CampoRecepcion = (typeof CAMPOS_RECEPCION)[number]
+// Perfil ampliado `fas-recepcion-despacho` (2026-12-20, empresas.md "Fase 2"):
+// Recepción + datos de despacho por pallet, para empresas con modo de despacho
+// RECEPCION (sin Packing List). AGTech lo instala igual que el de Recepción. En
+// el perfil los 4 datos son opcionales: cuáles son obligatorios lo define cada
+// empresa y lo exige el motor de Recepción (validación en seco).
+export const CLAVE_PERFIL_RECEPCION_DESPACHO = 'fas-recepcion-despacho'
+export const CAMPOS_RECEPCION_DESPACHO = CAMPOS_POR_TIPO.RECEPCION_DESPACHO
+
+type CampoRecepcion = (typeof CAMPOS_RECEPCION)[number] | 'NUMERO_GUIA' | 'EMISOR_GUIA' | 'TERMOGRAFO' | 'TEMPERATURA'
 
 const POR_ESPECIE = { ESPECIE: 'especieId' }
 
@@ -39,6 +47,12 @@ const DEFINICION: Record<CampoRecepcion, Omit<Campo, 'clave' | 'etiqueta' | 'niv
   // Opcional: si el artículo tiene una sola etiqueta, el motor la hereda.
   ETIQUETA: { tipo: 'CODIGO', obligatorio: false, critico: false, maestro: { nombre: 'etiquetas' } },
   PACKING: { tipo: 'CODIGO', obligatorio: true, critico: false, maestro: { nombre: 'packings' } },
+  // Datos de despacho (solo perfil fas-recepcion-despacho). El Emisor es el
+  // productor o la Planta de la Recepción: su lista viaja en la sesión.
+  NUMERO_GUIA: { tipo: 'TEXTO', obligatorio: false, critico: false },
+  EMISOR_GUIA: { tipo: 'CODIGO', obligatorio: false, critico: false },
+  TERMOGRAFO: { tipo: 'TEXTO', obligatorio: false, critico: false },
+  TEMPERATURA: { tipo: 'NUMERO', obligatorio: false, critico: false },
 }
 
 const SINONIMOS: Partial<Record<CampoRecepcion, string[]>> = {
@@ -47,14 +61,23 @@ const SINONIMOS: Partial<Record<CampoRecepcion, string[]>> = {
   PRODUCTOR: ['CSG', 'Predio', 'Código CSG'],
   PACKING: ['CSP', 'Planta embaladora'],
   FECHA_EMBALAJE: ['Fecha embalaje', 'Fecha de packing'],
+  NUMERO_GUIA: ['Guía', 'N° Guía', 'Guía de despacho'],
+  EMISOR_GUIA: ['Emisor', 'Emisor guía'],
+  TERMOGRAFO: ['Termógrafo', 'Termografo'],
+  TEMPERATURA: ['Temperatura', 'Temp', 'T°'],
 }
 
-export const PERFIL_RECEPCION_CAMPOS: Campo[] = CAMPOS_RECEPCION.map((clave) => ({
+const campoDePerfil = (clave: string): Campo => ({
   clave,
   etiqueta: clave === 'PRODUCTOR' ? 'Predio (CSG)' : (CAMPO_TEMPLATE_CARGA_LABELS[clave] ?? clave),
   nivel: 'FILA' as const,
   sinonimos: SINONIMOS[clave as CampoRecepcion] ?? [],
   ...DEFINICION[clave as CampoRecepcion],
-}))
+})
+
+export const PERFIL_RECEPCION_CAMPOS: Campo[] = CAMPOS_RECEPCION.map(campoDePerfil)
+
+/** Campos del perfil ampliado (para entregar a AGTech y para los tests de paridad). */
+export const PERFIL_RECEPCION_DESPACHO_CAMPOS: Campo[] = CAMPOS_RECEPCION_DESPACHO.map(campoDePerfil)
 
 export const CAMPOS_CODIGO = PERFIL_RECEPCION_CAMPOS.filter((c) => c.tipo === 'CODIGO').map((c) => c.clave)

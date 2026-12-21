@@ -54,6 +54,11 @@ export const loteEditarSchema = z.object({
   notaCalidadId: z.number().int().positive().nullable().optional(),
   notaCondicionId: z.number().int().positive().nullable().optional(),
   completo: z.boolean().optional(),
+  // Datos de despacho por pallet (2026-12-20, empresas.md "Fase 2"): null = borrar.
+  numeroGuiaDespacho: z.string().trim().max(50).nullable().optional(),
+  emisorGuiaId: z.number().int().positive().nullable().optional(),
+  termografo: z.string().trim().max(100).nullable().optional(),
+  temperatura: z.number().min(-50, 'La temperatura debe estar entre -50 y 50 °C').max(50, 'La temperatura debe estar entre -50 y 50 °C').nullable().optional(),
   lineas: z.array(loteLineaSchema).min(1, 'El lote debe tener al menos una línea'),
 })
 

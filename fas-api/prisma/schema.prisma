@@ -235,6 +235,15 @@ model Empresa {
   // (2026-12-01, materiales.md R22): lo recibido por artículo no puede superar
   // cantidad OC × (1 + tolerancia/100). 0 = sin sobre-recepción.
   toleranciaRecepcionMaterialesPct Decimal   @default(0) @db.Decimal(5, 2)
+  // Modo de despacho (2026-12-20, empresas.md "Fase 2"): PACKING_LIST = el
+  // despacho exige Packing List conciliado (lo de siempre); RECEPCION = los
+  // datos de despacho (guía/emisor/termógrafo/temperatura) llegan en la
+  // Recepción con el template mixto RECEPCION_DESPACHO, no se exige PL y la
+  // Guía de Despacho del Embarque (DTE 52/externa) queda bloqueada.
+  modoDespacho                     ModoDespacho @default(PACKING_LIST)
+  // Datos de despacho obligatorios en modo RECEPCION (subconjunto de
+  // NUMERO_GUIA, EMISOR_GUIA, TERMOGRAFO, TEMPERATURA); el resto, opcionales.
+  datosDespachoObligatorios        String[]  @default([])
   // Nota final de la hoja de Términos y Condiciones del PDF de Orden de Compra
   // (2026-11-06, plantilla v3), por idioma. Ver EmpresaClausulaOc.
   notaTerminosOcEs                 String?
@@ -257,6 +266,7 @@ model Empresa {
   direcciones            EmpresaDireccion[]
   contactos              EmpresaContacto[]
   clausulasOc            EmpresaClausulaOc[]
+  reglasCalce            EmpresaReglaCalce[]
   usuarios               UsuarioEmpresa[]
   usuariosPredeterminada Usuario[]                   @relation("UsuarioEmpresaPredeterminada")
   mercados               Mercado[]
@@ -346,6 +356,36 @@ model Empresa {
 // Si la empresa no tiene cláusulas, la OC sale sin hoja de términos. No es
 // modelo tenant (se administra desde el mantenedor Empresas para cualquier
 // empresa, igual que EmpresaDireccion/EmpresaContacto).
+// Reglas de validación ("calce") por empresa (2026-12-20, Docs/empresas.md
+// "Reglas de validación"): por cada validación entre documentos (catálogo en
+// src/shared/reglas-calce.ts) y campo configurable, si se valida o no. Sin
+// fila = activo (default: todas las validaciones como siempre). Especie y
+// Artículo no son configurables (siempre se validan). Soft delete; único
+// parcial vigente. No es modelo tenant: se lee/escribe con empresaId explícito.
+enum ModoDespacho {
+  PACKING_LIST
+  RECEPCION
+}
+
+model EmpresaReglaCalce {
+  id         Int     @id @default(autoincrement())
+  empresaId  Int
+  empresa    Empresa @relation(fields: [empresaId], references: [id])
+  validacion String
+  campo      String
+  activo     Boolean
+
+  creadoEn       DateTime  @default(now())
+  creadoPor      String
+  actualizadoEn  DateTime? @updatedAt
+  actualizadoPor String?
+  eliminadoEn    DateTime?
+  eliminadoPor   String?
+
+  @@index([empresaId])
+  @@map("empresa_reglas_calce")
+}
+
 model EmpresaClausulaOc {
   id        Int           @id @default(autoincrement())
   empresaId Int

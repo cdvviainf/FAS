@@ -18,6 +18,8 @@ import type {
   OrdenCompraLineaUpdateInput,
 } from './ordenes-compra.types.js'
 import { lineaCierreAdmiteVariedad, variedadesLineaCierreInclude, variedadesLineaCierreSelect } from '../../../shared/variedades-linea-cierre.js'
+import { obtenerReglasCalce } from '../../config/empresas/reglas-calce.js'
+import { campoActivo } from '../../../shared/reglas-calce.js'
 import { asignarLineasACierre, diferenciasConLineaCierre, resumenMotivos, type LineaOcParaVinculo } from './vinculo-cierre.js'
 import { descripcionComercialArticulo } from '../../../shared/articulo-descripcion.js'
 
@@ -477,11 +479,12 @@ async function resolverLineaCierreBajoLock(
   if (detalle.categoriaId == null) {
     throw new ValidationError('La línea del Cierre Comercial no tiene categoría definida — no se puede usar para una Orden de Compra')
   }
+  const reglas = await obtenerReglasCalce()
   const calibresPermitidos = new Set(detalle.calibres.map((c) => c.calibreId))
-  if (calibreIdsSolicitados.some((id) => !calibresPermitidos.has(id))) {
+  if (campoActivo(reglas, 'OC_CIERRE', 'CALIBRE') && calibreIdsSolicitados.some((id) => !calibresPermitidos.has(id))) {
     throw new ValidationError('Uno o más calibres no están permitidos por la línea del Cierre Comercial')
   }
-  if (!lineaCierreAdmiteVariedad(detalle, variedadIdSolicitada)) {
+  if (campoActivo(reglas, 'OC_CIERRE', 'VARIEDAD') && !lineaCierreAdmiteVariedad(detalle, variedadIdSolicitada)) {
     throw new ValidationError('La variedad no está entre las de la línea del Cierre Comercial')
   }
   const comprometidoAgg = await tx.ordenCompraLinea.aggregate({
@@ -493,7 +496,7 @@ async function resolverLineaCierreBajoLock(
     _sum: { cajas: true },
   })
   const disponible = detalle.cajas - (comprometidoAgg._sum.cajas ?? 0)
-  if (cajasSolicitadas > disponible) {
+  if (campoActivo(reglas, 'OC_CIERRE', 'DISPONIBLE') && cajasSolicitadas > disponible) {
     throw new ValidationError(
       `La línea de Cierre Comercial solo tiene ${disponible} caja(s) disponible(s) — otra Orden de Compra tomó cajas mientras tanto`,
     )
@@ -788,7 +791,8 @@ export async function vincularLineaCierre(ordenCompraId: number, lineaId: number
     if (detalle.notaVentaId !== orden.notaVentaId) {
       throw new ValidationError('La línea seleccionada no pertenece al Cierre Comercial de esta Orden de Compra')
     }
-    const dif = diferenciasConLineaCierre(linea, detalle)
+    const reglas = await obtenerReglasCalce()
+    const dif = diferenciasConLineaCierre(linea, detalle, reglas)
     if (dif.length > 0) {
       throw new ValidationError(
         `La línea de la Orden de Compra no coincide con la línea del Cierre Comercial (difiere en: ${dif.join(', ')})`,
@@ -796,7 +800,7 @@ export async function vincularLineaCierre(ordenCompraId: number, lineaId: number
     }
     const disponible = detalle.cajas - (await cajasComprometidasBajoLock(tx, notaVentaDetalleId))
     const cajas = linea.cajas ?? 0
-    if (cajas > disponible) {
+    if (campoActivo(reglas, 'OC_CIERRE', 'DISPONIBLE') && cajas > disponible) {
       throw new ValidationError(
         `La línea del Cierre Comercial solo tiene ${disponible} caja(s) disponible(s) y la línea de la Orden de Compra tiene ${cajas}`,
       )
@@ -841,7 +845,7 @@ async function autoVincularLineasACierre(tx: Tx, ordenCompraId: number, notaVent
   const detalles = await tx.notaVentaDetalle.findMany({ where: { notaVentaId, eliminadoEn: null, id: { in: ids } }, select: notaVentaDetalleSelect, orderBy: { id: 'asc' } })
   const disponibles = new Map<number, number>()
   for (const d of detalles) disponibles.set(d.id, d.cajas - (await cajasComprometidasBajoLock(tx, d.id)))
-  const { asignacion, motivos } = asignarLineasACierre(lineas, detalles, disponibles)
+  const { asignacion, motivos } = asignarLineasACierre(lineas, detalles, disponibles, await obtenerReglasCalce())
   // OC-CE-001: el pre-check del service corre sin locks; si en el hueco otra
   // OC tomó cupo (o Ventas editó el Cierre), aquí la asignación queda
   // incompleta → se aborta TODO (ni vínculos ni cabecera), regla 2026-12-17.
@@ -885,8 +889,9 @@ export async function elegibilidadCierresParaOc(ordenCompraId: number, notaVenta
       })
   const comprometido = new Map(comprometidos.map((c) => [c.notaVentaDetalleId, c._sum.cajas ?? 0]))
   const disponibles = new Map(detalles.map((d) => [d.id, d.cajas - (comprometido.get(d.id) ?? 0)]))
+  const reglas = await obtenerReglasCalce()
   return notaVentaIds.map((notaVentaId) => {
-    const { motivos } = asignarLineasACierre(lineas, detalles.filter((d) => d.notaVentaId === notaVentaId), disponibles)
+    const { motivos } = asignarLineasACierre(lineas, detalles.filter((d) => d.notaVentaId === notaVentaId), disponibles, reglas)
     return { notaVentaId, utilizable: motivos.length === 0, motivo: resumenMotivos(motivos) }
   })
 }

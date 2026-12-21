@@ -19,6 +19,11 @@
 import { ValidationError } from '../../../shared/errors.js'
 import * as repo from './recepciones.repository.js'
 import { cargarPrimeraHoja, resolverMapeoColumnas, leerFilasCrudas, type FilaExcelCruda } from './recepciones.excel.js'
+import { obtenerReglasCalce } from '../../config/empresas/reglas-calce.js'
+import { campoActivo } from '../../../shared/reglas-calce.js'
+import { obtenerConfigDespacho } from '../../config/empresas/despacho.js'
+import { ETIQUETAS_DATO_DESPACHO, type DatoDespacho } from '../../../shared/despacho-empresa.js'
+import { resolverDatosPorPallet } from '../../../shared/datos-despacho-pallet.js'
 import { compararLineasOcConExcel, compararInstructivoConExcel, type FilaInstructivoParaComparar } from './recepciones.comparacion.js'
 import { descripcionComercialArticulo } from '../../../shared/articulo-descripcion.js'
 
@@ -63,6 +68,8 @@ export interface RecepcionParaMotor {
   instructivoIds: number[]
   templateCargaId: number | null
   templateCarga: {
+    // Ausente en el template de sistema de la carga asistida (en memoria).
+    tipo?: string
     tieneCabecera: boolean
     filaCabecera: number | null
     filaPrimerRegistro: number
@@ -174,6 +181,8 @@ async function resolverContraMaestros(
 
   const errores: string[] = []
   const filas: FilaResuelta[] = []
+
+  const validarPackingAsociado = campoActivo(await obtenerReglasCalce(), 'PACKING_PRODUCTOR', 'PACKING')
 
   for (const cruda of filasCrudas) {
     const erroresFila: string[] = []
@@ -291,8 +300,10 @@ async function resolverContraMaestros(
     // Packings del Productor (2026-12-18): si el Productor de la línea tiene
     // packings asociados, el Packing debe ser uno de ellos (error); si no
     // tiene ninguno, se acepta cualquier Packing activo.
+    // Reglas por empresa (2026-12-20): con PACKING_PRODUCTOR.PACKING inactivo
+    // no se exige la asociación (cualquier Packing activo).
     let asociados: { id: number; nombre: string }[] | undefined
-    if (productor) {
+    if (productor && validarPackingAsociado) {
       if (!cacheAsociados.has(productor.id)) {
         const mapa = await repo.getPackingsAsociadosPorProductor([productor.id])
         cacheAsociados.set(productor.id, mapa.get(productor.id) ?? [])
@@ -448,7 +459,7 @@ function agruparEnPallets(filas: FilaResuelta[]) {
 async function compararContraOc(ordenCompraId: number, filas: FilaResuelta[]) {
   const oc = await repo.getOrdenCompraConLineas(ordenCompraId)
   if (!oc) throw new ValidationError('La Orden de Compra de esta Recepción ya no existe')
-  return compararLineasOcConExcel(oc.lineas, filas)
+  return compararLineasOcConExcel(oc.lineas, filas, await obtenerReglasCalce())
 }
 
 // ─── Etapa 3c-b: comparación contra el Instructivo (fruta de proceso) ─────
@@ -468,7 +479,7 @@ async function compararContraInstructivo(filas: FilaResuelta[], instructivoIds: 
     articuloId: f.articuloId,
     calibreId: f.calibreId,
   }))
-  return compararInstructivoConExcel(detalle, filasParaComparar)
+  return compararInstructivoConExcel(detalle, filasParaComparar, await obtenerReglasCalce())
 }
 
 // ─── Etapas 1 a 3 (comunes a la carga y a la validación en seco) ──────────
@@ -484,10 +495,47 @@ async function ejecutarEtapas1a3(recepcion: RecepcionParaMotor, buffer: Buffer, 
     throw new ValidationError('Etapa 1 — El Template de Carga no coincide con este Excel', { diferencias: erroresMapeo })
   }
 
+  // Modo de despacho RECEPCION (2026-12-20, empresas.md "Fase 2"): los datos
+  // de despacho que la empresa marca como obligatorios deben venir mapeados en
+  // el template y con valor en cada fila; se exigen al cargar la Recepción.
+  const despacho = await obtenerConfigDespacho()
+  const conDespacho = despacho.modo === 'RECEPCION'
+  // FAS-MDE-004: la Recepción pudo tomar el template mixto cuando la empresa
+  // estaba en modo RECEPCION; si el modo cambió, la carga se rechaza en vez de
+  // descartar en silencio los datos de despacho.
+  if (template.tipo === 'RECEPCION_DESPACHO' && !conDespacho) {
+    throw new ValidationError(
+      'El template Recepción + Despacho solo se usa en empresas que despachan sin Packing List; cambie el template de la Recepción',
+    )
+  }
+  if (conDespacho) {
+    const sinColumna = [...despacho.obligatorios].filter((d) => !indicePorCampo.has(d))
+    if (sinColumna.length > 0) {
+      throw new ValidationError('Etapa 1 — El Template de Carga no trae los datos de despacho obligatorios', {
+        diferencias: sinColumna.map(
+          (d) => `Falta la columna "${ETIQUETAS_DATO_DESPACHO[d]}": es obligatoria para esta empresa (use un template Recepción + Despacho)`,
+        ),
+      })
+    }
+  }
+
   const filasCrudas = leerFilasCrudas(hoja, template, indicePorCampo)
 
   // Etapa 2 — Filas: completas y con formato válido, sin tocar la BD.
   const erroresFilas = validarFilasCompletas(filasCrudas)
+  if (conDespacho) {
+    const valorDe: Record<DatoDespacho, (f: (typeof filasCrudas)[number]) => string> = {
+      NUMERO_GUIA: (f) => f.numeroGuia,
+      EMISOR_GUIA: (f) => f.emisorGuia,
+      TERMOGRAFO: (f) => f.termografo,
+      TEMPERATURA: (f) => f.temperatura,
+    }
+    for (const f of filasCrudas) {
+      for (const d of despacho.obligatorios) {
+        if (!valorDe[d](f).trim()) erroresFilas.push(`Fila ${f.fila}: falta ${ETIQUETAS_DATO_DESPACHO[d]} (obligatorio para esta empresa)`)
+      }
+    }
+  }
   if (erroresFilas.length > 0) {
     throw new ValidationError('Etapa 2 — Hay filas incompletas o con datos inválidos', { diferencias: erroresFilas })
   }
@@ -503,9 +551,40 @@ async function ejecutarEtapas1a3(recepcion: RecepcionParaMotor, buffer: Buffer, 
     throw new ValidationError('Etapa 3 — Hay datos que no existen en los maestros', { diferencias: erroresMaestros })
   }
 
-  const { pallets, errores: erroresAgrupacion } = agruparEnPallets(filas)
+  const { pallets: palletsAgrupados, errores: erroresAgrupacion } = agruparEnPallets(filas)
   if (erroresAgrupacion.length > 0) {
     throw new ValidationError('Etapa 3 — Inconsistencias al agrupar los pallets', { diferencias: erroresAgrupacion })
+  }
+
+  // Datos de despacho por pallet (modo RECEPCION): misma resolución que el
+  // Packing List — consistentes dentro del pallet; el Emisor debe ser un
+  // productor esperado o la Planta de la Recepción (sin "emite la empresa":
+  // en este modo no hay emisión de Guía).
+  let pallets: Array<(typeof palletsAgrupados)[number] & Partial<Record<'numeroGuiaDespacho' | 'termografo', string>> & { emisorGuiaId?: number; temperatura?: number }> =
+    palletsAgrupados
+  if (conDespacho) {
+    const entidades = await repo.getEntidadesEmisorRecepcion(recepcion.id, productoresEsperados)
+    const { datosPorPallet, errores: erroresDespacho } = resolverDatosPorPallet(
+      filasCrudas,
+      entidades,
+      () => false,
+      (texto) => `el Emisor de la Guía "${texto}" no corresponde al productor ni a la Planta de la Recepción`,
+    )
+    if (erroresDespacho.length > 0) {
+      throw new ValidationError('Etapa 3 — Datos de despacho inválidos', { diferencias: erroresDespacho })
+    }
+    const porNumero = new Map(datosPorPallet.map((d) => [d.numeroPallet, d]))
+    pallets = palletsAgrupados.map((p) => {
+      const d = porNumero.get(p.numeroPallet)
+      if (!d) return p
+      return {
+        ...p,
+        ...(d.numeroGuia !== undefined ? { numeroGuiaDespacho: d.numeroGuia } : {}),
+        ...(d.emisorGuiaId !== undefined ? { emisorGuiaId: d.emisorGuiaId } : {}),
+        ...(d.termografo !== undefined ? { termografo: d.termografo } : {}),
+        ...(d.temperatura !== undefined ? { temperatura: d.temperatura } : {}),
+      }
+    })
   }
   return { filas, pallets }
 }

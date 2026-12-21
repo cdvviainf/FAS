@@ -28,6 +28,8 @@ import { useEmpresa } from '@/contexts/empresa-context'
 import { SmtpConfigForm } from '@/features/configuracion-general/components/smtp-config-form'
 import { LogoUploadField } from './logo-upload-field'
 import { TerminosOcForm } from './terminos-oc-form'
+import { ReglasCalceForm } from './reglas-calce-form'
+import { DespachoEmpresaForm } from './despacho-empresa-form'
 import { empresaDetailOptions, empresasKeys, empresasPaisesOptions, empresasComunasOptions } from '../queries'
 import { empresasService } from '../service'
 import type {
@@ -777,6 +779,8 @@ export function EmpresaForm({ empresaId }: EmpresaFormProps) {
           {isEdit && <TabsTrigger value='logo'>Logo</TabsTrigger>}
           {isEdit && <TabsTrigger value='smtp'>SMTP</TabsTrigger>}
           {isEdit && <TabsTrigger value='terminos-oc'>Términos de documentos</TabsTrigger>}
+          {isEdit && <TabsTrigger value='reglas-calce'>Reglas de validación</TabsTrigger>}
+          {isEdit && <TabsTrigger value='despacho'>Despacho</TabsTrigger>}
         </TabsList>
 
         {/* ── Tab 1: Empresa ── */}
@@ -1131,6 +1135,20 @@ export function EmpresaForm({ empresaId }: EmpresaFormProps) {
           <TabsContent value='terminos-oc' className='mt-4'>
             {/* key por empresa: el estado local se hidrata al montar con los términos guardados. */}
             <TerminosOcForm key={empresa.id} empresa={empresa} />
+          </TabsContent>
+        )}
+
+        {/* ── Tab: Reglas de validación por empresa (2026-12-20) ── */}
+        {isEdit && empresa && (
+          <TabsContent value='reglas-calce' className='mt-4'>
+            <ReglasCalceForm key={empresa.id} empresaId={empresa.id} />
+          </TabsContent>
+        )}
+
+        {/* ── Tab: Modo de despacho (2026-12-20, Fase 2) ── */}
+        {isEdit && empresa && (
+          <TabsContent value='despacho' className='mt-4'>
+            <DespachoEmpresaForm key={empresa.id} empresa={empresa} />
           </TabsContent>
         )}
       </Tabs>

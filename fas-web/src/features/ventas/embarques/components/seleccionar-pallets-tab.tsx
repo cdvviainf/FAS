@@ -41,8 +41,10 @@ function calificacion(pallet: PalletResumen): string {
 // Calificado (2026-09-28) = Nota Calidad + Nota Condición + Completo. Solo los
 // calificados pueden seleccionarse para el Embarque; los no calificados se
 // muestran deshabilitados.
+// Reglas por empresa (2026-12-20): el backend informa `seleccionable` según la
+// configuración (Docs/empresas.md); sin el dato, la regla fija de antes.
 function estaCalificado(pallet: PalletResumen): boolean {
-  return pallet.completo && pallet.notaCalidadId != null && pallet.notaCondicionId != null
+  return pallet.seleccionable ?? (pallet.completo && pallet.notaCalidadId != null && pallet.notaCondicionId != null)
 }
 
 // Un pallet siempre tiene una única especie en la práctica (todas sus líneas

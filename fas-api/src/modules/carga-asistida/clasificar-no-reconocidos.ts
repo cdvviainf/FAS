@@ -1,5 +1,7 @@
 import type { FilaFeedback, MensajeValidacion, Resultado } from '@agtechlive/data-norm'
 import * as recepcionesRepo from '../compras/recepciones/recepciones.repository.js'
+import { obtenerReglasCalce } from '../config/empresas/reglas-calce.js'
+import { campoActivo } from '../../shared/reglas-calce.js'
 import type { ReferenciaParaValores } from './carga-asistida.repository.js'
 import { PERFIL_RECEPCION_CAMPOS, CAMPOS_CODIGO } from './perfil-recepcion.js'
 import { CAMPOS_DE_REFERENCIA, permitidosDeReferencia } from './valores-validos.js'
@@ -105,6 +107,9 @@ export async function clasificarNoReconocidos(
     if (!cache.has(clave)) cache.set(clave, f())
     return cache.get(clave) as Promise<T>
   }
+  // Reglas por empresa (2026-12-20): sin PACKING_PRODUCTOR.PACKING activo el
+  // Packing no se restringe por asociación (cualquiera que exista es correcto).
+  const validarPackingAsociado = campoActivo(await obtenerReglasCalce(), 'PACKING_PRODUCTOR', 'PACKING')
   const lineas = ctx.referencia?.lineas ?? []
   const refTexto = nombreReferencia(ctx.referencia)
   const prefijoNoCoincide = `No coincide con ${refTexto}`
@@ -135,6 +140,7 @@ export async function clasificarNoReconocidos(
       | undefined
     const productorDeFila = async () => {
       if (productorFila) return productorFila
+      if (!validarPackingAsociado) return (productorFila = { determinado: true, nombre: null, asociados: null })
       const csg = !vacio(fila.valores.PRODUCTOR) ? String(fila.valores.PRODUCTOR) : leidas.PRODUCTOR
       const r = csg ? await memo(`PRODUCTOR|${csg}`, () => recepcionesRepo.findProductorYPredioByTexto(csg, ctx.productoresEsperados)) : null
       const delPredio = r && r.ambiguos.length === 0 && r.productor && ctx.productoresEsperados.includes(r.productor.id) ? r.productor : null

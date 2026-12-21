@@ -17,7 +17,9 @@ import { armarValoresValidos } from './valores-validos.js'
 import { validarEnSeco } from './validar-en-seco.js'
 import { clasificarNoReconocidos, lecturasDeResultado, type Lecturas } from './clasificar-no-reconocidos.js'
 import { logger } from '../../lib/logger.js'
-import { generarExcelSistema, TEMPLATE_SISTEMA } from './excel-sistema.js'
+import { generarExcelSistema, templateSistema } from './excel-sistema.js'
+import { obtenerConfigDespacho } from '../config/empresas/despacho.js'
+import { CLAVE_PERFIL_RECEPCION_DESPACHO } from './perfil-recepcion.js'
 import { encolarCargaLineas } from './carga-asistida.queue.js'
 
 // Carga asistida con DataNorm — Etapa 1 web (Docs/carga-asistida/fas-integracion.md
@@ -85,7 +87,15 @@ export async function crearORetomarSesion(recepcionId: number, userId: string) {
 
   const instructivoIds = recepcion.instructivos.map((i) => i.instructivo.id)
   const productorIds = await productoresEsperadosRecepcion(recepcion.ordenCompraId, instructivoIds)
-  const valoresValidos = await armarValoresValidos({ ordenCompraId: recepcion.ordenCompraId, instructivoIds, productorIds })
+  // Modo de despacho RECEPCION (2026-12-20, empresas.md "Fase 2"): perfil
+  // ampliado con los datos de despacho y lista de Emisores de la Guía.
+  const conDespacho = (await obtenerConfigDespacho()).modo === 'RECEPCION'
+  const valoresValidos = await armarValoresValidos({
+    ordenCompraId: recepcion.ordenCompraId,
+    instructivoIds,
+    productorIds,
+    ...(conDespacho ? { emisores: { recepcionId: recepcion.id } } : {}),
+  })
   const predios = valoresValidos.find((v) => v.campo === 'PRODUCTOR')
   if (!predios || predios.valores.length === 0) {
     throw new ValidationError('Los productores de la OC o de los Instructivos no tienen predios con CSG: complete el CSG en la ficha del Productor')
@@ -113,7 +123,7 @@ export async function crearORetomarSesion(recepcionId: number, userId: string) {
   let creada
   try {
     creada = await cliente.crearSesionRevision({
-      perfil: config.perfil,
+      perfil: conDespacho ? CLAVE_PERFIL_RECEPCION_DESPACHO : config.perfil,
       espacio: espacioDeEmpresa(recepcion.empresaId),
       referencia: sesion.codigo,
       contexto,
@@ -521,12 +531,13 @@ async function cargarLineas(
   }
 
   const sesion = await repo.getSesion(id)
-  const excel = await generarExcelSistema(datos.filas)
+  const conDespacho = (await obtenerConfigDespacho()).modo === 'RECEPCION'
+  const excel = await generarExcelSistema(datos.filas, conDespacho)
   try {
     await recepcionesService.cargarExcelAsistido(
       recepcionId,
       { nombre: `Carga_asistida_${sesion?.codigo ?? id}.xlsx`, datos: excel },
-      TEMPLATE_SISTEMA,
+      templateSistema(conDespacho),
       { aceptarAdvertencias: validacion.advertencias.length > 0, userId: usuarioId },
     )
   } catch (err) {

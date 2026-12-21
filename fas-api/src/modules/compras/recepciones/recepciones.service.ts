@@ -10,6 +10,9 @@ import * as templatesService from '../../config/templates-carga/templates-carga.
 import { generarFormatoBase, type GuiaOcCampo } from '../../config/templates-carga/templates-carga.excel.js'
 import { hoyChile } from '../../../shared/fecha-chile.js'
 import * as plantasRepo from '../../productores/plantas/plantas.repository.js'
+import { obtenerReglasCalce } from '../../config/empresas/reglas-calce.js'
+import { obtenerConfigDespacho } from '../../config/empresas/despacho.js'
+import { campoActivo } from '../../../shared/reglas-calce.js'
 
 // Editable/eliminable/re-procesable mientras no haya quedado firme: CARGADA
 // (recién creada) o RECHAZADA (intento anterior no cuadró, se corrige y se
@@ -84,9 +87,19 @@ async function validarTemplateCarga(templateCargaId?: number | null) {
   if (template.bloqueado) throw new ValidationError('El template de carga seleccionado está bloqueado')
   // Defensa en profundidad: el picker del frontend ya filtra por
   // tipo=RECEPCION, esto cubre un request armado a mano saltándose el filtro.
-  if (template.tipo !== 'RECEPCION') {
-    throw new ValidationError('El template de carga seleccionado no es de tipo Recepción')
+  await exigirTemplateDeRecepcion(template.tipo)
+}
+
+// Tipos de template válidos para una Recepción (2026-12-20, empresas.md "Fase
+// 2"): RECEPCION siempre; RECEPCION_DESPACHO (mixto) solo si la empresa
+// despacha con datos de la Recepción (modo RECEPCION).
+async function exigirTemplateDeRecepcion(tipo: string) {
+  if (tipo === 'RECEPCION') return
+  if (tipo === 'RECEPCION_DESPACHO') {
+    if ((await obtenerConfigDespacho()).modo === 'RECEPCION') return
+    throw new ValidationError('El template Recepción + Despacho solo se usa en empresas que despachan sin Packing List')
   }
+  throw new ValidationError('El template de carga seleccionado no es de tipo Recepción')
 }
 
 // QA-RCV-002 (ronda 1): expone al frontend, por cada Recepción, si ya generó
@@ -437,9 +450,7 @@ export async function generarFormatoBaseOc(
   // Defensa en profundidad (FBOC-R1-001): el picker del frontend ya filtra por
   // tipo=RECEPCION, esto cubre un request armado a mano. Mismo criterio que
   // validarTemplateCarga() del flujo de creación.
-  if (template.tipo !== 'RECEPCION') {
-    throw new ValidationError('El template de carga seleccionado no es de tipo Recepción')
-  }
+  await exigirTemplateDeRecepcion(template.tipo)
   const [oc, planta, notas] = await Promise.all([
     repo.getOrdenCompraParaFormatoBase(ordenCompraId),
     plantaId ? repo.getPlantaParaFormatoBase(plantaId) : Promise.resolve(null),
@@ -447,7 +458,10 @@ export async function generarFormatoBaseOc(
   ])
   if (!oc) throw new NotFoundError('Orden de Compra', String(ordenCompraId))
   // Packings del Productor de la OC (2026-12-17): acotan el dropdown.
-  const packings = await repo.getPackingsParaFormatoBase(oc.entidadProductor?.id)
+  // Reglas por empresa (2026-12-20): sin PACKING_PRODUCTOR.PACKING activo el
+  // dropdown no se acota a los asociados.
+  const acotarPacking = campoActivo(await obtenerReglasCalce(), 'PACKING_PRODUCTOR', 'PACKING')
+  const packings = await repo.getPackingsParaFormatoBase(acotarPacking ? oc.entidadProductor?.id : null)
   const filasSeguras = Math.min(Math.max(1, Math.trunc(filas)), MAX_FILAS_FORMATO_OC)
   const guia = construirGuiaOc(oc, planta, notas, packings)
   const buffer = await generarFormatoBase(template as Parameters<typeof generarFormatoBase>[0], {

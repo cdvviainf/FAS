@@ -30,6 +30,7 @@ import { embarquesKeys } from '../queries'
 import { estaDespachado } from '../types'
 import type { EmbarqueDetalle } from '../types'
 import { GuiaDespachoSection } from './guia-despacho-section'
+import { useConfigDespacho } from '@/hooks/use-config-despacho'
 
 const ITEM = 'VENTAS_EMBARQUES'
 const ACCEPT_PACKING_LIST = '.xlsx'
@@ -95,6 +96,8 @@ function AnularDespachoDialog({
 
 export function DespacharTab({ embarque }: { embarque: EmbarqueDetalle }) {
   const puedeEscribir = usePuedeEscribir(ITEM)
+  const { modo: modoDespacho } = useConfigDespacho()
+  const sinPackingList = modoDespacho === 'RECEPCION'
   const queryClient = useQueryClient()
   const inputRef = useRef<HTMLInputElement>(null)
   const [templateCargaId, setTemplateCargaId] = useState<string>('')
@@ -176,7 +179,8 @@ export function DespacharTab({ embarque }: { embarque: EmbarqueDetalle }) {
             </Button>
           )}
         </div>
-        <GuiaDespachoSection embarqueId={embarque.id} />
+        {/* Modo RECEPCION (2026-12-20): sin Guía de Despacho del Embarque. */}
+        {!sinPackingList && <GuiaDespachoSection embarqueId={embarque.id} />}
         {embarque.packingLists.map((pl) => (
           <div key={pl.id} className='flex items-center gap-2 rounded-md border p-3 text-sm'>
             <Icons.paperclip className='text-muted-foreground h-4 w-4 shrink-0' />
@@ -199,7 +203,9 @@ export function DespacharTab({ embarque }: { embarque: EmbarqueDetalle }) {
   }
 
   const cobertura = embarque.packingListCobertura
-  const puedeDespachar = cobertura.completo
+  // Modo RECEPCION (2026-12-20, empresas.md "Fase 2"): no se exige Packing
+  // List; el backend valida que cada pallet traiga los datos obligatorios.
+  const puedeDespachar = sinPackingList || cobertura.completo
 
   return (
     <div className='space-y-4'>
@@ -215,7 +221,13 @@ export function DespacharTab({ embarque }: { embarque: EmbarqueDetalle }) {
           {embarque.pallets.length} pallet{embarque.pallets.length === 1 ? '' : 's'} reservado
           {embarque.pallets.length === 1 ? '' : 's'} a este Embarque.
         </p>
-        {puedeEscribir && (
+        {sinPackingList && (
+          <p className='text-muted-foreground text-center text-xs'>
+            Esta empresa despacha con los datos de la Recepción: no se exige Packing List. Al confirmar se verifica que
+            cada pallet tenga los datos de despacho obligatorios.
+          </p>
+        )}
+        {puedeEscribir && !sinPackingList && (
           <div className='space-y-2'>
             <Label>Packing List</Label>
             <p className='text-muted-foreground text-xs'>

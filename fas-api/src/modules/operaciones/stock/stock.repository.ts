@@ -137,6 +137,11 @@ export async function getLoteParaEditar(id: number) {
       notaCalidadId: true,
       notaCondicionId: true,
       completo: true,
+      numeroGuiaDespacho: true,
+      emisorGuiaId: true,
+      emisorGuia: { select: { id: true, codigo: true, descripcion: true } },
+      termografo: true,
+      temperatura: true,
       lineas: {
         where: { eliminadoEn: null },
         select: {
@@ -256,6 +261,10 @@ export async function editarLote(id: number, data: LoteEditarInput, userId: stri
         ...(data.productorId !== undefined ? { productorId: data.productorId } : {}),
         ...(data.notaCalidadId !== undefined ? { notaCalidadId: data.notaCalidadId } : {}),
         ...(data.notaCondicionId !== undefined ? { notaCondicionId: data.notaCondicionId } : {}),
+        ...(data.numeroGuiaDespacho !== undefined ? { numeroGuiaDespacho: data.numeroGuiaDespacho || null } : {}),
+        ...(data.emisorGuiaId !== undefined ? { emisorGuiaId: data.emisorGuiaId } : {}),
+        ...(data.termografo !== undefined ? { termografo: data.termografo || null } : {}),
+        ...(data.temperatura !== undefined ? { temperatura: data.temperatura } : {}),
         completo: data.completo,
       },
     })

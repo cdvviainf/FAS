@@ -105,5 +105,10 @@ export interface LoteEditarInput {
   notaCalidadId?: number | null
   notaCondicionId?: number | null
   completo?: boolean
+  // Datos de despacho por pallet (2026-12-20, empresas.md "Fase 2"): null = borrar.
+  numeroGuiaDespacho?: string | null
+  emisorGuiaId?: number | null
+  termografo?: string | null
+  temperatura?: number | null
   lineas: LoteLineaInput[]
 }

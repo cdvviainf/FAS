@@ -2,6 +2,8 @@ import { NotFoundError, ValidationError } from '../../../shared/errors.js'
 import * as repo from './stock.repository.js'
 import type { StockDetalleRow, PalletUpdateInput, LoteEditarInput } from './stock.types.js'
 import type { PalletsNotasMasivasBody } from './stock.schema.js'
+import { obtenerReglasCalce } from '../../config/empresas/reglas-calce.js'
+import { campoActivo } from '../../../shared/reglas-calce.js'
 
 export async function obtenerStock(temporadaId?: number): Promise<StockDetalleRow[]> {
   const pallets = await repo.listPalletsConLineas(temporadaId)
@@ -154,7 +156,10 @@ async function validarLineasLote(data: LoteEditarInput, productorId: number, pac
   )
   // Packing = Entidad tipo PACKING activa (FAS-DEV-QA-R3-010) — no cualquier Entidad.
   const packingSet = new Set(packings.filter((p) => p.activo && p.tipos.includes('PACKING')).map((p) => p.id))
-  const asociados = await repo.getPackingIdsAsociados(productorId)
+  // Reglas por empresa (2026-12-20): PACKING_PRODUCTOR.PACKING inactivo → sin
+  // restricción por asociación.
+  const exigeAsociado = campoActivo(await obtenerReglasCalce(), 'PACKING_PRODUCTOR', 'PACKING')
+  const asociados = exigeAsociado ? await repo.getPackingIdsAsociados(productorId) : []
   const packingsPermitidos = asociados.length > 0 ? new Set(asociados) : null
 
   data.lineas.forEach((l, i) => {
@@ -220,6 +225,13 @@ export async function editarLote(id: number, data: LoteEditarInput, userId: stri
     }
   }
   await validarReferencias({ notaCalidadId: data.notaCalidadId, notaCondicionId: data.notaCondicionId })
+  // Emisor de la Guía (2026-12-20): Entidad activa tipo PRODUCTOR o PLANTA.
+  if (data.emisorGuiaId != null) {
+    const [emisor] = await repo.getEntidadesByIds([data.emisorGuiaId])
+    if (!emisor || !emisor.activo || !emisor.tipos.some((t) => t === 'PRODUCTOR' || t === 'PLANTA')) {
+      throw new ValidationError('El Emisor de la Guía debe ser un Productor o una Planta activa')
+    }
+  }
   // Packings que el pallet ya trae: se pueden conservar aunque no estén asociados.
   const packingsActuales = lote.lineas.map((l) => l.packingId).filter((v): v is number => v != null)
   await validarLineasLote(data, data.productorId ?? lote.productorId, packingsActuales)

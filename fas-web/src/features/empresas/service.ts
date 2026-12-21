@@ -8,6 +8,7 @@ import type {
   PaisOption,
   ComunaOption,
   TerminosOcInput,
+  ReglaCalceValidacion,
 } from './types'
 
 export const empresasService = {
@@ -35,6 +36,26 @@ export const empresasService = {
   // Términos del PDF de Orden de Compra (2026-11-06): reemplazo completo.
   async updateTerminosOc(id: number, data: TerminosOcInput) {
     return api.put(`config/empresas/${id}/terminos-oc`, { json: data }).json()
+  },
+
+  // Reglas de validación por empresa (2026-12-20).
+  async getReglasCalce(id: number): Promise<ReglaCalceValidacion[]> {
+    return api.get(`config/empresas/${id}/reglas-calce`).json()
+  },
+
+  async updateReglasCalce(
+    id: number,
+    reglas: { validacion: string; campo: string; activo: boolean }[],
+  ): Promise<ReglaCalceValidacion[]> {
+    return api.put(`config/empresas/${id}/reglas-calce`, { json: { reglas } }).json()
+  },
+
+  // Modo de despacho (2026-12-20, Fase 2).
+  async updateDespacho(
+    id: number,
+    data: { modoDespacho: 'PACKING_LIST' | 'RECEPCION'; datosDespachoObligatorios: string[] },
+  ): Promise<{ modoDespacho: 'PACKING_LIST' | 'RECEPCION'; datosDespachoObligatorios: string[] }> {
+    return api.put(`config/empresas/${id}/despacho`, { json: data }).json()
   },
 
   async remove(id: number): Promise<void> {

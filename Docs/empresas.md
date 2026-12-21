@@ -355,3 +355,45 @@ Los 7 sub-lotes de Fase 3 (Config/Mantenedores, Entidades, Calidad, Materiales, 
 ## Revisión 2026-11-06 (b) — Reclamos del Cierre Comercial
 
 - `Empresa.reclamosCierreEs/En` (texto) y `reclamosCierreRefEs/En` (línea de referencia). Se editan en la pestaña **"Términos de documentos"** (antes "Términos OC") y se guardan con el mismo `PUT /api/config/empresas/:id/terminos-oc` (campo opcional `reclamosCierre`; si no viene, no se toca). Sin texto, el PDF del Cierre no muestra el recuadro.
+
+## Revisión 2026-12-20 — Reglas de validación por empresa (Fase 1)
+
+**Motivo:** Agrosan LLC no usa Notas de Calidad/Condición y la selección de pallets del Embarque exigía pallets calificados; cada empresa debe poder elegir qué campos se comparan en cada validación entre documentos.
+
+**Modelo `EmpresaReglaCalce`** (`empresa_reglas_calce`): `empresaId`, `validacion`, `campo`, `activo`, auditoría y soft delete; único parcial vigente `(empresaId, validacion, campo)`. No es modelo tenant (se lee/escribe con `empresaId` explícito). **Sin fila = activo**: una empresa sin configuración valida todo como antes.
+
+**Catálogo** (fuente única `fas-api/src/shared/reglas-calce.ts`). **Especie y Artículo se validan siempre** (no configurables). Solo se activa o desactiva cada campo; el criterio de los demás no cambia. Un campo inactivo no se compara en ninguno de los dos lados.
+
+| Validación (`validacion`) | Campos configurables (`campo`) | Dónde se aplica |
+|---|---|---|
+| `RECEPCION_OC` — Recepción de Compra ↔ OC | `VARIEDAD`, `CATEGORIA`, `CALIBRE`, `ETIQUETA` (si se apaga, las líneas se tratan como sin etiqueta), `CANTIDADES` (advertencias de pallets/cajas) | motor de Recepción (chequeo optimista y bajo lock) |
+| `RECEPCION_INSTRUCTIVO` — Recepción de Proceso ↔ Instructivo | `VARIEDAD`, `CATEGORIA`, `CALIBRE` | ídem |
+| `PACKING_PRODUCTOR` — Packing ↔ Packings del Productor | `PACKING` (si se apaga, cualquier Packing activo; ver `productores.md`) | motor de Recepción, formato base, carga asistida (lista y clasificación), Edición de Stock |
+| `OC_CIERRE` — OC ↔ Cierre Comercial | `VARIEDAD`, `CATEGORIA`, `TIPO_PALLET`, `CALIBRE`, `DISPONIBLE` (tope de cajas) | líneas desde el Cierre (variedad, calibres y disponible; categoría y tipo de pallet se **copian** del Cierre, no se comparan — decisión 2026-12-20), vínculo manual/automático, elegibilidad de Cierres (`compras.md` §10) |
+| `PALLETS_CIERRE` — Selección de pallets ↔ Cierre | `VARIEDAD`, `CATEGORIA`, `CALIBRE`, `NOTA_CALIDAD` y `NOTA_CONDICION` (regla "hasta"), `CALIFICADO` (Completo + las notas activas) | pallets disponibles (`seleccionable`), reserva bajo lock, precio sugerido de la Proforma |
+| `PACKING_LIST_STOCK` — Packing List ↔ Stock reservado | `PRODUCTOR`, `VARIEDAD`, `CATEGORIA`, `CALIBRE` (agrupación de cajas) | motor del Packing List |
+
+**API** (`/api/config`): `GET /empresas/:id/reglas-calce` (CONFIG_EMPRESAS `LECTURA`) devuelve el catálogo con el estado de cada campo (los fijos con `fijo: true`); `PUT /empresas/:id/reglas-calce { reglas: [{ validacion, campo, activo }] }` (CONFIG_EMPRESAS `TOTAL`) actualiza o crea cada fila (rechaza campos fuera del catálogo, incluidos Especie/Artículo, y repetidos); `GET /reglas-calce` (solo sesión) devuelve los campos inactivos de la empresa del request (`{ inactivos: ["VALIDACION.CAMPO"] }`) para que la UI muestre lo mismo que valida el backend (vínculo OC ↔ Cierre, Edición de Stock).
+
+**UI:** Configuración → Empresas → pestaña **Reglas de validación** (casillas por validación; Especie/Artículo marcados y bloqueados).
+
+**Uso previsto:** Agrosan LLC → desactivar `PALLETS_CIERRE.NOTA_CALIDAD`, `NOTA_CONDICION` y `CALIFICADO`. Fase 2: ver la revisión siguiente.
+
+## Revisión 2026-12-20 (b) — Modo de despacho por empresa (Fase 2)
+
+**Motivo:** en Agrosan LLC, una vez reservados los pallets, el despacho no requiere cargar el Packing List: se conforma con la información de los pallets. Para que esa información esté completa, los datos de despacho se cargan en la Recepción con un template mixto.
+
+**Empresa** (`empresas`): `modoDespacho` (`ModoDespacho`: `PACKING_LIST` por defecto | `RECEPCION`) y `datosDespachoObligatorios` (`String[]`, subconjunto de `NUMERO_GUIA`, `EMISOR_GUIA`, `TERMOGRAFO`, `TEMPERATURA`; los demás son opcionales). Migración `20261220130000_empresa_modo_despacho`. Catálogo en `fas-api/src/shared/despacho-empresa.ts`.
+
+**API** (`/api/config`): `PUT /empresas/:id/despacho { modoDespacho, datosDespachoObligatorios }` (CONFIG_EMPRESAS `TOTAL`); `GET /despacho` (solo sesión) devuelve la configuración de la empresa del request. El detalle de la empresa (`GET /empresas/:id`) incluye ambos campos. UI: Configuración → Empresas → pestaña **Despacho**.
+
+**Modo `PACKING_LIST`:** sin cambios (despacho exige Packing List conciliado; Guía DTE 52 disponible).
+
+**Modo `RECEPCION`:**
+- **Template mixto `RECEPCION_DESPACHO`** (`templates-carga.types.ts`): campos de Recepción + `NUMERO_GUIA`, `EMISOR_GUIA`, `TERMOGRAFO`, `TEMPERATURA` (opcionales de mapear a nivel de template). La Recepción lo acepta solo en empresas con este modo; también acepta templates `RECEPCION`.
+- **Obligatorios al cargar la Recepción** (motor de Recepción): cada dato marcado como obligatorio debe estar mapeado en el template (si no, error de Etapa 1) y traer valor en **cada fila** (error de Etapa 2).
+- **Resolución por pallet** (misma lógica que el Packing List, `src/shared/datos-despacho-pallet.ts`): los valores deben ser consistentes entre las filas de un pallet; la temperatura acepta coma o punto y debe estar entre **-50 y 50 °C** (mismo rango en Edición de Stock y en el Packing List, decisión 2026-12-20); el **Emisor de la Guía** debe ser un productor esperado (OC o Instructivos) o la **Planta de la Recepción** — no se acepta "emite la empresa". Los datos quedan en el pallet (`numeroGuiaDespacho`, `emisorGuiaId`, `termografo`, `temperatura`).
+- **Despacho:** no se exige Packing List; al confirmar, cada pallet reservado debe tener los datos obligatorios (defensa ante cambios de configuración posteriores a la Recepción; si faltan, se quita el pallet del Embarque, se completa en Edición de Stock y se vuelve a reservar).
+- **Guía de Despacho del Embarque (DTE 52)** desactivada: `emitir` y `firmar` rechazan; la UI oculta la sección. El N° de guía y el emisor por pallet sí se cargan.
+- **Edición de Stock:** permite editar los cuatro datos del pallet (emisor = Productor o Planta activa). Solo stock libre, como siempre.
+- **Carga asistida (DataNorm):** se usa el perfil ampliado `fas-recepcion-despacho` (ver `carga-asistida/fas-integracion.md` §9.6b), el Excel de sistema incluye los cuatro datos y la lista de valores válidos de `EMISOR_GUIA` = productores esperados + Planta de la Recepción. La obligatoriedad la exige FAS en la validación en seco.

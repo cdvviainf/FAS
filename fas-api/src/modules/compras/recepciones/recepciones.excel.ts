@@ -31,6 +31,12 @@ export interface FilaExcelCruda {
   fechaEmbalaje: string
   etiqueta: string
   packing: string
+  // Datos de despacho por pallet (2026-12-20, template mixto
+  // RECEPCION_DESPACHO): '' si el template no los mapea o la celda vino vacía.
+  numeroGuia: string
+  emisorGuia: string
+  termografo: string
+  temperatura: string
 }
 
 interface TemplateParaLectura {
@@ -147,7 +153,9 @@ export function leerFilasCrudas(
   while (fila - template.filaPrimerRegistro < MAX_FILAS) {
     const row = hoja.getRow(fila)
     const valores: Record<string, string> = {}
-    for (const campo of CAMPOS_POR_TIPO.RECEPCION) {
+    // Superconjunto (2026-12-20): RECEPCION_DESPACHO = RECEPCION + datos de
+    // despacho; un campo no mapeado queda ''.
+    for (const campo of CAMPOS_POR_TIPO.RECEPCION_DESPACHO) {
       const idx = indicePorCampo.get(campo)
       valores[campo] = idx ? textoCelda(row.getCell(idx).value) : ''
     }
@@ -175,6 +183,10 @@ export function leerFilasCrudas(
       fechaEmbalaje: valores.FECHA_EMBALAJE,
       etiqueta: valores.ETIQUETA,
       packing: valores.PACKING,
+      numeroGuia: valores.NUMERO_GUIA,
+      emisorGuia: valores.EMISOR_GUIA,
+      termografo: valores.TERMOGRAFO,
+      temperatura: valores.TEMPERATURA,
     })
     fila++
   }

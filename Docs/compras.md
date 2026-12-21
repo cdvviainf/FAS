@@ -678,3 +678,8 @@ Reemplaza el modelo anterior ("Nota de Venta → múltiples Instructivos, uno po
 - **Sin bloque Embarque** (decisión del usuario).
 - Hoja 2: misma cabecera (compacta) + Términos y Condiciones de la empresa (`EmpresaClausulaOc`, ver `Docs/empresas.md`) + nota final. Sin cláusulas → sin hoja 2.
 - Numeración "Página X de Y" en todas las hojas (pie nativo de Chromium vía `<meta name="fas-numeracion">`).
+
+
+> **Reglas de validación por empresa (2026-12-20):** las comparaciones Recepción ↔ OC/Instructivo, OC ↔ Cierre, Selección de pallets ↔ Cierre y Packing List ↔ Stock respetan los campos activos de la empresa; ver `empresas.md`, "Revisión 2026-12-20 — Reglas de validación por empresa".
+
+> **Modo de despacho por empresa (2026-12-20):** en empresas con modo `RECEPCION` la Recepción usa el template mixto `RECEPCION_DESPACHO`, el despacho no exige Packing List y la Guía DTE 52 del Embarque está desactivada; ver `empresas.md`, "Revisión 2026-12-20 (b)".

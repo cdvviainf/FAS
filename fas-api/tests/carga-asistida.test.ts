@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import ExcelJS from 'exceljs'
 import { camposSchema } from '@agtechlive/data-norm'
-import { PERFIL_RECEPCION_CAMPOS, CAMPOS_RECEPCION } from '../src/modules/carga-asistida/perfil-recepcion.js'
-import { generarExcelSistema, TEMPLATE_SISTEMA, textoParaMotor } from '../src/modules/carga-asistida/excel-sistema.js'
+import { PERFIL_RECEPCION_CAMPOS, PERFIL_RECEPCION_DESPACHO_CAMPOS, CAMPOS_RECEPCION } from '../src/modules/carga-asistida/perfil-recepcion.js'
+import { generarExcelSistema, TEMPLATE_SISTEMA, TEMPLATE_SISTEMA_DESPACHO, textoParaMotor } from '../src/modules/carga-asistida/excel-sistema.js'
 import { traducirMensaje } from '../src/modules/carga-asistida/validar-en-seco.js'
 import { resolverMapeoColumnas, leerFilasCrudas } from '../src/modules/compras/recepciones/recepciones.excel.js'
 import { CAMPOS_POR_TIPO } from '../src/modules/config/templates-carga/templates-carga.types.js'
@@ -19,6 +19,19 @@ describe('Perfil de revisión fas-recepcion (§9.6)', () => {
 
   it('cumple el contrato de DataNorm (camposSchema de @agtechlive/data-norm)', () => {
     expect(camposSchema.safeParse(PERFIL_RECEPCION_CAMPOS).success).toBe(true)
+  })
+
+  it('el perfil ampliado es Recepción más los 4 datos opcionales de despacho', () => {
+    expect(PERFIL_RECEPCION_DESPACHO_CAMPOS.map((c) => c.clave)).toEqual([
+      ...CAMPOS_POR_TIPO.RECEPCION, 'NUMERO_GUIA', 'EMISOR_GUIA', 'TERMOGRAFO', 'TEMPERATURA',
+    ])
+    expect(PERFIL_RECEPCION_DESPACHO_CAMPOS.slice(-4)).toMatchObject([
+      { clave: 'NUMERO_GUIA', obligatorio: false, nivel: 'FILA' },
+      { clave: 'EMISOR_GUIA', obligatorio: false, nivel: 'FILA' },
+      { clave: 'TERMOGRAFO', obligatorio: false, nivel: 'FILA' },
+      { clave: 'TEMPERATURA', obligatorio: false, nivel: 'FILA' },
+    ])
+    expect(camposSchema.safeParse(PERFIL_RECEPCION_DESPACHO_CAMPOS).success).toBe(true)
   })
 
   it('PRODUCTOR es el predio (CSG): CODIGO sin maestro; CAJAS y NUMERO_PALLET son críticos', () => {
@@ -57,6 +70,30 @@ describe('Excel de sistema (§9.2)', () => {
     expect(textoParaMotor(null)).toBe('')
     expect(textoParaMotor(false)).toBe('NO')
     expect(textoParaMotor(12)).toBe('12')
+  })
+
+  it('sin despacho omite las 4 columnas y con despacho las escribe y el motor las lee', async () => {
+    const valores = {
+      NUMERO_PALLET: 'P-2', ESPECIE: 'UV', VARIEDAD: 'RG', CATEGORIA: 'CAT1', ARTICULO: 'ART', CALIBRE: 'XL',
+      CAJAS: 80, PRODUCTOR: '114802', FECHA_EMBALAJE: '2026-12-01', PACKING: 'PACK',
+      NUMERO_GUIA: 'GD-9', EMISOR_GUIA: 'PROD', TERMOGRAFO: 'T-9', TEMPERATURA: -0.5,
+    }
+    const leerCabecera = async (conDespacho: boolean) => {
+      const wb = new ExcelJS.Workbook()
+      await wb.xlsx.load(await generarExcelSistema([{ origen: 0, valores }], conDespacho) as never)
+      return wb.worksheets[0]
+    }
+
+    const normal = await leerCabecera(false)
+    expect(normal.getRow(1).values).not.toContain('NUMERO_GUIA')
+
+    const despacho = await leerCabecera(true)
+    expect(despacho.getRow(1).values).toEqual([undefined, ...CAMPOS_POR_TIPO.RECEPCION_DESPACHO])
+    const { indicePorCampo, errores } = resolverMapeoColumnas(despacho, TEMPLATE_SISTEMA_DESPACHO)
+    expect(errores).toEqual([])
+    expect(leerFilasCrudas(despacho, TEMPLATE_SISTEMA_DESPACHO, indicePorCampo)[0]).toMatchObject({
+      numeroGuia: 'GD-9', emisorGuia: 'PROD', termografo: 'T-9', temperatura: '-0.5',
+    })
   })
 })
 

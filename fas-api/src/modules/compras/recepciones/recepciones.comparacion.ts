@@ -4,6 +4,13 @@
 // distintos (lectura optimista antes de la transacción vs. relectura
 // autoritativa dentro de ella, bajo lock — QA-RCV-007), y no puede vivir en
 // ninguno de los dos módulos sin generar un import circular entre ambos.
+//
+// Reglas por empresa (2026-12-20, Docs/empresas.md "Reglas de validación"):
+// `reglas` desactiva campos; un campo inactivo se ignora en ambos lados
+// (variedad/categoría se comparan como comodín, el calibre no se revisa, la
+// etiqueta no separa grupos y las cantidades no advierten). Sin `reglas` →
+// todo activo (comportamiento previo).
+import { campoActivo, type ReglasCalce } from '../../../shared/reglas-calce.js'
 
 export interface FilaParaComparar {
   fila: number
@@ -48,9 +55,31 @@ export interface DiferenciasOc {
   errores: string[]
 }
 
-export function compararLineasOcConExcel(lineas: LineaOcParaComparar[], filas: FilaParaComparar[]): DiferenciasOc {
+export function compararLineasOcConExcel(
+  lineasOc: LineaOcParaComparar[],
+  filasExcel: FilaParaComparar[],
+  reglas?: ReglasCalce,
+): DiferenciasOc {
   const advertencias: string[] = []
   const errores: string[] = []
+  const conVariedad = campoActivo(reglas, 'RECEPCION_OC', 'VARIEDAD')
+  const conCategoria = campoActivo(reglas, 'RECEPCION_OC', 'CATEGORIA')
+  const conCalibre = campoActivo(reglas, 'RECEPCION_OC', 'CALIBRE')
+  const conEtiqueta = campoActivo(reglas, 'RECEPCION_OC', 'ETIQUETA')
+  const conCantidades = campoActivo(reglas, 'RECEPCION_OC', 'CANTIDADES')
+  // Campos inactivos → comodín (0) en ambos lados; la etiqueta inactiva deja
+  // todas las líneas como "históricas" (sin etiqueta).
+  const lineas = lineasOc.map((l) => ({
+    ...l,
+    variedadId: conVariedad ? l.variedadId : 0,
+    categoriaId: conCategoria ? l.categoriaId : 0,
+    etiquetaId: conEtiqueta ? l.etiquetaId : null,
+  }))
+  const filas = filasExcel.map((f) => {
+    const variedadId = conVariedad ? f.variedadId : 0
+    const categoriaId = conCategoria ? f.categoriaId : 0
+    return { ...f, variedadId, categoriaId, comboKey: `${f.especieId}-${variedadId}-${categoriaId}-${f.articuloId}` }
+  })
 
   // Agrupar filas del Excel por combo (especie+variedad+categoria+articulo).
   const porCombo = new Map<string, FilaParaComparar[]>()
@@ -82,12 +111,12 @@ export function compararLineasOcConExcel(lineas: LineaOcParaComparar[], filas: F
     const cajasEsperadas = grupoLineas.reduce((a, l) => a + (l.cajas ?? 0), 0)
 
     const palletsExcel = new Set(filasGrupo.map((f) => f.numeroPallet)).size
-    if (palletsExcel !== palletsEsperados) {
+    if (conCantidades && palletsExcel !== palletsEsperados) {
       // Diferencia de cantidad → advertencia (se puede recepcionar igual).
       advertencias.push(`N° de pallets de "${label}": la OC indica ${palletsEsperados} y el Excel trae ${palletsExcel}`)
     }
     const cajasExcel = filasGrupo.reduce((a, f) => a + f.cajas, 0)
-    if (cajasExcel !== cajasEsperadas) {
+    if (conCantidades && cajasExcel !== cajasEsperadas) {
       const diff = cajasExcel - cajasEsperadas
       // Diferencia de cantidad → advertencia (se puede recepcionar igual).
       advertencias.push(
@@ -95,7 +124,7 @@ export function compararLineasOcConExcel(lineas: LineaOcParaComparar[], filas: F
       )
     }
     const calibresPermitidos = new Set(grupoLineas.flatMap((l) => l.calibres.map((c) => c.calibreId)))
-    const filasFueraDeLista = filasGrupo.filter((f) => !calibresPermitidos.has(f.calibreId))
+    const filasFueraDeLista = conCalibre ? filasGrupo.filter((f) => !calibresPermitidos.has(f.calibreId)) : []
     if (filasFueraDeLista.length > 0) {
       const calibresInvalidos = [...new Set(filasFueraDeLista.map((f) => f.calibreLabel))].join(', ')
       const filasTxt = filasFueraDeLista.map((f) => f.fila).join(', ')
@@ -181,7 +210,14 @@ export interface LineaInstructivoParaComparar {
   calibres: Array<{ calibreId: number }>
 }
 
-export function compararInstructivoConExcel(detalle: LineaInstructivoParaComparar[], filas: FilaInstructivoParaComparar[]): string[] {
+export function compararInstructivoConExcel(
+  detalle: LineaInstructivoParaComparar[],
+  filas: FilaInstructivoParaComparar[],
+  reglas?: ReglasCalce,
+): string[] {
+  const conVariedad = campoActivo(reglas, 'RECEPCION_INSTRUCTIVO', 'VARIEDAD')
+  const conCategoria = campoActivo(reglas, 'RECEPCION_INSTRUCTIVO', 'CATEGORIA')
+  const conCalibre = campoActivo(reglas, 'RECEPCION_INSTRUCTIVO', 'CALIBRE')
   const filasPorPallet = new Map<string, FilaInstructivoParaComparar[]>()
   for (const f of filas) {
     const arr = filasPorPallet.get(f.numeroPallet) ?? []
@@ -195,10 +231,10 @@ export function compararInstructivoConExcel(detalle: LineaInstructivoParaCompara
       detalle.some(
         (l) =>
           l.especieId === fila.especieId &&
-          l.variedadId === fila.variedadId &&
-          l.categoriaId === fila.categoriaId &&
+          (!conVariedad || l.variedadId === fila.variedadId) &&
+          (!conCategoria || l.categoriaId === fila.categoriaId) &&
           l.articuloId === fila.articuloId &&
-          l.calibres.some((c) => c.calibreId === fila.calibreId),
+          (!conCalibre || l.calibres.some((c) => c.calibreId === fila.calibreId)),
       ),
     )
     if (!calzaAlguna) {

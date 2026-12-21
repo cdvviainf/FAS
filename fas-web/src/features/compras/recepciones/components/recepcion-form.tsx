@@ -44,6 +44,7 @@ import { recepcionDetailOptions, recepcionesKeys } from '../queries'
 import { recepcionesService } from '../service'
 import type { RecepcionCreateInput, RecepcionUpdateInput } from '../types'
 import { ORIGEN_RECEPCION_LABELS, ESTADO_RECEPCION_LABELS } from '../types'
+import { useConfigDespacho } from '@/hooks/use-config-despacho'
 
 const MAX_ADJUNTO_BYTES = 10 * 1024 * 1024
 // Solo .xlsx: ExcelJS (el lector del backend) no soporta el formato binario
@@ -190,9 +191,17 @@ export function RecepcionForm({ recepcionId }: RecepcionFormProps) {
     staleTime: 60_000,
     enabled: fields.modo === 'OC' && opcionesHabilitadas,
   })
+  // Modo de despacho RECEPCION (2026-12-20, empresas.md "Fase 2"): también se
+  // ofrecen los templates mixtos Recepción + Despacho.
+  const { modo: modoDespacho } = useConfigDespacho()
   const { data: templatesCargaData } = useQuery({
-    queryKey: ['templates-carga-options', 'RECEPCION'],
-    queryFn: () => templatesCargaService.list({ tipo: 'RECEPCION' }),
+    queryKey: ['templates-carga-options', 'RECEPCION', modoDespacho],
+    queryFn: async () => {
+      const recepcion = await templatesCargaService.list({ tipo: 'RECEPCION' })
+      if (modoDespacho !== 'RECEPCION') return recepcion
+      const mixtos = await templatesCargaService.list({ tipo: 'RECEPCION_DESPACHO' })
+      return { ...recepcion, data: [...mixtos.data, ...recepcion.data] }
+    },
     staleTime: 60_000,
   })
   const { data: instructivosData } = useQuery({

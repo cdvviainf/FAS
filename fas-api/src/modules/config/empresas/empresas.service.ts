@@ -1,6 +1,7 @@
 import { NotFoundError, ValidationError } from '../../../shared/errors.js'
 import { validarRutChileno } from '../../../shared/rut-validator.js'
 import * as repo from './empresas.repository.js'
+import { obtenerReglasCalce } from './reglas-calce.js'
 import type {
   EmpresaCreateInput,
   EmpresaUpdateInput,
@@ -9,7 +10,18 @@ import type {
   ContactoCreateInput,
   ContactoUpdateInput,
   TerminosOcInput,
+  ReglasCalceInput,
+  ConfigDespachoInput,
 } from './empresas.schema.js'
+import { obtenerConfigDespacho } from './despacho.js'
+import {
+  CAMPOS_CALCE_FIJOS,
+  ETIQUETAS_CAMPO_CALCE,
+  VALIDACIONES_CALCE,
+  esCampoCalceValido,
+  reglasDesdeFilas,
+  type ValidacionCalce,
+} from '../../../shared/reglas-calce.js'
 
 // ─── Empresas ─────────────────────────────────────────────────────────────────
 
@@ -322,4 +334,68 @@ export async function reemplazarTerminosOc(empresaId: number, input: TerminosOcI
     userId,
   )
   return { notaTerminosOcEs: vacioANull(input.notaEs), notaTerminosOcEn: vacioANull(input.notaEn), clausulasOc: clausulas, reclamosCierre }
+}
+
+// ─── Reglas de validación por empresa (2026-12-20, Docs/empresas.md) ─────────
+// Catálogo completo con el estado de cada campo (sin fila = activo). Especie y
+// Artículo se informan como fijos (siempre activos, no editables).
+function catalogoReglasCalce(filas: { validacion: string; campo: string; activo: boolean }[]) {
+  const reglas = reglasDesdeFilas(filas)
+  return (Object.keys(VALIDACIONES_CALCE) as ValidacionCalce[]).map((validacion) => ({
+    validacion,
+    descripcion: VALIDACIONES_CALCE[validacion].descripcion,
+    campos: [
+      ...CAMPOS_CALCE_FIJOS.map((campo) => ({ campo, etiqueta: ETIQUETAS_CAMPO_CALCE[campo], fijo: true, activo: true })),
+      ...VALIDACIONES_CALCE[validacion].campos.map((campo) => ({
+        campo,
+        etiqueta: ETIQUETAS_CAMPO_CALCE[campo] ?? campo,
+        fijo: false,
+        activo: !reglas.inactivos.has(`${validacion}.${campo}`),
+      })),
+    ],
+  }))
+}
+
+export async function listarReglasCalce(empresaId: number) {
+  const empresa = await repo.findEmpresaById(empresaId)
+  if (!empresa) throw new NotFoundError('Empresa', String(empresaId))
+  return catalogoReglasCalce(await repo.getReglasCalce(empresaId))
+}
+
+export async function guardarReglasCalce(empresaId: number, input: ReglasCalceInput, userId: string) {
+  const empresa = await repo.findEmpresaById(empresaId)
+  if (!empresa) throw new NotFoundError('Empresa', String(empresaId))
+  const invalidos = input.reglas.filter((r) => !esCampoCalceValido(r.validacion, r.campo))
+  if (invalidos.length > 0) {
+    throw new ValidationError(
+      `Campos no configurables: ${invalidos.map((r) => `${r.validacion}.${r.campo}`).join(', ')} (Especie y Artículo se validan siempre)`,
+    )
+  }
+  const claves = input.reglas.map((r) => `${r.validacion}.${r.campo}`)
+  if (new Set(claves).size !== claves.length) throw new ValidationError('Hay campos repetidos en las reglas')
+  return catalogoReglasCalce(await repo.guardarReglasCalce(empresaId, input.reglas, userId))
+}
+
+// Reglas efectivas de la empresa del request: solo los campos INACTIVOS, como
+// "VALIDACION.CAMPO" (vacío = todo activo).
+export async function reglasCalceActual() {
+  const reglas = await obtenerReglasCalce()
+  return { inactivos: [...reglas.inactivos] }
+}
+
+// ─── Modo de despacho (2026-12-20, Docs/empresas.md "Fase 2") ────────────────
+export async function guardarConfigDespacho(empresaId: number, input: ConfigDespachoInput, userId: string) {
+  const empresa = await repo.findEmpresaById(empresaId)
+  if (!empresa) throw new NotFoundError('Empresa', String(empresaId))
+  return repo.guardarConfigDespacho(
+    empresaId,
+    { modoDespacho: input.modoDespacho, datosDespachoObligatorios: [...new Set(input.datosDespachoObligatorios)] },
+    userId,
+  )
+}
+
+// Configuración de despacho de la empresa del request (para la UI).
+export async function configDespachoActual() {
+  const config = await obtenerConfigDespacho()
+  return { modoDespacho: config.modo, datosDespachoObligatorios: [...config.obligatorios] }
 }

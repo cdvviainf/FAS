@@ -64,6 +64,9 @@ export interface EmpresaDetalle {
   telefono: string | null
   // Emite la Guía de Despacho desde el sistema (false = tercero en el Packing List).
   emiteGuiaDespachoSistema: boolean
+  // Modo de despacho (2026-12-20, Fase 2).
+  modoDespacho?: 'PACKING_LIST' | 'RECEPCION'
+  datosDespachoObligatorios?: string[]
   // % tolerancia de sobre-recepción contra la OC de Materiales (2026-12-01, R22).
   toleranciaRecepcionMaterialesPct: string
   activo: boolean
@@ -156,4 +159,18 @@ export interface ContactoCreateInput {
   telefono?: string
   tipo?: string
   esRepresentanteLegal: boolean
+}
+
+// Reglas de validación por empresa (2026-12-20).
+export interface ReglaCalceCampo {
+  campo: string
+  etiqueta: string
+  fijo: boolean
+  activo: boolean
+}
+
+export interface ReglaCalceValidacion {
+  validacion: string
+  descripcion: string
+  campos: ReglaCalceCampo[]
 }

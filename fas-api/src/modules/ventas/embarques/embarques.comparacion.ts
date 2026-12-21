@@ -5,6 +5,12 @@
 // que recepciones.comparacion.ts: se llama tanto en el listado de
 // disponibles como en la reserva bajo lock, con datos leídos en momentos
 // distintos.
+//
+// Reglas por empresa (2026-12-20, Docs/empresas.md "Reglas de validación"):
+// PALLETS_CIERRE desactiva variedad/categoría/calibre y las notas "hasta";
+// PACKING_LIST_STOCK desactiva productor/variedad/categoría/calibre. Un campo
+// inactivo no se compara. Sin `reglas` → todo activo.
+import { campoActivo, type ReglasCalce } from '../../../shared/reglas-calce.js'
 
 export interface LineaPalletParaComparar {
   especieId: number
@@ -39,20 +45,49 @@ export interface NotasPalletParaComparar {
 
 // Regla "hasta" por línea: un pallet sin nota en una dimensión restringida no
 // califica (mismo criterio que tenía la regla de encabezado).
-export function lineaAdmiteNotas(ln: LineaNotaVentaParaComparar, notas: NotasPalletParaComparar): boolean {
-  if (ln.calidadHastaOrden != null && (notas.calidadOrden == null || notas.calidadOrden > ln.calidadHastaOrden)) return false
-  if (ln.condicionHastaOrden != null && (notas.condicionOrden == null || notas.condicionOrden > ln.condicionHastaOrden)) return false
+export function lineaAdmiteNotas(ln: LineaNotaVentaParaComparar, notas: NotasPalletParaComparar, reglas?: ReglasCalce): boolean {
+  if (
+    campoActivo(reglas, 'PALLETS_CIERRE', 'NOTA_CALIDAD') &&
+    ln.calidadHastaOrden != null &&
+    (notas.calidadOrden == null || notas.calidadOrden > ln.calidadHastaOrden)
+  ) {
+    return false
+  }
+  if (
+    campoActivo(reglas, 'PALLETS_CIERRE', 'NOTA_CONDICION') &&
+    ln.condicionHastaOrden != null &&
+    (notas.condicionOrden == null || notas.condicionOrden > ln.condicionHastaOrden)
+  ) {
+    return false
+  }
   return true
 }
 
-function lineaCalzaCatalogo(ln: LineaNotaVentaParaComparar, lp: LineaPalletParaComparar): boolean {
+function lineaCalzaCatalogo(ln: LineaNotaVentaParaComparar, lp: LineaPalletParaComparar, reglas?: ReglasCalce): boolean {
   return (
     ln.especieId === lp.especieId &&
-    (ln.variedadIds === null || ln.variedadIds.includes(lp.variedadId)) &&
+    (!campoActivo(reglas, 'PALLETS_CIERRE', 'VARIEDAD') || ln.variedadIds === null || ln.variedadIds.includes(lp.variedadId)) &&
     ln.articuloId === lp.articuloId &&
-    (ln.categoriaId === null || ln.categoriaId === lp.categoriaId) &&
-    ln.calibres.some((c) => c.calibreId === lp.calibreId)
+    (!campoActivo(reglas, 'PALLETS_CIERRE', 'CATEGORIA') || ln.categoriaId === null || ln.categoriaId === lp.categoriaId) &&
+    (!campoActivo(reglas, 'PALLETS_CIERRE', 'CALIBRE') || ln.calibres.some((c) => c.calibreId === lp.calibreId))
   )
+}
+
+// Pallet calificado (2026-09-28) = Completo + Nota de Calidad + Nota de
+// Condición. Por empresa (2026-12-20): con CALIFICADO inactivo no se exige; si
+// está activo, solo se exigen las notas cuya regla esté activa.
+export interface PalletParaCalificar {
+  completo: boolean
+  notaCalidadId: number | null
+  notaCondicionId: number | null
+}
+
+export function palletSeleccionable(p: PalletParaCalificar, reglas?: ReglasCalce): boolean {
+  if (!campoActivo(reglas, 'PALLETS_CIERRE', 'CALIFICADO')) return true
+  if (!p.completo) return false
+  if (campoActivo(reglas, 'PALLETS_CIERRE', 'NOTA_CALIDAD') && p.notaCalidadId == null) return false
+  if (campoActivo(reglas, 'PALLETS_CIERRE', 'NOTA_CONDICION') && p.notaCondicionId == null) return false
+  return true
 }
 
 // Un pallet "calza" con el detalle de la NV si TODAS sus líneas encuentran
@@ -67,9 +102,10 @@ export function palletCalzaConDetalleNV(
   lineasPallet: LineaPalletParaComparar[],
   detalleNV: LineaNotaVentaParaComparar[],
   notas?: NotasPalletParaComparar,
+  reglas?: ReglasCalce,
 ): boolean {
   return lineasPallet.every((lp) =>
-    detalleNV.some((ln) => lineaCalzaCatalogo(ln, lp) && (!notas || lineaAdmiteNotas(ln, notas))),
+    detalleNV.some((ln) => lineaCalzaCatalogo(ln, lp, reglas) && (!notas || lineaAdmiteNotas(ln, notas, reglas))),
   )
 }
 
@@ -91,9 +127,10 @@ export function precioNVParaLineaPallet(
   lineaPallet: LineaPalletParaComparar,
   detalleNV: LineaNotaVentaConPrecioParaComparar[],
   notas?: NotasPalletParaComparar,
+  reglas?: ReglasCalce,
 ): number | null {
-  const candidatas = detalleNV.filter((ln) => lineaCalzaCatalogo(ln, lineaPallet))
-  const match = (notas ? candidatas.find((ln) => lineaAdmiteNotas(ln, notas)) : undefined) ?? candidatas[0]
+  const candidatas = detalleNV.filter((ln) => lineaCalzaCatalogo(ln, lineaPallet, reglas))
+  const match = (notas ? candidatas.find((ln) => lineaAdmiteNotas(ln, notas, reglas)) : undefined) ?? candidatas[0]
   return match ? match.precio : null
 }
 
@@ -165,21 +202,26 @@ export interface PalletStockParaComparar {
 export function compararDetallePalletsConStock(
   filasExcelPorPallet: Map<string, FilaPackingListParaComparar[]>,
   palletsStock: PalletStockParaComparar[],
+  reglas?: ReglasCalce,
 ): string[] {
   const errores: string[] = []
   const stockPorNumero = new Map(palletsStock.map((p) => [p.numeroPallet, p]))
+  const conProductor = campoActivo(reglas, 'PACKING_LIST_STOCK', 'PRODUCTOR')
+  const conVariedad = campoActivo(reglas, 'PACKING_LIST_STOCK', 'VARIEDAD')
+  const conCategoria = campoActivo(reglas, 'PACKING_LIST_STOCK', 'CATEGORIA')
+  const conCalibre = campoActivo(reglas, 'PACKING_LIST_STOCK', 'CALIBRE')
 
   for (const [numeroPallet, filas] of filasExcelPorPallet) {
     const stock = stockPorNumero.get(numeroPallet)
     if (!stock) continue
 
     const productorExcel = filas[0].productorId
-    if (productorExcel !== stock.productorId) {
+    if (conProductor && productorExcel !== stock.productorId) {
       errores.push(`Pallet "${numeroPallet}": el Packing List trae un Productor distinto al registrado en Stock`)
     }
 
     const comboKey = (l: { especieId: number; variedadId: number; categoriaId: number; articuloId: number; calibreId: number }) =>
-      `${l.especieId}-${l.variedadId}-${l.categoriaId}-${l.articuloId}-${l.calibreId}`
+      `${l.especieId}-${conVariedad ? l.variedadId : '*'}-${conCategoria ? l.categoriaId : '*'}-${l.articuloId}-${conCalibre ? l.calibreId : '*'}`
 
     const cajasExcelPorCombo = new Map<string, number>()
     const labelPorCombo = new Map<string, string>()

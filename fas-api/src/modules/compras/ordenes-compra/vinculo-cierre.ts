@@ -11,7 +11,12 @@
 // línea del Cierre, la suma debe caber. Una OC sin líneas puede usar cualquier
 // Cierre. La misma asignación la usa el vínculo automático al asociar el
 // Cierre, así lo que el selector muestra habilitado queda vinculado completo.
+//
+// Reglas por empresa (2026-12-20, Docs/empresas.md "Reglas de validación"):
+// `reglas` (OC_CIERRE) desactiva variedad/categoría/tipo de pallet/calibres y
+// el tope de cajas disponibles. Sin `reglas` → todo activo.
 import { lineaCierreAdmiteVariedad, type VariedadesLineaCierre } from '../../../shared/variedades-linea-cierre.js'
+import { campoActivo, type ReglasCalce } from '../../../shared/reglas-calce.js'
 
 export interface LineaOcParaVinculo {
   id: number
@@ -34,15 +39,19 @@ export interface DetalleCierreParaVinculo extends VariedadesLineaCierre {
 }
 
 // Campos en que la línea de la OC difiere de la línea del Cierre (vacío = calza).
-export function diferenciasConLineaCierre(linea: LineaOcParaVinculo, detalle: DetalleCierreParaVinculo): string[] {
+export function diferenciasConLineaCierre(linea: LineaOcParaVinculo, detalle: DetalleCierreParaVinculo, reglas?: ReglasCalce): string[] {
   const dif: string[] = []
   if (linea.especieId !== detalle.especieId) dif.push('especie')
-  if (!lineaCierreAdmiteVariedad(detalle, linea.variedadId)) dif.push('variedad')
-  if (detalle.categoriaId == null || linea.categoriaId !== detalle.categoriaId) dif.push('categoría')
+  if (campoActivo(reglas, 'OC_CIERRE', 'VARIEDAD') && !lineaCierreAdmiteVariedad(detalle, linea.variedadId)) dif.push('variedad')
+  if (campoActivo(reglas, 'OC_CIERRE', 'CATEGORIA') && (detalle.categoriaId == null || linea.categoriaId !== detalle.categoriaId)) {
+    dif.push('categoría')
+  }
   if (linea.articuloId !== detalle.articuloId) dif.push('artículo')
-  if (linea.tipoPalletId !== detalle.tipoPalletId) dif.push('tipo de pallet')
-  const permitidos = new Set(detalle.calibres.map((c) => c.calibreId))
-  if (linea.calibres.some((c) => !permitidos.has(c.calibreId))) dif.push('calibres')
+  if (campoActivo(reglas, 'OC_CIERRE', 'TIPO_PALLET') && linea.tipoPalletId !== detalle.tipoPalletId) dif.push('tipo de pallet')
+  if (campoActivo(reglas, 'OC_CIERRE', 'CALIBRE')) {
+    const permitidos = new Set(detalle.calibres.map((c) => c.calibreId))
+    if (linea.calibres.some((c) => !permitidos.has(c.calibreId))) dif.push('calibres')
+  }
   return dif
 }
 
@@ -59,7 +68,9 @@ export function asignarLineasACierre(
   lineas: LineaOcParaVinculo[],
   detalles: DetalleCierreParaVinculo[],
   disponibles: Map<number, number>,
+  reglas?: ReglasCalce,
 ): ResultadoAsignacion {
+  const conDisponible = campoActivo(reglas, 'OC_CIERRE', 'DISPONIBLE')
   const asignacion = new Map<number, number>()
   const motivos: string[] = []
   if (lineas.length === 0) return { asignacion, motivos }
@@ -70,7 +81,7 @@ export function asignarLineasACierre(
     linea,
     numero: i + 1,
     cajas: linea.cajas ?? 0,
-    candidatos: detalles.filter((d) => diferenciasConLineaCierre(linea, d).length === 0),
+    candidatos: detalles.filter((d) => diferenciasConLineaCierre(linea, d, reglas).length === 0),
   }))
 
   // Primero las líneas con menos alternativas y, a igualdad, las más grandes;
@@ -80,13 +91,13 @@ export function asignarLineasACierre(
   for (const x of orden) {
     if (x.candidatos.length === 0) {
       const masCercana = detalles
-        .map((d) => diferenciasConLineaCierre(x.linea, d))
+        .map((d) => diferenciasConLineaCierre(x.linea, d, reglas))
         .sort((a, b) => a.length - b.length)[0]
       motivoPorNumero.set(x.numero, `línea ${x.numero} no calza (${masCercana.join(', ')})`)
       continue
     }
     const elegida = x.candidatos
-      .filter((d) => (restante.get(d.id) ?? 0) >= x.cajas)
+      .filter((d) => !conDisponible || (restante.get(d.id) ?? 0) >= x.cajas)
       .sort((a, b) => (restante.get(a.id) ?? 0) - (restante.get(b.id) ?? 0))[0]
     if (!elegida) {
       const maximo = Math.max(...x.candidatos.map((d) => restante.get(d.id) ?? 0))

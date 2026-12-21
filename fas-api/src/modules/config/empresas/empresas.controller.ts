@@ -13,6 +13,8 @@ import {
   contactoCreateSchema,
   contactoUpdateSchema,
   terminosOcSchema,
+  reglasCalceSchema,
+  configDespachoSchema,
 } from './empresas.schema.js'
 
 // ─── Empresas ─────────────────────────────────────────────────────────────────
@@ -127,4 +129,31 @@ export async function updateTerminosOc(req: FastifyRequest, reply: FastifyReply)
   const input = terminosOcSchema.parse(req.body)
   const result = await service.reemplazarTerminosOc(id, input, req.fasUserId!)
   return reply.send(result)
+}
+
+// Reglas de validación por empresa (2026-12-20).
+export async function getReglasCalce(req: FastifyRequest, reply: FastifyReply) {
+  const { id } = empresaIdParamSchema.parse(req.params)
+  return reply.send(await service.listarReglasCalce(id))
+}
+
+export async function updateReglasCalce(req: FastifyRequest, reply: FastifyReply) {
+  const { id } = empresaIdParamSchema.parse(req.params)
+  const input = reglasCalceSchema.parse(req.body)
+  return reply.send(await service.guardarReglasCalce(id, input, req.fasUserId!))
+}
+
+export async function getReglasCalceActual(_req: FastifyRequest, reply: FastifyReply) {
+  return reply.send(await service.reglasCalceActual())
+}
+
+// Modo de despacho (2026-12-20, Fase 2).
+export async function updateConfigDespacho(req: FastifyRequest, reply: FastifyReply) {
+  const { id } = empresaIdParamSchema.parse(req.params)
+  const input = configDespachoSchema.parse(req.body)
+  return reply.send(await service.guardarConfigDespacho(id, input, req.fasUserId!))
+}
+
+export async function getConfigDespachoActual(_req: FastifyRequest, reply: FastifyReply) {
+  return reply.send(await service.configDespachoActual())
 }

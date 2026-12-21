@@ -623,3 +623,8 @@ Basadas en el sistema legado (screenshots):
 - Sin Nave, Naviera, Fecha estimada de zarpe, Puerto de carga ni Versión (decisión del usuario).
 - `NotaVenta.formaPagoId` (FK a `FormaPago`), editable en el form, copiado al duplicar. El mantenedor Formas de Pago se puede leer con `VENTAS_NV`/`COMPRAS_OC`.
 - Migración `20261106210000_cierre_pdf_v2` (forma de pago + textos de Reclamos por empresa, sembrados para `AGROSAN`).
+
+
+> **Reglas de validación por empresa (2026-12-20):** las comparaciones Recepción ↔ OC/Instructivo, OC ↔ Cierre, Selección de pallets ↔ Cierre y Packing List ↔ Stock respetan los campos activos de la empresa; ver `empresas.md`, "Revisión 2026-12-20 — Reglas de validación por empresa".
+
+> **Modo de despacho por empresa (2026-12-20):** en empresas con modo `RECEPCION` la Recepción usa el template mixto `RECEPCION_DESPACHO`, el despacho no exige Packing List y la Guía DTE 52 del Embarque está desactivada; ver `empresas.md`, "Revisión 2026-12-20 (b)".

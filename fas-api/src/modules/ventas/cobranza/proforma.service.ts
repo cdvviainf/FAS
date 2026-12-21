@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { NotFoundError, ValidationError } from '../../../shared/errors.js'
 import { precioNVParaLineaPallet } from '../embarques/embarques.comparacion.js'
+import { obtenerReglasCalce } from '../../config/empresas/reglas-calce.js'
 import { siguienteCodigo } from '../../config/prefijos-codigo/prefijos-codigo.service.js'
 import { resolverFleteSeguro } from './clausula-flete-seguro.js'
 import { faltantesDescripcionExtranjera } from './descripcion-idioma.js'
@@ -90,6 +91,8 @@ export async function sugerirLineas(embarqueId: number, dimensiones: DimensionPr
     condicionHastaOrden: d.notaCondicionHasta?.orden ?? null,
   }))
 
+  // Reglas por empresa (2026-12-20): mismo calce que la selección de pallets.
+  const reglas = await obtenerReglasCalce()
   const grupos = new Map<string, GrupoAcumulado>()
   for (const pallet of pallets) {
     const notas = { calidadOrden: pallet.notaCalidad?.orden ?? null, condicionOrden: pallet.notaCondicion?.orden ?? null }
@@ -105,6 +108,7 @@ export async function sugerirLineas(embarqueId: number, dimensiones: DimensionPr
           },
           detalleNV,
           notas,
+          reglas,
         ) ?? 0
 
       const key = claveGrupo(l, dimensiones)

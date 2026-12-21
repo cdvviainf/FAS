@@ -26,6 +26,7 @@ import type { DatosReservaManualInput, DatosReservaBaseInput, DatosInstructivoIn
 import * as nvRepo from '../notas-venta/notas-venta.repository.js'
 import type { AglWebhookConfirmarBody } from './embarques.schema.js'
 import type { SolicitudAglPayload } from './agl360.adapter.js'
+import { obtenerConfigDespacho } from '../../config/empresas/despacho.js'
 
 const CODIGO_INTEGRACION_AGL = 'AGL360'
 
@@ -633,10 +634,25 @@ export async function quitarPallet(embarqueId: number, palletId: number) {
   return repo.getEmbarqueById(embarqueId)
 }
 
+// Modo de despacho RECEPCION (2026-12-20, empresas.md "Fase 2"): la empresa no
+// emite Guía de Despacho desde el Embarque; queda desactivada.
+async function exigirGuiaHabilitada() {
+  if ((await obtenerConfigDespacho()).modo === 'RECEPCION') {
+    throw new ValidationError('Esta empresa despacha con los datos de la Recepción: la Guía de Despacho del Embarque está desactivada')
+  }
+}
+
 // ─── Despachar ───────────────────────────────────────────────────────────────
 
 export async function confirmarDespacho(embarqueId: number, userId: string) {
-  const resultado = await repo.confirmarDespacho(embarqueId, userId)
+  const resultado = await repo.confirmarDespacho(embarqueId, userId, await obtenerConfigDespacho())
+  if (typeof resultado === 'object' && resultado !== null && 'error' in resultado) {
+    const lista = resultado.faltantes.slice(0, 20).join('; ')
+    const mas = resultado.faltantes.length > 20 ? ` y ${resultado.faltantes.length - 20} más` : ''
+    throw new ValidationError(
+      `Faltan datos de despacho obligatorios en pallets reservados (quite el pallet del Embarque, complételo en Edición de Stock y vuelva a reservarlo): ${lista}${mas}`,
+    )
+  }
   if (resultado === 'NO_ENCONTRADO') throw new NotFoundError('Embarque', String(embarqueId))
   if (resultado === 'YA_DESPACHADO') throw new ConflictError('Este Embarque ya fue despachado')
   if (resultado === 'SIN_PALLETS') throw new ValidationError('No se puede despachar un Embarque sin pallets reservados')
@@ -1114,6 +1130,7 @@ function construirValidacionGuia(e: EmbarqueParaGuia, dirAgente: ReturnType<type
 }
 
 export async function emitirGuiaDespacho(embarqueId: number, input: EmitirGuiaDespachoInput, userId: string) {
+  await exigirGuiaHabilitada()
   const embarque = await repo.getEmbarqueParaGuia(embarqueId)
   if (!embarque) throw new NotFoundError('Embarque', String(embarqueId))
   if (!estaDespachadoEfectivo(embarque)) {
@@ -1288,6 +1305,7 @@ export async function emitirGuiaDespacho(embarqueId: number, input: EmitirGuiaDe
 }
 
 export async function firmarGuiaDespacho(embarqueId: number, userId: string) {
+  await exigirGuiaHabilitada()
   const embarque = await repo.getEmbarqueParaGuia(embarqueId)
   if (!embarque) throw new NotFoundError('Embarque', String(embarqueId))
   if (!estaDespachadoEfectivo(embarque)) {

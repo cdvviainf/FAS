@@ -1,5 +1,8 @@
 import type { ValoresValidosCampo, ValorValido } from '@agtechlive/data-norm'
 import * as repo from './carga-asistida.repository.js'
+import * as recepcionesRepo from '../compras/recepciones/recepciones.repository.js'
+import { obtenerReglasCalce } from '../config/empresas/reglas-calce.js'
+import { campoActivo } from '../../shared/reglas-calce.js'
 
 // Valores válidos de la sesión de revisión (Docs/carga-asistida/
 // fas-integracion.md §5.2): FAS envía SIEMPRE todas las listas de los campos
@@ -78,13 +81,18 @@ export async function armarValoresValidos(ref: {
   ordenCompraId: number | null
   instructivoIds: number[]
   productorIds: number[]
+  // Modo de despacho RECEPCION (2026-12-20): lista de Emisores de la Guía =
+  // productores esperados + Planta de la Recepción.
+  emisores?: { recepcionId: number }
 }): Promise<ValoresValidosCampo[]> {
   const [maestros, predios, referencia, notas, packingsProductor] = await Promise.all([
     repo.getMaestrosFruta(),
     repo.getPrediosConCsg(ref.productorIds),
     repo.getReferenciaParaValores(ref.ordenCompraId, ref.instructivoIds),
     repo.getNotasPermitidasDeReferencia(ref.ordenCompraId, ref.instructivoIds),
-    repo.getPackingsDeProductores(ref.productorIds),
+    // Reglas por empresa (2026-12-20): sin PACKING_PRODUCTOR.PACKING activo no
+    // se acota por asociación.
+    obtenerReglasCalce().then((r) => (campoActivo(r, 'PACKING_PRODUCTOR', 'PACKING') ? repo.getPackingsDeProductores(ref.productorIds) : [])),
   ])
 
   const listas: (ValoresValidosCampo | null)[] = []
@@ -102,6 +110,10 @@ export async function armarValoresValidos(ref: {
   // (sin asociados = cualquiera). Un packing existente fuera de la lista llega
   // a clasificar-no-reconocidos, que dice "existe pero no está asociado".
   listas.push(lista('PACKING', packingsProductor.length > 0 ? packingsProductor : maestros.packings))
+  if (ref.emisores) {
+    const emisores = await recepcionesRepo.getEntidadesEmisorRecepcion(ref.emisores.recepcionId, ref.productorIds)
+    listas.push(lista('EMISOR_GUIA', emisores))
+  }
 
   if (referencia && referencia.lineas.length > 0) {
     const lineas = referencia.lineas

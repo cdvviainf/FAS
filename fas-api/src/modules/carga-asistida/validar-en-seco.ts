@@ -1,7 +1,8 @@
 import type { FilaFeedback, MensajeValidacion, TipoMensajeValidacion } from '@agtechlive/data-norm'
 import { ValidationError } from '../../shared/errors.js'
 import { validarCargaExcel, type RecepcionParaMotor } from '../compras/recepciones/recepciones.motor.js'
-import { generarExcelSistema, textoParaMotor, TEMPLATE_SISTEMA, FILA_PRIMER_REGISTRO } from './excel-sistema.js'
+import { generarExcelSistema, textoParaMotor, templateSistema, FILA_PRIMER_REGISTRO } from './excel-sistema.js'
+import { obtenerConfigDespacho } from '../config/empresas/despacho.js'
 
 // Validación en seco de lo revisado en DataNorm (Docs/carga-asistida/
 // fas-integracion.md §5.1): se genera el Excel con el Template de sistema y se
@@ -30,6 +31,11 @@ const ETIQUETAS_CAMPO: Array<[RegExp, string]> = [
   [/CSG|Productor|Predio/i, 'PRODUCTOR'],
   [/Etiqueta/i, 'ETIQUETA'],
   [/Packing/i, 'PACKING'],
+  // Datos de despacho (2026-12-20, modo RECEPCION).
+  [/N° Gu[ií]a/i, 'NUMERO_GUIA'],
+  [/Emisor/i, 'EMISOR_GUIA'],
+  [/Term[oó]grafo/i, 'TERMOGRAFO'],
+  [/Temperatura/i, 'TEMPERATURA'],
 ]
 
 function recortar(m: string) {
@@ -161,9 +167,12 @@ async function validarConMotor(
     }
   }
 
-  const excel = await generarExcelSistema(filas)
+  // Modo de despacho RECEPCION (2026-12-20): el Excel de sistema lleva también
+  // los datos de despacho por pallet.
+  const conDespacho = (await obtenerConfigDespacho()).modo === 'RECEPCION'
+  const excel = await generarExcelSistema(filas, conDespacho)
   try {
-    const { advertencias } = await validarCargaExcel(recepcion, excel, TEMPLATE_SISTEMA)
+    const { advertencias } = await validarCargaExcel(recepcion, excel, templateSistema(conDespacho))
     return { errores: [], advertencias: advertencias.map((a) => traducirMensaje(a, filas)) }
   } catch (err) {
     if (err instanceof ValidationError) {
