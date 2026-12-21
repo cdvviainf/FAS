@@ -134,6 +134,10 @@ export interface OrdenCompraListItem {
   instructivos?: { instructivo: { id: number; numero: number } }[]
   // Especies distintas de las líneas (solo el listado, 2026-12-09).
   especies?: { id: number; descripcion: string }[]
+  // Cierres a los que se embarcó su fruta (solo el listado, 2026-12-20):
+  // pallet de una Recepción de la OC → Embarque → Cierre. Relación física,
+  // distinta del Cierre de la cabecera (`notaVenta`).
+  cierresPorEmbarque?: { id: number; folio: number }[]
 }
 
 // Opción del selector "Instructivo de Embalaje" de la OC (2026-11-30): del

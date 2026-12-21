@@ -187,6 +187,19 @@ export const ordenCompraColumns: ColumnDef<OrdenCompraListItem>[] = [
     size: 140,
   },
   {
+    id: 'cierresPorEmbarque',
+    header: 'Cierres por embarque',
+    cell: ({ row }) => {
+      const cierres = row.original.cierresPorEmbarque ?? []
+      return (
+        <span className='text-sm' title='Cierres a los que se embarcó la fruta de esta OC (pallet → Embarque → Cierre)'>
+          {cierres.length > 0 ? cierres.map((c) => `Folio ${c.folio}`).join(', ') : '—'}
+        </span>
+      )
+    },
+    size: 160,
+  },
+  {
     id: 'moneda',
     header: 'Moneda',
     cell: ({ row }) => <span className='text-sm'>{row.original.moneda.codigo}</span>,

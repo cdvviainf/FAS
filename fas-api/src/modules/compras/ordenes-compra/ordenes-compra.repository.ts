@@ -120,10 +120,47 @@ export async function listOrdenesCompra(
     prisma.ordenCompra.count({ where }),
   ])
 
+  // Columna "Cierres por embarque" (2026-12-20): Cierres a los que se
+  // embarcó la fruta de la OC — pallet de una Recepción de la OC, reservado a
+  // un Embarque, y el Cierre de ese Embarque. Es la relación física (la misma
+  // de la vista th_gc), distinta del Cierre de la cabecera (opcional).
+  const cierresPorOc = await cierresPorEmbarqueDeOcs(data.map((oc) => oc.id))
+
   return {
-    data: data.map(({ lineas, ...oc }) => ({ ...oc, especies: lineas.map((l) => l.especie) })),
+    data: data.map(({ lineas, ...oc }) => ({
+      ...oc,
+      especies: lineas.map((l) => l.especie),
+      cierresPorEmbarque: cierresPorOc.get(oc.id) ?? [],
+    })),
     total,
   }
+}
+
+async function cierresPorEmbarqueDeOcs(ordenCompraIds: number[]) {
+  const mapa = new Map<number, { id: number; folio: number }[]>()
+  if (ordenCompraIds.length === 0) return mapa
+  const pallets = await prisma.pallet.findMany({
+    where: {
+      eliminadoEn: null,
+      recepcion: { ordenCompraId: { in: ordenCompraIds } },
+      embarque: { eliminadoEn: null },
+    },
+    select: {
+      recepcion: { select: { ordenCompraId: true } },
+      embarque: { select: { notaVenta: { select: { id: true, folio: true } } } },
+    },
+    distinct: ['recepcionId', 'embarqueId'],
+  })
+  for (const p of pallets) {
+    const ocId = p.recepcion?.ordenCompraId
+    const nv = p.embarque?.notaVenta
+    if (ocId == null || !nv) continue
+    const lista = mapa.get(ocId) ?? []
+    if (!lista.some((x) => x.id === nv.id)) lista.push(nv)
+    mapa.set(ocId, lista)
+  }
+  for (const lista of mapa.values()) lista.sort((a, b) => a.folio - b.folio)
+  return mapa
 }
 
 export async function getOrdenCompraById(id: number, incluirEliminado = false) {
