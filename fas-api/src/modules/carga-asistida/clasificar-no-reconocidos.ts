@@ -124,6 +124,28 @@ export async function clasificarNoReconocidos(
       return especieId
     }
 
+    // Productor de la fila (para los packings asociados): el del predio (CSG)
+    // elegido o leído, o el único productor esperado → `determinado`. Si no se
+    // determina (varios esperados), `asociados` es la unión de los esperados y
+    // solo sirve para descartar un packing que no es de ninguno (FAS-PDN-QA-R1-002).
+    // `asociados` null = sin restricción (el productor —o alguno de los
+    // esperados, si no se determinó— no tiene asociaciones).
+    let productorFila:
+      | { determinado: boolean; nombre: string | null; asociados: { id: number; nombre: string }[] | null }
+      | undefined
+    const productorDeFila = async () => {
+      if (productorFila) return productorFila
+      const csg = !vacio(fila.valores.PRODUCTOR) ? String(fila.valores.PRODUCTOR) : leidas.PRODUCTOR
+      const r = csg ? await memo(`PRODUCTOR|${csg}`, () => recepcionesRepo.findProductorYPredioByTexto(csg, ctx.productoresEsperados)) : null
+      const delPredio = r && r.ambiguos.length === 0 && r.productor && ctx.productoresEsperados.includes(r.productor.id) ? r.productor : null
+      const ids = delPredio ? [delPredio.id] : ctx.productoresEsperados
+      const mapa = await memo(`ASOCIADOS|${ids.join(',')}`, () => recepcionesRepo.getPackingsAsociadosPorProductor(ids))
+      const todosTienen = ids.length > 0 && ids.every((id) => (mapa.get(id)?.length ?? 0) > 0)
+      const asociados = todosTienen ? [...new Map(ids.flatMap((id) => mapa.get(id)!).map((a) => [a.id, a])).values()] : null
+      productorFila = { determinado: ids.length === 1, nombre: delPredio?.descripcion ?? null, asociados }
+      return productorFila
+    }
+
     for (const campo of CAMPOS_CODIGO) {
       const texto = leidas[campo]
       if (!texto || !vacio(fila.valores[campo])) continue
@@ -148,15 +170,50 @@ export async function clasificarNoReconocidos(
         continue
       }
 
-      // Packing (FAS-PVC-QA-R3-001): misma resolución que el motor — nunca se
-      // elige uno al azar; un CSP repetido se informa como ambiguo para que el
-      // usuario elija el packing en la celda. Si es inequívoco sigue el flujo común.
+      // Packing (2026-12-18, regla del usuario para DataNorm): 1) se busca en
+      // el maestro; 2) si el Productor de la fila tiene packings asociados, el
+      // encontrado debe estar entre ellos — si no, "existe pero no está
+      // asociado"; 3) sin asociados, cualquiera es correcto. Un CSP repetido se
+      // desempata con los asociados; si aún es ambiguo, se informa (nunca se
+      // elige uno al azar, FAS-PVC-QA-R3-001).
       if (campo === 'PACKING') {
-        const r = await memo(`PACKING_AMBIGUO|${texto}`, () => recepcionesRepo.resolverPackingPorTexto(texto))
+        const prod = await productorDeFila()
+        const asociados = prod.asociados
+        let r = await memo(`PACKING|*|${texto}`, () => recepcionesRepo.resolverPackingPorTexto(texto))
+        if (r.ambiguos.length > 0 && asociados) {
+          const ids = asociados.map((a) => a.id)
+          const acotado = await memo(`PACKING|${ids.join(',')}|${texto}`, () => recepcionesRepo.resolverPackingPorTexto(texto, ids))
+          if (!acotado.packing && acotado.ambiguos.length === 0) {
+            // Ningún coincidente está asociado (FAS-PDN-QA-R2-003).
+            const aQuien = prod.determinado ? `al productor${prod.nombre ? ` ${prod.nombre}` : ''}` : 'a los productores de la Recepción'
+            agregar(
+              `${prefijoNoCoincide}: ${etiqueta} «${texto}» existe en el maestro (varios packings: ${r.ambiguos.join(', ')}), pero ninguno está asociado ${aQuien}. Permitidos: ${listaCorta(asociados.map((a) => ({ descripcion: a.nombre })))}.`,
+            )
+            continue
+          }
+          r = acotado
+        }
         if (r.ambiguos.length > 0) {
           agregar(`Revisar: ${etiqueta} «${texto}» corresponde a varios packings (${r.ambiguos.join(', ')}): elija el packing en la celda.`)
           continue
         }
+        if (!r.packing) {
+          agregar(`No existe en el maestro: ${etiqueta} «${texto}».`)
+          continue
+        }
+        if (asociados && !asociados.some((a) => a.id === r.packing!.id)) {
+          const aQuien = prod.determinado ? `al productor${prod.nombre ? ` ${prod.nombre}` : ''}` : 'a los productores de la Recepción'
+          agregar(
+            `${prefijoNoCoincide}: ${etiqueta} «${texto}» (${r.packing.descripcion}) existe en el maestro, pero no está asociado ${aQuien}. Permitidos: ${listaCorta(asociados.map((a) => ({ descripcion: a.nombre })))}.`,
+          )
+          continue
+        }
+        if (asociados && !prod.determinado) {
+          agregar(`Revisar: ${etiqueta} «${texto}» corresponde a «${r.packing.descripcion}» (${r.packing.codigo}), pero no se sabe de qué productor es la fila: complete primero el Predio (CSG) de la fila para validar el packing.`)
+          continue
+        }
+        agregar(`Revisar: ${etiqueta} «${texto}» corresponde a «${r.packing.descripcion}» (${r.packing.codigo}): elíjalo en la celda.`)
+        continue
       }
 
       let idEspecie: number | null = null

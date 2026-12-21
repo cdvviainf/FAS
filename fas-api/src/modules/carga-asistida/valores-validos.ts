@@ -17,7 +17,7 @@ import * as repo from './carga-asistida.repository.js'
 //   pares de las Inspecciones de Compra o de los Instructivos de Embalaje de la
 //   OC; en PROCESO, de los Instructivos (repo.getNotasPermitidasDeReferencia).
 //   Si la referencia no define ninguna, maestros completos (como antes).
-// - Packings: maestros completos.
+// - Packings: los asociados a los productores esperados, o maestros completos.
 
 const MAX_VALORES = 5000
 
@@ -97,8 +97,10 @@ export async function armarValoresValidos(ref: {
   )
   listas.push(lista('NOTA_CALIDAD', notas.notasCalidad.length > 0 ? notas.notasCalidad : maestros.notasCalidad))
   listas.push(lista('NOTA_CONDICION', notas.notasCondicion.length > 0 ? notas.notasCondicion : maestros.notasCondicion))
-  // Packings del Productor (2026-12-17): si los productores esperados tienen
-  // packings asociados, solo esos; si no, todos los activos.
+  // Packings del Productor (2026-12-17): si TODOS los productores esperados
+  // tienen packings asociados, solo esos; si alguno no tiene, todos los activos
+  // (sin asociados = cualquiera). Un packing existente fuera de la lista llega
+  // a clasificar-no-reconocidos, que dice "existe pero no está asociado".
   listas.push(lista('PACKING', packingsProductor.length > 0 ? packingsProductor : maestros.packings))
 
   if (referencia && referencia.lineas.length > 0) {

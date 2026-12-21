@@ -14,6 +14,7 @@ import {
 } from '../../src/modules/productores/packings/packings.service.js'
 import { getPackingsParaFormatoBase } from '../../src/modules/compras/recepciones/recepciones.repository.js'
 import { armarValoresValidos } from '../../src/modules/carga-asistida/valores-validos.js'
+import { getPackingsDeProductores } from '../../src/modules/carga-asistida/carga-asistida.repository.js'
 
 const databaseName = new URL(process.env.DATABASE_URL ?? '').pathname.slice(1)
 if (databaseName !== 'fas_test') {
@@ -213,6 +214,26 @@ describe('RUT canónico y Packings del Productor', () => {
       // este contrato ({ acotado: true, una opción }) cubre esa rama del servicio.
       valores = await armarValoresValidos({ ordenCompraId: null, instructivoIds: [], productorIds: [productor.id] })
       expect(valores.find((v) => v.campo === 'PACKING')?.valores.map((v) => v.codigo)).toEqual(['PACK-A'])
+    })
+  })
+
+  it('carga asistida une asociados solo si todos los productores tienen packings', async () => {
+    const { empresa, chile } = await fixtures()
+    await enEmpresa(empresa.id, async () => {
+      const productorA = await crearEntidad(payload(chile.id, 'PROD-A', ['PRODUCTOR']), 'test')
+      const productorB = await crearEntidad(payload(chile.id, 'PROD-B', ['PRODUCTOR'], { identificador: '11111111-1' }), 'test')
+      const packingA = await crearEntidad(payload(chile.id, 'PACK-A', ['PACKING'], {
+        identificador: undefined, giro: undefined, csp: 'CSP-A', nombreSag: 'SAG A',
+      }), 'test')
+      const packingB = await crearEntidad(payload(chile.id, 'PACK-B', ['PACKING'], {
+        identificador: undefined, giro: undefined, csp: 'CSP-B', nombreSag: 'SAG B',
+      }), 'test')
+
+      await agregarPacking(productorA.id, { packingId: packingA.id }, 'test')
+      expect(await getPackingsDeProductores([productorA.id, productorB.id])).toEqual([])
+
+      await agregarPacking(productorB.id, { packingId: packingB.id }, 'test')
+      expect((await getPackingsDeProductores([productorA.id, productorB.id])).map((p) => p.codigo)).toEqual(['PACK-A', 'PACK-B'])
     })
   })
 })

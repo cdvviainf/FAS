@@ -298,9 +298,13 @@ export async function getPackingsDeProductores(productorIds: number[]) {
       eliminadoEn: null,
       packing: { eliminadoEn: null, activo: true, tipos: { has: 'PACKING' } },
     },
-    select: { packing: { select: BASICO } },
+    select: { productorId: true, packing: { select: BASICO } },
     orderBy: { packing: { codigo: 'asc' } },
   })
+  // Si algún productor esperado no tiene asociados, para él vale cualquier
+  // Packing (2026-12-18): no se acota (lista vacía = maestros completos).
+  const conAsociados = new Set(filas.map((f) => f.productorId))
+  if (productorIds.some((id) => !conAsociados.has(id))) return []
   const vistos = new Set<number>()
   return filas.map((f) => f.packing).filter((p) => (vistos.has(p.id) ? false : (vistos.add(p.id), true)))
 }

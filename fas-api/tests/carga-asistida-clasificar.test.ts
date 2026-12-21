@@ -9,6 +9,7 @@ const variedades = [
   { id: 11, codigo: 'SAN', descripcion: 'Santina', especieId: 1 },
 ]
 const resolucionesPacking = new Map<string, { packing: { id: number; codigo: string; descripcion: string } | null; ambiguos: string[] }>()
+const packingsPorProductor = new Map<number, { id: number; nombre: string }[]>()
 
 vi.mock('../src/modules/compras/recepciones/recepciones.repository.js', () => {
   const porTexto = <T extends { codigo: string; descripcion: string }>(xs: T[], t: string) =>
@@ -22,11 +23,16 @@ vi.mock('../src/modules/compras/recepciones/recepciones.repository.js', () => {
     findEtiquetaByTexto: vi.fn(async () => null),
     findNotaCalidadByTexto: vi.fn(async () => null),
     findNotaCondicionByTexto: vi.fn(async () => null),
-    resolverPackingPorTexto: vi.fn(async (t: string) => resolucionesPacking.get(t) ?? { packing: null, ambiguos: [] }),
+    resolverPackingPorTexto: vi.fn(async (t: string, ids?: number[]) =>
+      resolucionesPacking.get(`${t}|${ids?.join(',') ?? '*'}`) ?? resolucionesPacking.get(t) ?? { packing: null, ambiguos: [] }),
+    getPackingsAsociadosPorProductor: vi.fn(async (ids: number[]) =>
+      new Map(ids.map((id) => [id, packingsPorProductor.get(id) ?? []]))),
     findProductorYPredioByTexto: vi.fn(async (t: string) =>
-      t === '999'
-        ? { productor: { id: 77, descripcion: 'Otro Productor' }, predio: { codigoCsg: '999', nombreCsg: 'Fundo Otro', descripcion: null }, ambiguos: [] }
-        : null,
+      t === 'CSG-5'
+        ? { productor: { id: 5, descripcion: 'Productor Cinco' }, predio: { codigoCsg: 'CSG-5', nombreCsg: 'Fundo Cinco', descripcion: null }, ambiguos: [] }
+        : t === '999'
+          ? { productor: { id: 77, descripcion: 'Otro Productor' }, predio: { codigoCsg: '999', nombreCsg: 'Fundo Otro', descripcion: null }, ambiguos: [] }
+          : null,
     ),
   }
 })
@@ -68,6 +74,7 @@ describe('clasificarNoReconocidos', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resolucionesPacking.clear()
+    packingsPorProductor.clear()
   })
 
   it('PACKING ambiguo informa candidatos sin emitir el mensaje genérico "elíjalo"', async () => {
@@ -114,6 +121,111 @@ describe('clasificarNoReconocidos', () => {
 
     expect(errores).toHaveLength(1)
     expect(errores[0]!.mensaje).toBe('No existe en el maestro: Packing «PACK-X».')
+  })
+
+  it('PACKING asociado al productor determinado sigue el flujo correcto', async () => {
+    packingsPorProductor.set(5, [{ id: 31, nombre: 'Packing Norte' }])
+    resolucionesPacking.set('PACK-01', { packing: { id: 31, codigo: 'PACK-01', descripcion: 'Packing Norte' }, ambiguos: [] })
+
+    const { errores } = await clasificarNoReconocidos(
+      [fila(0, { PRODUCTOR: 'CSG-5', PACKING: null })],
+      new Map([[0, { PACKING: 'PACK-01' }]]),
+      { referencia: referenciaOc, productoresEsperados: [5] },
+    )
+
+    expect(errores[0]!.mensaje).toBe('Revisar: Packing «PACK-01» corresponde a «Packing Norte» (PACK-01): elíjalo en la celda.')
+  })
+
+  it('PACKING no asociado al productor determinado informa productor y permitidos', async () => {
+    packingsPorProductor.set(5, [{ id: 31, nombre: 'Packing Norte' }])
+    resolucionesPacking.set('PACK-02', { packing: { id: 32, codigo: 'PACK-02', descripcion: 'Packing Sur' }, ambiguos: [] })
+
+    const { errores } = await clasificarNoReconocidos(
+      [fila(0, { PRODUCTOR: 'CSG-5', PACKING: null })],
+      new Map([[0, { PACKING: 'PACK-02' }]]),
+      { referencia: referenciaOc, productoresEsperados: [5] },
+    )
+
+    expect(errores[0]!.mensaje).toBe('No coincide con la OC OC-2026-0012: Packing «PACK-02» (Packing Sur) existe en el maestro, pero no está asociado al productor Productor Cinco. Permitidos: Packing Norte.')
+  })
+
+  it('productor sin asociaciones acepta cualquier PACKING del maestro', async () => {
+    resolucionesPacking.set('PACK-02', { packing: { id: 32, codigo: 'PACK-02', descripcion: 'Packing Sur' }, ambiguos: [] })
+
+    const { errores } = await clasificarNoReconocidos(
+      [fila(0, { PACKING: null })],
+      new Map([[0, { PACKING: 'PACK-02' }]]),
+      { referencia: referenciaOc, productoresEsperados: [5] },
+    )
+
+    expect(errores[0]!.mensaje).toBe('Revisar: Packing «PACK-02» corresponde a «Packing Sur» (PACK-02): elíjalo en la celda.')
+  })
+
+  it('productor indeterminado rechaza PACKING fuera de la unión de los esperados', async () => {
+    packingsPorProductor.set(5, [{ id: 31, nombre: 'Packing Norte' }])
+    packingsPorProductor.set(6, [{ id: 32, nombre: 'Packing Sur' }])
+    resolucionesPacking.set('PACK-03', { packing: { id: 33, codigo: 'PACK-03', descripcion: 'Packing Este' }, ambiguos: [] })
+
+    const { errores } = await clasificarNoReconocidos(
+      [fila(0, { PACKING: null })],
+      new Map([[0, { PACKING: 'PACK-03' }]]),
+      { referencia: referenciaOc, productoresEsperados: [5, 6] },
+    )
+
+    expect(errores[0]!.mensaje).toContain('no está asociado a los productores de la Recepción. Permitidos: Packing Norte, Packing Sur.')
+  })
+
+  it('productor indeterminado pide completar el CSG si el PACKING está en la unión', async () => {
+    packingsPorProductor.set(5, [{ id: 31, nombre: 'Packing Norte' }])
+    packingsPorProductor.set(6, [{ id: 32, nombre: 'Packing Sur' }])
+    resolucionesPacking.set('PACK-01', { packing: { id: 31, codigo: 'PACK-01', descripcion: 'Packing Norte' }, ambiguos: [] })
+
+    const { errores } = await clasificarNoReconocidos(
+      [fila(0, { PACKING: null })],
+      new Map([[0, { PACKING: 'PACK-01' }]]),
+      { referencia: referenciaOc, productoresEsperados: [5, 6] },
+    )
+
+    expect(errores[0]!.mensaje).toContain('complete primero el Predio (CSG) de la fila')
+  })
+
+  it('CSP repetido se desempata si hay un solo candidato asociado', async () => {
+    packingsPorProductor.set(5, [{ id: 31, nombre: 'Packing Norte' }])
+    resolucionesPacking.set('CSP-DUP', { packing: null, ambiguos: ['PACK-01 - Packing Norte', 'PACK-02 - Packing Sur'] })
+    resolucionesPacking.set('CSP-DUP|31', { packing: { id: 31, codigo: 'PACK-01', descripcion: 'Packing Norte' }, ambiguos: [] })
+
+    const { errores } = await clasificarNoReconocidos(
+      [fila(0, { PACKING: null })], new Map([[0, { PACKING: 'CSP-DUP' }]]),
+      { referencia: referenciaOc, productoresEsperados: [5] },
+    )
+
+    expect(errores[0]!.mensaje).toContain('corresponde a «Packing Norte» (PACK-01): elíjalo en la celda')
+  })
+
+  it('CSP repetido sigue ambiguo si quedan varios candidatos asociados', async () => {
+    packingsPorProductor.set(5, [{ id: 31, nombre: 'Packing Norte' }, { id: 32, nombre: 'Packing Sur' }])
+    resolucionesPacking.set('CSP-DUP', { packing: null, ambiguos: ['PACK-01 - Packing Norte', 'PACK-02 - Packing Sur'] })
+    resolucionesPacking.set('CSP-DUP|31,32', { packing: null, ambiguos: ['PACK-01 - Packing Norte', 'PACK-02 - Packing Sur'] })
+
+    const { errores } = await clasificarNoReconocidos(
+      [fila(0, { PACKING: null })], new Map([[0, { PACKING: 'CSP-DUP' }]]),
+      { referencia: referenciaOc, productoresEsperados: [5] },
+    )
+
+    expect(errores[0]!.mensaje).toContain('corresponde a varios packings (PACK-01 - Packing Norte, PACK-02 - Packing Sur)')
+  })
+
+  it('CSP repetido sin candidatos asociados informa R2-003 y los permitidos', async () => {
+    packingsPorProductor.set(5, [{ id: 33, nombre: 'Packing Este' }])
+    resolucionesPacking.set('CSP-DUP', { packing: null, ambiguos: ['PACK-01 - Packing Norte', 'PACK-02 - Packing Sur'] })
+    resolucionesPacking.set('CSP-DUP|33', { packing: null, ambiguos: [] })
+
+    const { errores } = await clasificarNoReconocidos(
+      [fila(0, { PRODUCTOR: 'CSG-5', PACKING: null })], new Map([[0, { PACKING: 'CSP-DUP' }]]),
+      { referencia: referenciaOc, productoresEsperados: [5] },
+    )
+
+    expect(errores[0]!.mensaje).toBe('No coincide con la OC OC-2026-0012: Packing «CSP-DUP» existe en el maestro (varios packings: PACK-01 - Packing Norte, PACK-02 - Packing Sur), pero ninguno está asociado al productor Productor Cinco. Permitidos: Packing Este.')
   })
 
   it('distingue "no coincide con la OC" de "no existe en el maestro" y de "revisar"', async () => {
