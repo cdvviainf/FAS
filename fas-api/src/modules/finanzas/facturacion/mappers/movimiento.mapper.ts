@@ -29,10 +29,10 @@ export interface MovimientoParaDteMapeo {
 function buildTransporte(t: MovimientoParaDteMapeo['transporte']): Record<string, unknown> | undefined {
   if (!t.placaCamion && !t.choferRut && !t.transportistaRut) return undefined
   return {
+    // Solo tags del XSD del SII (ver embarque-guia-despacho.mapper.ts): sin
+    // NombreTrans ni patente de remolque, que no existen en el XML del DTE.
     ...(t.placaCamion ? { Patente: t.placaCamion } : {}),
-    ...(t.placaRemolque ? { PatenteDest: t.placaRemolque } : {}),
     ...(t.transportistaRut ? { RUTTrans: t.transportistaRut } : {}),
-    ...(t.transportistaRazonSocial ? { NombreTrans: t.transportistaRazonSocial } : {}),
     ...(t.choferRut || t.choferNombre
       ? {
           Chofer: {
@@ -51,7 +51,7 @@ export function mapMovimientoAGuiaDespachoTemporal(data: MovimientoParaDteMapeo)
       IdDoc: { TipoDTE: 52, IndTraslado: data.indTrasladoSii },
       Emisor: {
         RUTEmisor: data.emisor.rut,
-        ...(data.emisor.giro ? { GiroEmisor: data.emisor.giro } : {}),
+        ...(data.emisor.giro ? { GiroEmis: data.emisor.giro } : {}),
         ...(data.emisor.direccion ? { DirOrigen: data.emisor.direccion } : {}),
         ...(data.emisor.comuna ? { CmnaOrigen: data.emisor.comuna } : {}),
       },

@@ -93,13 +93,13 @@ function buildTransporte(
   const hayTransporte = t.patenteCamion || t.choferRut || t.transportistaRut
   const hayDestino = destino.direccion || destino.comuna
   if (!hayTransporte && !hayDestino) return undefined
+  // Solo tags del XSD del SII, en su orden (Patente, RUTTrans, Chofer, DirDest,
+  // CmnaDest). Un tag inexistente hace fallar el timbrado DESPUÉS de reservar el
+  // folio, y LibreDTE lo salta (folio 4702, 2026-12-22): NO agregar NombreTrans
+  // (razón social del transportista) ni el remolque — no existen en el XML del DTE.
   return {
     ...(t.patenteCamion ? { Patente: t.patenteCamion } : {}),
     ...(t.transportistaRut ? { RUTTrans: t.transportistaRut } : {}),
-    ...(t.transportistaRazonSocial ? { NombreTrans: t.transportistaRazonSocial } : {}),
-    ...(destino.direccion ? { DirDest: destino.direccion } : {}),
-    ...(destino.comuna ? { CmnaDest: destino.comuna } : {}),
-    ...(t.patenteRemolque ? { Remolque: { Patente: t.patenteRemolque } } : {}),
     ...(t.choferRut || t.choferNombre
       ? {
           Chofer: {
@@ -108,6 +108,8 @@ function buildTransporte(
           },
         }
       : {}),
+    ...(destino.direccion ? { DirDest: destino.direccion } : {}),
+    ...(destino.comuna ? { CmnaDest: destino.comuna } : {}),
   }
 }
 
@@ -125,7 +127,8 @@ export function mapEmbarqueAGuiaDespacho(data: EmbarqueGuiaDespachoMapeo): Libre
       IdDoc: { TipoDTE: 52, IndTraslado: data.indTraslado, FchEmis: data.fechaEmision },
       Emisor: {
         RUTEmisor: data.emisor.rut,
-        ...(data.emisor.giro ? { GiroEmisor: data.emisor.giro } : {}),
+        // Tag del DTE = GiroEmis (GiroEmisor es solo de Boleta; fuera de lugar → folio saltado).
+        ...(data.emisor.giro ? { GiroEmis: data.emisor.giro } : {}),
         // Origen de la mercadería (Planta) — editable; si no vino, cae a la
         // dirección por defecto de la empresa emisora.
         ...(data.origen.direccion ?? data.emisor.direccion

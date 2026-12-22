@@ -176,7 +176,17 @@ export async function generarDteReal(input: GenerarDteRealInput) {
     { getXML: '1' },
   )
   if (!resultado.ok) {
-    return repo.marcarErrorGenerar(doc.id, resultado.error ?? 'LibreDTE no pudo timbrar el DTE', input.creadoPor)
+    const error = resultado.error ?? 'LibreDTE no pudo timbrar el DTE'
+    // Error de estructura del XML: LibreDTE ya reservó y SALTÓ el folio. Reintentar
+    // sobre el MISMO temporal repite el error y salta otro folio (lo advierte la
+    // propia respuesta). Se marca ERROR para obligar a re-emitir el borrador con
+    // el payload corregido antes de volver a firmar — excepción a la política
+    // F1-A03 (reusar temporal), que sigue vigente para el resto de los errores.
+    if (esFolioSaltado(error)) {
+      logger.error({ documentoDteId: doc.id, tipoDte: input.tipoDte, error: error.slice(0, 500) }, 'DTE: folio saltado al timbrar — se exige re-emitir el borrador')
+      return repo.marcarError(doc.id, error, input.creadoPor)
+    }
+    return repo.marcarErrorGenerar(doc.id, error, input.creadoPor)
   }
   const folio = extraerFolio(resultado.data)
   if (folio == null) {
@@ -204,6 +214,12 @@ export async function generarDteReal(input: GenerarDteRealInput) {
     }
   }
   return generado
+}
+
+// LibreDTE: "...el folio 4702 fue saltado, por lo que quedará sin usar y debe ser
+// anulado en el SII...". Ese folio hay que anularlo a mano en el SII.
+export function esFolioSaltado(error: string): boolean {
+  return /fue saltado|folios? saltados?/i.test(error)
 }
 
 // Orígenes con seguimiento SII propio (estado ENVIADA_SII en su tabla).
