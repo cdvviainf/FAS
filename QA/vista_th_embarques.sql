@@ -59,6 +59,15 @@
 -- predios vigentes del productor (distintas, unidas por " / ").
 -- Las columnas no cambian de posición ni de tipo.
 
+-- 2026-12-23: pesos de la fruta, AL FINAL (mismo criterio que la Guía de
+-- Despacho y el bloque Aduana: cajas × kgNetoEnvase / kgBrutoEnvase del artículo
+-- de embalaje de la línea de pallet):
+--   peso_neto_unitario / peso_bruto_unitario  kg por caja (promedio ponderado por
+--                       cajas: si la fila junta embalajes distintos, total / cajas)
+--   peso_neto_total    / peso_bruto_total     kg de la fila
+-- Artículos sin peso cargado no suman (fila con todos sin peso → NULL).
+-- La agrupación de `lineas` no cambia (no se abre por embalaje).
+
 DROP VIEW IF EXISTS public.th_embarques;
 
 CREATE VIEW public.th_embarques
@@ -100,7 +109,13 @@ CREATE VIEW public.th_embarques
             prod.codigo AS productor_codigo,
             prod.identificador AS productor_rut,
             COALESCE(prod."razonSocial", prod.descripcion) AS productor_razon_social,
-            pl."fechaEmbalaje"::date AS fecha_embalaje
+            pl."fechaEmbalaje"::date AS fecha_embalaje,
+            round(sum(pl.cajas::numeric * art."kgNetoEnvase"), 2) AS peso_neto_total,
+            round(sum(pl.cajas::numeric * art."kgBrutoEnvase"), 2) AS peso_bruto_total,
+            round(sum(pl.cajas::numeric * art."kgNetoEnvase")
+                  / NULLIF(sum(pl.cajas) FILTER (WHERE art."kgNetoEnvase" IS NOT NULL), 0), 3) AS peso_neto_unitario,
+            round(sum(pl.cajas::numeric * art."kgBrutoEnvase")
+                  / NULLIF(sum(pl.cajas) FILTER (WHERE art."kgBrutoEnvase" IS NOT NULL), 0), 3) AS peso_bruto_unitario
            FROM pallets p
              JOIN pallet_lineas pl ON pl."palletId" = p.id AND pl."eliminadoEn" IS NULL
              JOIN pallet_tot pt ON pt."palletId" = p.id
@@ -108,6 +123,7 @@ CREATE VIEW public.th_embarques
              JOIN variedades var ON var.id = pl."variedadId"
              JOIN categorias cat ON cat.id = pl."categoriaId"
              JOIN calibres cal ON cal.id = pl."calibreId"
+             LEFT JOIN articulos art ON art.id = pl."articuloId"
              LEFT JOIN predios pre ON pre.id = pl."predioId"
              LEFT JOIN entidades pck ON pck.id = pl."packingId"
              LEFT JOIN recepciones rec ON rec."empresaId" = p."empresaId" AND rec.id = p."recepcionId"
@@ -273,7 +289,12 @@ CREATE VIEW public.th_embarques
     lin.productor_rut,
     lin.productor_razon_social,
     -- 2026-11-30
-    lin.fecha_embalaje
+    lin.fecha_embalaje,
+    -- 2026-12-23
+    lin.peso_neto_unitario,
+    lin.peso_bruto_unitario,
+    lin.peso_neto_total,
+    lin.peso_bruto_total
    FROM lineas lin
      JOIN embarques e ON e.id = lin."embarqueId" AND e."empresaId" = lin."empresaId"
      JOIN notas_venta nv ON nv."empresaId" = e."empresaId" AND nv.id = e."notaVentaId"
