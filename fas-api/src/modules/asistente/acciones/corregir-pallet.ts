@@ -4,6 +4,7 @@ import { BusinessError, ConflictError, NotFoundError, ValidationError } from '..
 import * as stockService from '../../operaciones/stock/stock.service.js'
 import type { LoteEditarInput } from '../../operaciones/stock/stock.types.js'
 import * as recepcionesRepo from '../../compras/recepciones/recepciones.repository.js'
+import * as stockRepo from '../../operaciones/stock/stock.repository.js'
 import * as repo from '../asistente.repository.js'
 import type { AccionAsistente, ContextoAccion } from '../asistente.types.js'
 
@@ -24,6 +25,9 @@ import type { AccionAsistente, ContextoAccion } from '../asistente.types.js'
 // - El valor se resuelve con las mismas búsquedas del motor de Recepción
 //   (`find*ByTexto`, código o descripción); sin coincidencia → CONFIRMAR_VALOR
 //   con alternativas.
+// - Folio (2026-12-23): `numeroPallet` solo busca el pallet; el folio nuevo va
+//   en `valorNuevo` (sin espacios). Igual al actual → se vuelve a preguntar;
+//   repetido en otro pallet vigente de la temporada → ERROR recuperable.
 // - `ejecutar` relee el pallet y cambia SOLO ese dato sobre el estado actual; si
 //   el dato cambió desde la propuesta, no se aplica.
 
@@ -39,6 +43,7 @@ export const CAMPOS = {
   notaCalidad: { etiqueta: 'Nota de calidad', linea: false, femenino: true },
   notaCondicion: { etiqueta: 'Nota de condición', linea: false, femenino: true },
   completo: { etiqueta: 'Pallet completo', linea: false, femenino: false },
+  folio: { etiqueta: 'Folio', linea: false, femenino: false },
 } as const
 export type Campo = keyof typeof CAMPOS
 const esCampo = (v: string): v is Campo => Object.hasOwn(CAMPOS, v)
@@ -52,6 +57,7 @@ const concordar = (c: Campo, masculino: string) => (CAMPOS[c].femenino ? masculi
 function yaTiene(c: Campo, actual: string): string {
   if (c === 'cajas') return `El pallet ya tiene ${actual} cajas.`
   if (c === 'completo') return `El pallet ya está marcado como ${actual === 'Sí' ? 'completo' : 'incompleto'}.`
+  if (c === 'folio') return `El pallet ya tiene el folio ${actual}.`
   const nombre = conArticulo(c)
   return `${nombre[0].toUpperCase()}${nombre.slice(1)} del pallet ya es ${actual}.`
 }
@@ -62,9 +68,10 @@ const DESCRIPCION_CAMPO =
   'Dato a corregir. calibre = Calibre; cajas = Cajas (cantidad); variedad = Variedad; ' +
   'categoria = Categoría de la fruta (p. ej. CAT 1, Extra); etiqueta = Etiqueta (marca); ' +
   'articulo = Embalaje / artículo; notaCalidad = Nota de calidad ("calidad", "nota", valores tipo A/B/C); ' +
-  'notaCondicion = Nota de condición ("condición"); completo = Pallet completo (sí/no).'
+  'notaCondicion = Nota de condición ("condición"); completo = Pallet completo (sí/no); ' +
+  'folio = Folio o número del pallet ("folio", "número de pallet", "N° pallet").'
 
-type Valor = { valor: number | boolean | null; texto: string }
+type Valor = { valor: number | boolean | string | null; texto: string }
 
 type Propuesta = {
   numeroPallet?: string
@@ -112,6 +119,8 @@ async function valorActual(lote: Lote, linea: Linea | null, campo: Campo): Promi
       return { valor: linea!.cajas, texto: String(linea!.cajas) }
     case 'completo':
       return { valor: lote.completo, texto: lote.completo ? 'Sí' : 'No' }
+    case 'folio':
+      return { valor: lote.numeroPallet, texto: lote.numeroPallet }
     case 'notaCalidad':
       return { valor: lote.notaCalidadId, texto: lote.notaCalidadId == null ? 'Sin nota' : await describir('notaCalidad', lote.notaCalidadId) }
     case 'notaCondicion':
@@ -161,6 +170,10 @@ async function resolver(campo: Campo, valor: string, linea: Linea | null): Promi
     }
     case 'completo':
       return SI.test(t) ? { valor: true, texto: 'Sí' } : NO.test(t) ? { valor: false, texto: 'No' } : null
+    case 'folio': {
+      const folio = t.replace(/\s+/g, '')
+      return folio.length <= 50 ? { valor: folio, texto: folio } : null
+    }
     case 'calibre':
       return de(await recepcionesRepo.findCalibreByTexto(linea!.especieId, t))
     case 'variedad':
@@ -223,6 +236,7 @@ async function pedirValor(campo: Campo, linea: Linea | null): Promise<Faltante> 
     }
   }
   if (campo === 'cajas') return { tipo: 'TEXTO_LIBRE', clave: 'valorNuevo', pregunta: '¿Cuántas cajas tiene?', tipoValor: 'NUMERO' }
+  if (campo === 'folio') return { tipo: 'TEXTO_LIBRE', clave: 'valorNuevo', pregunta: '¿Cuál es el folio nuevo?', tipoValor: 'TEXTO' }
   const opciones = await opcionesValor(campo, linea)
   if (opciones && opciones.length > 0 && opciones.length <= 100) {
     const sinNota = campo === 'notaCalidad' || campo === 'notaCondicion' ? [{ valor: 'sin nota', etiqueta: 'Sin nota' }] : []
@@ -246,7 +260,9 @@ async function confirmarValor(campo: Campo, leido: string, linea: Linea | null):
     pregunta:
       campo === 'cajas'
         ? `«${leido}» no es una cantidad de cajas válida. ¿Cuántas cajas tiene?`
-        : `No encontré «${leido}» como ${nombre} ${valido} para este pallet. ¿Cuál es?`,
+        : campo === 'folio'
+          ? `«${leido}» no es un folio válido (hasta 50 caracteres). ¿Cuál es el folio nuevo?`
+          : `No encontré «${leido}» como ${nombre} ${valido} para este pallet. ¿Cuál es?`,
     valorLeido: leido.slice(0, 500),
     ...(opciones.length > 0 ? { alternativas: opciones.slice(0, 50).map((o) => o.codigo) } : {}),
     tipoValor: campo === 'cajas' ? 'NUMERO' : 'TEXTO',
@@ -258,6 +274,12 @@ async function confirmarValor(campo: Campo, leido: string, linea: Linea | null):
 function faltan(p: Propuesta, faltante: Faltante, mensaje?: string): Paso {
   p.faltante = faltante
   return { estado: 'FALTAN_DATOS', cuerpo: { estado: 'FALTAN_DATOS', faltante, ...(mensaje ? { mensaje } : {}) } }
+}
+
+/** Error recuperable: se informa y se repite la misma pregunta. */
+function recuperable(p: Propuesta, faltante: Faltante, code: string, message: string): Paso {
+  p.faltante = faltante
+  return { estado: 'FALTAN_DATOS', cuerpo: { estado: 'ERROR', error: { code, message }, faltante } }
 }
 
 function terminalError(code: string, message: string): Paso {
@@ -363,6 +385,11 @@ async function avanzar(ctx: ContextoAccion, p: Propuesta): Promise<Paso> {
     p.nuevo = undefined
     return faltan(p, await pedirValor(p.campo, linea), yaTiene(p.campo, actual))
   }
+  if (p.campo === 'folio' && (await stockRepo.existeOtroPalletConFolio(lote.id, p.nuevo.texto, lote.temporadaId))) {
+    const folio = p.nuevo.texto
+    p.nuevo = undefined
+    return recuperable(p, await pedirValor(p.campo, linea), 'FOLIO_REPETIDO', `El folio ${folio} ya lo tiene otro pallet de la temporada.`)
+  }
   p.faltante = undefined
   return { estado: 'PROPUESTA', cuerpo: { estado: 'LISTO_PARA_CONFIRMAR', resumen: resumen(p, lote, linea, false) } }
 }
@@ -424,7 +451,8 @@ export const corregirPallet: AccionAsistente = {
     titulo: 'Corregir un pallet',
     descripcion:
       'Corregir un dato de un pallet en stock: calibre, cajas, variedad, categoría de la fruta, etiqueta (marca), ' +
-      'embalaje (artículo), nota de calidad ("calidad", "nota", A/B/C), nota de condición ("condición") o si está completo. ' +
+      'embalaje (artículo), nota de calidad ("calidad", "nota", A/B/C), nota de condición ("condición"), si está completo ' +
+      'o su folio (N° de pallet). ' +
       'El pallet se indica por su N° de Pallet o por sus últimos dígitos. No elimina pallets.',
     ejemplos: [
       'dejar el pallet 176943012658 en calidad B',
@@ -432,13 +460,14 @@ export const corregirPallet: AccionAsistente = {
       'cambiar el calibre del pallet 176943012658 a XL',
       'el pallet que termina en 658 es variedad Santina',
       'la condición del pallet 176943012658 es 2',
+      'cambiar el folio del pallet 176943012658 a 176943012659',
     ],
     parametros: {
       type: 'object',
       properties: {
-        numeroPallet: { type: 'string', description: 'N° de Pallet, completo o sus últimos dígitos' },
+        numeroPallet: { type: 'string', description: 'N° de Pallet actual del pallet a corregir (para buscarlo), completo o sus últimos dígitos' },
         campo: { type: 'string', enum: Object.keys(CAMPOS), description: DESCRIPCION_CAMPO },
-        valorNuevo: { type: 'string', description: 'Valor correcto (código o descripción)' },
+        valorNuevo: { type: 'string', description: 'Valor correcto (código o descripción; para folio, el folio nuevo)' },
       },
       additionalProperties: false,
     },
@@ -617,6 +646,9 @@ async function armarInput(lote: Lote, p: Propuesta): Promise<LoteEditarInput> {
       break
     case 'completo':
       input.completo = nuevo as boolean
+      break
+    case 'folio':
+      input.numeroPallet = nuevo as string
       break
     case 'cajas':
       l!.cajas = nuevo as number

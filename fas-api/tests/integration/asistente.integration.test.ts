@@ -240,6 +240,56 @@ describe('Asistente — asistente-auth, manifiesto y stock.corregir_pallet', () 
     expect((await ejecutar(u.token, r.refSistema)).statusCode).toBe(409)
   })
 
+  it('cambia el folio, quita sus espacios y pregunta el valor nuevo cuando falta', async () => {
+    const f = await crearFixtures()
+    const u = await crearUsuario(f.empresa.id, 'TOTAL')
+
+    const sinValor = contrato(await proponer(u.token, { numeroPallet: 'P-1', campo: 'folio' }))
+    expect(sinValor).toMatchObject({
+      estado: 'FALTAN_DATOS',
+      faltante: { tipo: 'TEXTO_LIBRE', clave: 'valorNuevo', pregunta: '¿Cuál es el folio nuevo?' },
+    })
+
+    const r = contrato(await proponer(u.token, { numeroPallet: 'P-1', campo: 'folio', valorNuevo: ' P- 10 ' }))
+    expect(r.estado).toBe('LISTO_PARA_CONFIRMAR')
+    expect(r.resumen!.campos).toEqual(
+      expect.arrayContaining([
+        { etiqueta: 'Antes', valor: 'P-1' },
+        { etiqueta: 'Después', valor: 'P-10' },
+      ]),
+    )
+
+    expect(contrato(await ejecutar(u.token, r.refSistema)).estado).toBe('EJECUTADA')
+    expect((await prisma.pallet.findUniqueOrThrow({ where: { id: f.p1.id } })).numeroPallet).toBe('P-10')
+  })
+
+  it('rechaza un folio repetido y permite responder con uno libre', async () => {
+    const f = await crearFixtures()
+    const u = await crearUsuario(f.empresa.id, 'TOTAL')
+
+    let r = contrato(await proponer(u.token, { numeroPallet: 'P-1', campo: 'folio', valorNuevo: 'P-2' }))
+    expect(r).toMatchObject({
+      estado: 'ERROR',
+      error: { code: 'FOLIO_REPETIDO', message: 'El folio P-2 ya lo tiene otro pallet de la temporada.' },
+      faltante: { tipo: 'TEXTO_LIBRE', clave: 'valorNuevo' },
+    })
+
+    r = contrato(await responder(u.token, r.refSistema, { clave: 'valorNuevo', tipo: 'VALOR', valor: 'P-3' }))
+    expect(r.estado).toBe('LISTO_PARA_CONFIRMAR')
+  })
+
+  it('vuelve a pedir el folio si es igual al actual', async () => {
+    const f = await crearFixtures()
+    const u = await crearUsuario(f.empresa.id, 'TOTAL')
+
+    const r = contrato(await proponer(u.token, { numeroPallet: 'P-1', campo: 'folio', valorNuevo: 'P-1' }))
+    expect(r).toMatchObject({
+      estado: 'FALTAN_DATOS',
+      mensaje: 'El pallet ya tiene el folio P-1.',
+      faltante: { tipo: 'TEXTO_LIBRE', clave: 'valorNuevo', pregunta: '¿Cuál es el folio nuevo?' },
+    })
+  })
+
   it('pregunta lo que falta (pallet, dato, línea, valor), valida y es idempotente en responder', async () => {
     const f = await crearFixtures()
     const u = await crearUsuario(f.empresa.id, 'TOTAL')
@@ -328,10 +378,11 @@ describe('Asistente — asistente-auth, manifiesto y stock.corregir_pallet', () 
     expect(r).toMatchObject({ mensaje: 'El pallet ya tiene 80 cajas.' })
 
     const m = await llamar(u.token, 'GET', '/manifiesto')
-    const accion = (m.json() as { acciones: { nombre: string; parametros: { properties: { campo: { description: string } } } }[] }).acciones.find(
+    const accion = (m.json() as { acciones: { nombre: string; parametros: { properties: { campo: { description: string; enum: string[] } } } }[] }).acciones.find(
       (a) => a.nombre === ACCION,
     )!
     expect(accion.parametros.properties.campo.description).toContain('notaCalidad = Nota de calidad')
+    expect(accion.parametros.properties.campo.enum).toContain('folio')
   })
 
   it('no aplica si el dato cambió desde la propuesta; descartar cierra la propuesta; solo el creador la ve', async () => {

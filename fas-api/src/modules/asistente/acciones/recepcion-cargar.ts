@@ -47,7 +47,8 @@ const ESPERA_MAXIMA_EXTRACCION_MS = 10 * 60_000
 const CRITICOS = ['NUMERO_PALLET', 'CAJAS'] as const
 
 type Confianza = 'ALTA' | 'MEDIA' | 'BAJA'
-type Meta = { confianza: Confianza; fuente: string; leido?: string }
+// `candidatos`: códigos que DataNorm propone cuando no pudo fijar la celda.
+type Meta = { confianza: Confianza; fuente: string; leido?: string; candidatos?: string[] }
 type Fila = { origen: number | null; valores: Record<string, ValorFinal>; meta: Record<string, Meta> }
 
 type Cabecera = {
@@ -240,11 +241,21 @@ async function resolverCabecera(ctx: ContextoAccion, p: Propuesta, filas: Fila[]
           pregunta: `Hay varios productores que coinciden con «${c.productorTexto}». ¿Cuál es?`,
           opciones: encontrados.map(opcionEntidad),
         })
-      } else aviso = `No encontré el productor «${c.productorTexto}».`
+      } else {
+        // Sin coincidencia como productor: se prueba como CSG ("88333").
+        const duenos = await repo.productoresDeCsgs([c.productorTexto.trim()])
+        if (duenos.length === 1) {
+          const [e] = await repo.getEntidades(duenos)
+          if (e) fijarProductor(c, e)
+        }
+        if (c.productorId == null) aviso = `No encontré el productor «${c.productorTexto}».`
+      }
       c.productorTexto = undefined
     }
     if (c.productorId == null) {
-      const csgs = [...new Set(filas.map((f) => textoCelda(f.valores.PRODUCTOR)).filter(Boolean))]
+      // Celda sin código con un único candidato de DataNorm → ese candidato.
+      const csgDe = (f: Fila) => textoCelda(f.valores.PRODUCTOR) || (f.meta.PRODUCTOR?.candidatos?.length === 1 ? f.meta.PRODUCTOR.candidatos[0]! : '')
+      const csgs = [...new Set(filas.map(csgDe).filter(Boolean))]
       const duenos = await repo.productoresDeCsgs(csgs)
       if (duenos.length === 1) {
         const [e] = await repo.getEntidades(duenos)
@@ -252,7 +263,7 @@ async function resolverCabecera(ctx: ContextoAccion, p: Propuesta, filas: Fila[]
       }
     }
     if (c.productorId == null) {
-      return faltan(p, { tipo: 'TEXTO_LIBRE', clave: 'productor', pregunta: '¿De qué productor es esta recepción?', tipoValor: 'TEXTO' }, aviso)
+      return faltan(p, { tipo: 'TEXTO_LIBRE', clave: 'productor', pregunta: '¿De qué productor es esta recepción? (nombre, RUT o CSG)', tipoValor: 'TEXTO' }, aviso)
     }
   }
   if (!c.productorCodigo) {
@@ -682,7 +693,12 @@ function desdeExtraccion(p: Propuesta, ext: Extraccion) {
     for (const campo of CAMPOS_RECEPCION) {
       const celda = celdas[campo]
       valores[campo] = celda?.valor ?? null
-      meta[campo] = { confianza: celda?.confianza ?? 'ALTA', fuente: celda?.fuente ?? 'ARCHIVO', ...(celda?.textoOriginal ? { leido: celda.textoOriginal } : {}) }
+      meta[campo] = {
+        confianza: celda?.confianza ?? 'ALTA',
+        fuente: celda?.fuente ?? 'ARCHIVO',
+        ...(celda?.textoOriginal ? { leido: celda.textoOriginal } : {}),
+        ...(celda?.candidatos?.length ? { candidatos: celda.candidatos.map((x) => x.codigo) } : {}),
+      }
     }
     return { origen, valores, meta }
   })

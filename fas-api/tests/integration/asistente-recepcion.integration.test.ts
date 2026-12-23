@@ -29,7 +29,13 @@ const ACCION = 'recepcion.cargar'
 
 // ─── DataNorm falso ──────────────────────────────────────────────────────────
 
-type Celda = { valor: string | number | boolean | null; confianza: 'ALTA' | 'MEDIA' | 'BAJA'; fuente: 'ARCHIVO' | 'IA'; textoOriginal?: string }
+type Celda = {
+  valor: string | number | boolean | null
+  confianza: 'ALTA' | 'MEDIA' | 'BAJA'
+  fuente: 'ARCHIVO' | 'IA'
+  textoOriginal?: string
+  candidatos?: { codigo: string; descripcion: string }[]
+}
 const datanorm = {
   solicitudes: [] as { solicitud: SolicitudExtraccion; archivos: string[] }[],
   feedbacks: [] as { id: number; feedback: Feedback }[],
@@ -397,6 +403,49 @@ describe('Asistente — recepcion.cargar', () => {
       feedback: { cabecera: { productor: 'PROD-01', ordenCompra: f.oc.numero, planta: 'PLANTA-01', fechaRecepcion: '2026-12-15' } },
     })
     expect(datanorm.feedbacks[0]!.feedback.filas.map((x) => x.valores.CALIBRE)).toEqual(['XL', 'XL'])
+  })
+
+  it('resuelve el productor por el candidato único de DataNorm', async () => {
+    const f = await fixtures()
+    const u = await usuario(f.emp.id)
+    const fila = filaLeida('P-CANDIDATO', alta(50))
+    fila.PRODUCTOR = {
+      valor: null,
+      confianza: 'BAJA',
+      fuente: 'IA',
+      textoOriginal: '97765',
+      candidatos: [{ codigo: '114802', descripcion: 'Fundo' }],
+    }
+    completar([fila])
+
+    const ref = (await proponer(u.token, { fecha: '2026-12-15' })).json().refSistema as string
+    const r = contrato(await estadoFinal(u.token, ref))
+
+    expect(r).toMatchObject({ estado: 'FALTAN_DATOS', faltante: { tipo: 'TEXTO_LIBRE', clave: 'planta' } })
+    expect(r.faltante?.clave).not.toBe('productor')
+  })
+
+  it('resuelve el productor por un CSG escrito en la respuesta', async () => {
+    const f = await fixtures()
+    const u = await usuario(f.emp.id)
+    const fila = filaLeida('P-CSG-RESPUESTA', alta(50))
+    fila.PRODUCTOR = { valor: '97765', confianza: 'ALTA', fuente: 'ARCHIVO' }
+    completar([fila])
+
+    const ref = (await proponer(u.token, { fecha: '2026-12-15' })).json().refSistema as string
+    let r = contrato(await estadoFinal(u.token, ref))
+    expect(r).toMatchObject({
+      estado: 'FALTAN_DATOS',
+      faltante: {
+        tipo: 'TEXTO_LIBRE',
+        clave: 'productor',
+        pregunta: '¿De qué productor es esta recepción? (nombre, RUT o CSG)',
+      },
+    })
+
+    r = contrato(await responder(u.token, ref, { clave: 'productor', tipo: 'VALOR', valor: '114802' }))
+    expect(r).toMatchObject({ estado: 'FALTAN_DATOS', faltante: { tipo: 'TEXTO_LIBRE', clave: 'planta' } })
+    expect(r.faltante?.clave).not.toBe('productor')
   })
 
   it('termina con un mensaje claro si DataNorm no pudo leer o el productor no tiene OC; descartar cierra', async () => {
