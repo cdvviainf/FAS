@@ -12,7 +12,7 @@
 import { logger } from '../../../lib/logger.js'
 import * as integracionesRepo from '../../config/integraciones/integraciones.repository.js'
 import * as repo from './tipo-cambio.repository.js'
-import { FUENTES_TIPO_CAMBIO, type TipoCambioObtenido } from './tipo-cambio.fuentes.js'
+import { FUENTES_PUBLICAS_RESPALDO, FUENTES_TIPO_CAMBIO, type TipoCambioObtenido } from './tipo-cambio.fuentes.js'
 
 export type { TipoCambioObtenido } from './tipo-cambio.fuentes.js'
 
@@ -23,16 +23,20 @@ function hoySantiagoIso() {
 
 type Fuente = { codigo: string; url: string | null }
 
+// Configuradas (en orden de prioridad) + las públicas sin credenciales que no
+// estén ya en la lista, como respaldo automático (2026-12-23).
 async function fuentesConfiguradas(): Promise<Fuente[]> {
+  let configuradas: Fuente[] = []
   try {
     const filas = await repo.getFuentesTipoCambio()
-    const conocidas = filas.filter((f) => FUENTES_TIPO_CAMBIO[f.codigo])
-    if (conocidas.length) return conocidas.map((f) => ({ codigo: f.codigo, url: f.url }))
+    configuradas = filas.filter((f) => FUENTES_TIPO_CAMBIO[f.codigo]).map((f) => ({ codigo: f.codigo, url: f.url }))
   } catch (err) {
-    // Sin contexto de empresa u otro error al leer la configuración: se cae al default.
+    // Sin contexto de empresa u otro error al leer la configuración: solo las públicas.
     logger.warn({ err: err instanceof Error ? err.message : String(err) }, 'Tipo de cambio: no se pudieron leer las fuentes configuradas')
   }
-  return [{ codigo: 'TC_MINDICADOR', url: null }]
+  const yaIncluidas = new Set(configuradas.map((f) => f.codigo))
+  const respaldo = FUENTES_PUBLICAS_RESPALDO.filter((c) => !yaIncluidas.has(c)).map((codigo) => ({ codigo, url: null }))
+  return [...configuradas, ...respaldo]
 }
 
 export async function obtenerTipoCambio(

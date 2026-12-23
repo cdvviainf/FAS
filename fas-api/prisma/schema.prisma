@@ -6524,7 +6524,7 @@ model TipoCambioHistorico {
   fechaConsulta DateTime @db.Date // fecha pedida (la del documento)
   fechaParidad  DateTime @db.Date // fecha de la paridad devuelta (día hábil <= fechaConsulta)
   valor         Decimal  @db.Decimal(14, 4)
-  fuente        String // codigo de la Integración que respondió (TC_CMF, TC_BCENTRAL, TC_MINDICADOR)
+  fuente        String // codigo de la Integración que respondió (TC_CMF, TC_BCENTRAL, TC_MINDICADOR, TC_FINDIC)
   creadoEn      DateTime @default(now())
 
   @@unique([monedaCodigo, fechaConsulta])

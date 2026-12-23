@@ -162,7 +162,7 @@ export function IntegracionFormSheet({ item, open, onOpenChange, onCreated }: In
               <p className='text-xs text-muted-foreground'>
                 Fuente de tipo de cambio. Se consultan las activas en orden de prioridad (1 primero); si una falla se pasa a la
                 siguiente. Códigos y parámetros: <strong>TC_CMF</strong> (API_KEY, sensible) · <strong>TC_BCENTRAL</strong> (USUARIO y
-                PASSWORD, sensible) · <strong>TC_MINDICADOR</strong> (sin parámetros). La URL base es opcional.
+                PASSWORD, sensible) · <strong>TC_MINDICADOR</strong> · <strong>TC_FINDIC</strong> (sin parámetros). La URL base es opcional. findic.cl y mindicador.cl se consultan igual como respaldo automático si no están configuradas.
               </p>
             </div>
           )}

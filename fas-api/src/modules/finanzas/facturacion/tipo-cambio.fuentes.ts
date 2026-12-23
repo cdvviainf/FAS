@@ -7,6 +7,7 @@
 //   TC_CMF        API_KEY (sensible)              — api.cmfchile.cl (CMF)
 //   TC_BCENTRAL   USUARIO, PASSWORD (sensible)     — si3.bcentral.cl (API SIETE)
 //   TC_MINDICADOR (sin parámetros)                 — mindicador.cl
+//   TC_FINDIC     (sin parámetros)                 — findic.cl (mismo formato que mindicador)
 // `url` de la Integración, si viene, reemplaza la URL base por defecto.
 
 export interface TipoCambioObtenido {
@@ -51,33 +52,42 @@ function ultimoHasta(obs: Array<{ fecha: string; valor: number }>, hastaIso: str
   return c ? { valor: c.valor, fecha: c.fecha } : null
 }
 
-// ─── mindicador.cl ──────────────────────────────────────────────────────────
-const MINDICADOR_SERIE: Record<string, string> = { USD: 'dolar', EUR: 'euro' }
-type SerieMindicador = { serie?: { fecha?: string; valor?: number }[] }
+// ─── mindicador.cl / findic.cl ──────────────────────────────────────────────
+// Mismo formato de API: /{serie} (últimos días) y /{serie}/{año}, ambos con
+// { serie: [{ fecha, valor }] }. findic.cl se agregó el 2026-12-23 porque
+// mindicador.cl dejó de responder (timeouts) y la Factura Nacional caía al
+// respaldo local con la paridad de días anteriores.
+const SERIE_INDICADOR: Record<string, string> = { USD: 'dolar', EUR: 'euro' }
+type SerieIndicador = { serie?: { fecha?: string; valor?: number }[] }
 
-export async function fuenteMindicador(moneda: string, fecha: Date | undefined, ctx: ContextoFuente): Promise<ResultadoFuente> {
-  const serie = MINDICADOR_SERIE[moneda]
-  if (!serie) return { error: `sin serie para ${moneda}` }
-  const base = (ctx.url || 'https://mindicador.cl/api').replace(/\/$/, '')
-  const norm = (d: SerieMindicador) =>
-    (d.serie ?? []).map((s) => ({ fecha: String(s.fecha ?? '').slice(0, 10), valor: Number(s.valor) }))
-  if (!fecha) {
-    const d = await getJson(`${base}/${serie}`)
+function fuenteSerieAnual(urlDefault: string) {
+  return async function (moneda: string, fecha: Date | undefined, ctx: ContextoFuente): Promise<ResultadoFuente> {
+    const serie = SERIE_INDICADOR[moneda]
+    if (!serie) return { error: `sin serie para ${moneda}` }
+    const base = (ctx.url || urlDefault).replace(/\/$/, '')
+    const norm = (d: SerieIndicador) =>
+      (d.serie ?? []).map((s) => ({ fecha: String(s.fecha ?? '').slice(0, 10), valor: Number(s.valor) }))
+    if (!fecha) {
+      const d = await getJson(`${base}/${serie}`)
+      if (esError(d)) return d
+      return ultimoHasta(norm(d as SerieIndicador), iso(new Date())) ?? { error: 'sin valor publicado en los últimos días' }
+    }
+    const hastaIso = iso(fecha)
+    const anio = fecha.getUTCFullYear()
+    const d = await getJson(`${base}/${serie}/${anio}`)
     if (esError(d)) return d
-    return ultimoHasta(norm(d as SerieMindicador), iso(new Date())) ?? { error: 'sin valor publicado en los últimos días' }
+    let tc = ultimoHasta(norm(d as SerieIndicador), hastaIso)
+    if (!tc) {
+      // Borde de año: sin día hábil previo en el año pedido → año anterior.
+      const p = await getJson(`${base}/${serie}/${anio - 1}`)
+      if (!esError(p)) tc = ultimoHasta(norm(p as SerieIndicador), hastaIso)
+    }
+    return tc ?? { error: `sin valor publicado hasta ${hastaIso}` }
   }
-  const hastaIso = iso(fecha)
-  const anio = fecha.getUTCFullYear()
-  const d = await getJson(`${base}/${serie}/${anio}`)
-  if (esError(d)) return d
-  let tc = ultimoHasta(norm(d as SerieMindicador), hastaIso)
-  if (!tc) {
-    // Borde de año: sin día hábil previo en el año pedido → año anterior.
-    const p = await getJson(`${base}/${serie}/${anio - 1}`)
-    if (!esError(p)) tc = ultimoHasta(norm(p as SerieMindicador), hastaIso)
-  }
-  return tc ?? { error: `sin valor publicado hasta ${hastaIso}` }
 }
+
+export const fuenteMindicador = fuenteSerieAnual('https://mindicador.cl/api')
+export const fuenteFindic = fuenteSerieAnual('https://findic.cl/api')
 
 // ─── CMF (api.cmfchile.cl, API SBIF v3) ─────────────────────────────────────
 // /{recurso}/periodo/{a}/{m}/dias_i/{d}/{a}/{m}/dias_f/{d}?apikey=..&formato=json
@@ -145,4 +155,10 @@ export const FUENTES_TIPO_CAMBIO: Record<string, { nombre: string; consultar: ty
   TC_CMF: { nombre: 'CMF', consultar: fuenteCmf },
   TC_BCENTRAL: { nombre: 'Banco Central', consultar: fuenteBancoCentral },
   TC_MINDICADOR: { nombre: 'mindicador.cl', consultar: fuenteMindicador },
+  TC_FINDIC: { nombre: 'findic.cl', consultar: fuenteFindic },
 }
+
+// Fuentes públicas sin credenciales: se consultan como respaldo automático
+// después de las configuradas (si no están ya en la lista), antes de caer al
+// valor guardado — un valor viejo del respaldo local es peor que otra fuente.
+export const FUENTES_PUBLICAS_RESPALDO = ['TC_FINDIC', 'TC_MINDICADOR']

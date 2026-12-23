@@ -8,6 +8,7 @@ const FUENTES: Record<string, string> = {
   TC_CMF: 'CMF',
   TC_BCENTRAL: 'Banco Central',
   TC_MINDICADOR: 'mindicador.cl',
+  TC_FINDIC: 'findic.cl',
 }
 
 function etiquetaFuente(fuente: string): string {
