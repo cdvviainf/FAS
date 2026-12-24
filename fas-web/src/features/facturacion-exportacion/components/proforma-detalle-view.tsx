@@ -8,6 +8,17 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog'
 import { Icons } from '@/components/icons'
 import { formatMonto } from '@/lib/format'
 import { usePuedeEscribir } from '@/hooks/use-item-acceso'
@@ -159,10 +170,28 @@ export function ProformaDetalleView({ proforma, onEditar }: { proforma: Proforma
               <Icons.edit className='mr-2 h-4 w-4' /> Editar
             </Button>
           )}
+          {/* Confirmación antes de anular (2026-12-24). */}
           {puedeEscribir && proforma.estado === 'EMITIDA' && (
-            <Button variant='outline' onClick={() => anular.mutate()} isLoading={anular.isPending}>
-              Anular
-            </Button>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant='outline' isLoading={anular.isPending}>
+                  Anular
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Está seguro de anular la Proforma {proforma.codigo}?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    La Proforma quedará ANULADA y no se puede deshacer. Para corregir precios, flete u otros datos
+                    no necesita anularla: use &quot;Editar&quot;.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => anular.mutate()}>Sí, anular</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           )}
         </div>
       </div>
