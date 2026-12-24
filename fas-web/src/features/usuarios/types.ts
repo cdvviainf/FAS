@@ -19,6 +19,8 @@ export interface Usuario {
   // Tiene firma PNG cargada (binario por GET /config/usuarios/:id/firma).
   tieneFirma: boolean
   empresaPredeterminadaId: number | null
+  // Temporada para el Asistente (2026-12-24); null = la predeterminada de la empresa.
+  asistenteTemporadaId: number | null
   empresas: EmpresaAsignada[]
   creadoEn: string
   actualizadoEn: string | null
@@ -50,6 +52,7 @@ export interface UsuarioUpdateInput {
   esResponsableVenta?: boolean
   puedeEditarCierresAjenos?: boolean
   esInspectorCalidad?: boolean
+  asistenteTemporadaId?: number | null
   empresas?: number[]
   empresaPredeterminadaId?: number | null
 }

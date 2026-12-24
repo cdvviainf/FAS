@@ -653,6 +653,12 @@ export async function softDeleteMantenedor(
 
 // ─── Temporada predeterminada ────────────────────────────────────────────────
 
+// Temporada vigente por id dentro de la empresa en contexto (Temporada es
+// tenant): null si no existe, está eliminada o es de otra empresa.
+export async function getTemporadaVigente(id: number) {
+  return prisma.temporada.findFirst({ where: { id, eliminadoEn: null } })
+}
+
 export async function getTemporadaPredeterminada() {
   return prisma.temporada.findFirst({
     where: { predeterminada: true, eliminadoEn: null },

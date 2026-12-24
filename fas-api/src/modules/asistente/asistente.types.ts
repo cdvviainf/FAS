@@ -12,7 +12,7 @@ import type {
 export type ContextoAccion = {
   userId: string
   empresaId: number
-  /** Temporada predeterminada de la empresa (R5); null si no hay. */
+  /** Temporada del usuario para el Asistente o, si no tiene, la predeterminada de la empresa (R5); null si no hay. */
   temporadaId: number | null
 }
 

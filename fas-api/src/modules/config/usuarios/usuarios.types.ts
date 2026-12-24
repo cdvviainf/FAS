@@ -17,6 +17,7 @@ export interface UsuarioListItem {
   puedeEditarCierresAjenos: boolean
   esInspectorCalidad: boolean
   empresaPredeterminadaId: number | null
+  asistenteTemporadaId: number | null
   empresas: EmpresaAsignada[]
   creadoEn: Date
 }
@@ -48,6 +49,7 @@ export interface UsuarioUpdateInput {
   esResponsableVenta?: boolean
   puedeEditarCierresAjenos?: boolean
   esInspectorCalidad?: boolean
+  asistenteTemporadaId?: number | null
   empresas?: number[]
   empresaPredeterminadaId?: number | null
 }

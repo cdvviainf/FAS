@@ -138,6 +138,7 @@ model Usuario {
 - **RU3 — Perfil obligatorio.** Todo usuario tiene un `perfilId`.
 - **RU4 — Usuario eliminado.** Con `eliminadoEn` no puede autenticarse (se invalida/deniega sesión vía Better Auth).
 - **RU5 — Auditoría + softdelete** en Perfil y Usuario.
+- **RU6 — Temporada para el Asistente (2026-12-24, para pruebas).** `Usuario.asistenteTemporadaId` opcional (null = la predeterminada de la empresa). Se edita en la administración de usuarios (PATCH `/api/config/usuarios/:id`) y debe ser una temporada vigente de la empresa activa (422 si no). Solo afecta al Asistente OpsRelay (ver `carga-asistida/fas-integracion.md` R5); la web sigue con `X-Temporada-Id`.
 
 ---
 

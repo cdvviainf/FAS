@@ -135,27 +135,32 @@ model PerfilAcceso {
 }
 
 model Usuario {
-  id                       String    @id
+  id                       String     @id
   nombre                   String
   email                    String
   whatsapp                 String?
   imagenUrl                String?
   perfilId                 Int
-  perfil                   Perfil    @relation(fields: [perfilId], references: [id])
-  esResponsableVenta       Boolean   @default(false)
+  perfil                   Perfil     @relation(fields: [perfilId], references: [id])
+  esResponsableVenta       Boolean    @default(false)
   // Permiso a nivel de USUARIO (no de perfil, 2026-11-09): puede editar Cierres
   // Comerciales abiertos creados por otros usuarios. Sin él, solo el creador.
-  puedeEditarCierresAjenos Boolean   @default(false)
+  puedeEditarCierresAjenos Boolean    @default(false)
   // Permiso a nivel de USUARIO (2026-11-10): "Inspector Calidad". Solo estos
   // usuarios se ofrecen en "Quién asiste" al registrar la inspección.
-  esInspectorCalidad       Boolean   @default(false)
+  esInspectorCalidad       Boolean    @default(false)
   // Empresa activa por defecto al iniciar sesión (multi-empresa). Nullable:
   // un usuario recién creado puede no tener empresas asignadas todavía.
   empresaPredeterminadaId  Int?
-  empresaPredeterminada    Empresa?  @relation("UsuarioEmpresaPredeterminada", fields: [empresaPredeterminadaId], references: [id])
-  creadoEn                 DateTime  @default(now())
+  empresaPredeterminada    Empresa?   @relation("UsuarioEmpresaPredeterminada", fields: [empresaPredeterminadaId], references: [id])
+  // Temporada que usa el Asistente OpsRelay para este usuario (2026-12-24, para
+  // pruebas). Null = la predeterminada de la empresa (R5). Si la temporada no es
+  // de la empresa del token o está eliminada, también se usa la predeterminada.
+  asistenteTemporadaId     Int?
+  asistenteTemporada       Temporada? @relation("UsuarioAsistenteTemporada", fields: [asistenteTemporadaId], references: [id], onDelete: SetNull)
+  creadoEn                 DateTime   @default(now())
   creadoPor                String?
-  actualizadoEn            DateTime? @updatedAt
+  actualizadoEn            DateTime?  @updatedAt
   actualizadoPor           String?
   eliminadoEn              DateTime?
   eliminadoPor             String?
@@ -1822,6 +1827,7 @@ model Temporada {
   proformasMaterial     ProformaMaterial[]          @relation("ProformaMaterialTemporada")
   proformasProductor    ProformaProductor[]         @relation("ProformaProductorTemporada")
   documentosManuales    DocumentoManual[]           @relation("DocumentoManualTemporada")
+  usuariosAsistente     Usuario[]                   @relation("UsuarioAsistenteTemporada")
 
   @@unique([empresaId, id])
   @@index([empresaId])

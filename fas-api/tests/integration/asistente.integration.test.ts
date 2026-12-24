@@ -1,6 +1,7 @@
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { firmarSolicitud, manifiestoSchema, respuestaAccionSchema, type Respuesta } from '@agtechlive/contrato-asistente'
+import { hashPassword } from '@better-auth/utils/password'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 // Etapa 2.4a — plugin asistente-auth (token de FAS + firma HMAC), manifiesto
@@ -27,7 +28,7 @@ const ACCION = 'stock.corregir_pallet'
 
 async function limpiar() {
   await prisma.$executeRawUnsafe(`
-    TRUNCATE TABLE "sesiones_carga", "pallet_lineas", "pallets", "recepciones", "articulos", "calibres", "categorias",
+    TRUNCATE TABLE "audit_logs", "Session", "Account", "sesiones_carga", "pallet_lineas", "pallets", "recepciones", "articulos", "calibres", "categorias",
       "variedades", "grupos_variedad", "especies", "etiquetas", "entidad_direcciones", "entidades", "paises", "temporadas",
       "oauth_refresh_tokens", "oauth_codigos", "clientes_oauth",
       "usuario_empresas", "usuarios", "perfil_accesos", "perfiles", "items_menu", "User"
@@ -42,7 +43,7 @@ async function empresaTest() {
   )
 }
 
-async function crearUsuario(empresaId: number, nivelStock: 'TOTAL' | 'LECTURA' | null) {
+async function crearUsuario(empresaId: number, nivelStock: 'TOTAL' | 'LECTURA' | null, asistenteTemporadaId?: number | null) {
   const suffix = randomBytes(4).toString('hex')
   const id = `asist-${suffix}`
   const perfil = await prisma.perfil.create({ data: { codigo: `P-${suffix}`, descripcion: 'Perfil', creadoPor: 'test' } })
@@ -54,10 +55,36 @@ async function crearUsuario(empresaId: number, nivelStock: 'TOTAL' | 'LECTURA' |
   }
   const ahora = new Date()
   await prisma.user.create({ data: { id, email: `${id}@example.invalid`, name: 'Operador', emailVerified: true, createdAt: ahora, updatedAt: ahora } })
-  await prisma.usuario.create({ data: { id, nombre: 'Operador', email: `${id}@example.invalid`, perfilId: perfil.id, creadoPor: 'test' } })
+  await prisma.usuario.create({
+    data: { id, nombre: 'Operador', email: `${id}@example.invalid`, perfilId: perfil.id, asistenteTemporadaId, creadoPor: 'test' },
+  })
   await prisma.usuarioEmpresa.create({ data: { usuarioId: id, empresaId, creadoPor: 'test' } })
   const token = await firmarAccessToken({ sub: id, aud: CLIENT_ID, espacio: `fas-empresa-${empresaId}`, empresaId })
   return { id, token }
+}
+
+async function crearSesionAdministracion(empresaId: number) {
+  const suffix = randomBytes(4).toString('hex')
+  const id = `admin-asist-${suffix}`
+  const email = `${id}@example.invalid`
+  const password = 'PruebaSegura123!'
+  const perfil = await prisma.perfil.create({ data: { codigo: `PA-${suffix}`, descripcion: 'Administrador', creadoPor: 'test' } })
+  const item =
+    (await prisma.itemMenu.findFirst({ where: { codigo: 'CONFIG_USUARIOS' } })) ??
+    (await prisma.itemMenu.create({ data: { codigo: 'CONFIG_USUARIOS', nombre: 'Usuarios', seccion: 'Configuración' } }))
+  await prisma.perfilAcceso.create({ data: { perfilId: perfil.id, itemMenuId: item.id, nivel: 'TOTAL' } })
+  const ahora = new Date()
+  await prisma.user.create({ data: { id, email, name: 'Administrador', emailVerified: true, createdAt: ahora, updatedAt: ahora } })
+  await prisma.account.create({
+    data: { id: `account-${suffix}`, userId: id, providerId: 'credential', accountId: email, password: await hashPassword(password), createdAt: ahora, updatedAt: ahora },
+  })
+  await prisma.usuario.create({ data: { id, nombre: 'Administrador', email, perfilId: perfil.id, creadoPor: 'test' } })
+  await prisma.usuarioEmpresa.create({ data: { usuarioId: id, empresaId, creadoPor: 'test' } })
+  const login = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email, password } })
+  expect(login.statusCode).toBe(200)
+  const setCookie = login.headers['set-cookie']
+  const cookie = (Array.isArray(setCookie) ? setCookie[0] : setCookie)!.split(';')[0]
+  return { cookie, id }
 }
 
 async function crearFixtures() {
@@ -238,6 +265,94 @@ describe('Asistente — asistente-auth, manifiesto y stock.corregir_pallet', () 
     expect((await prisma.palletLinea.findFirstOrThrow({ where: { palletId: f.p1.id } })).calibreId).toBe(f.calXL.id)
     expect(contrato(await ejecutar(u.token, r.refSistema, claveEjecucion))).toEqual(hecho)
     expect((await ejecutar(u.token, r.refSistema)).statusCode).toBe(409)
+  })
+
+  it('sin temporada configurada usa la predeterminada y la guarda en la sesión', async () => {
+    const f = await crearFixtures()
+    const u = await crearUsuario(f.empresa.id, 'TOTAL')
+
+    const r = contrato(await proponer(u.token, { numeroPallet: 'P-1', campo: 'cajas', valorNuevo: '79' }))
+    expect(r.estado).toBe('LISTO_PARA_CONFIRMAR')
+    expect(await prisma.sesionCarga.findFirstOrThrow({ where: { codigo: r.refSistema } })).toMatchObject({
+      temporadaId: f.temporada.id,
+      palletId: f.p1.id,
+    })
+  })
+
+  it('con temporada del usuario busca y crea la sesión en T2, excluyendo pallets de la predeterminada', async () => {
+    const f = await crearFixtures()
+    const t2 = await prisma.temporada.create({
+      data: { empresaId: f.empresa.id, codigo: 'T27', descripcion: 'Temporada 27', fechaInicio: new Date('2027-01-01'), fechaTermino: new Date('2027-12-31'), predeterminada: false, creadoPor: 'test' },
+    })
+    const recepcionBase = await prisma.recepcion.findUniqueOrThrow({ where: { id: f.p1.recepcionId! } })
+    const recepcionT2 = await prisma.recepcion.create({
+      data: {
+        empresaId: f.empresa.id, numero: 'RC-2027-0001', temporadaId: t2.id, origen: 'COMPRA', plantaId: recepcionBase.plantaId,
+        direccionPlantaId: recepcionBase.direccionPlantaId, creadoPor: 'test',
+      },
+    })
+    const pT2 = await prisma.pallet.create({
+      data: {
+        empresaId: f.empresa.id, temporadaId: t2.id, recepcionId: recepcionT2.id, numeroPallet: 'T2-ONLY', origen: 'COMPRA', productorId: f.p1.productorId,
+        lineas: { create: [{ especieId: f.p1.lineas[0].especieId, variedadId: f.p1.lineas[0].variedadId, categoriaId: f.p1.lineas[0].categoriaId, articuloId: f.p1.lineas[0].articuloId, calibreId: f.calJ.id, cajas: 25, etiquetaId: f.p1.lineas[0].etiquetaId }] },
+      },
+    })
+    const u = await crearUsuario(f.empresa.id, 'TOTAL', t2.id)
+
+    const noPredeterminada = contrato(await proponer(u.token, { numeroPallet: 'P-1' }))
+    expect(noPredeterminada).toMatchObject({ estado: 'FALTAN_DATOS', faltante: { clave: 'numeroPallet' } })
+    const r = contrato(await proponer(u.token, { numeroPallet: 'T2-ONLY', campo: 'cajas', valorNuevo: '24' }))
+    expect(r.estado).toBe('LISTO_PARA_CONFIRMAR')
+    expect(await prisma.sesionCarga.findFirstOrThrow({ where: { codigo: r.refSistema } })).toMatchObject({ temporadaId: t2.id, palletId: pT2.id })
+    expect(contrato(await ejecutar(u.token, r.refSistema)).estado).toBe('EJECUTADA')
+    expect((await prisma.palletLinea.findFirstOrThrow({ where: { palletId: pT2.id } })).cajas).toBe(24)
+  })
+
+  it.each(['eliminada', 'de otra empresa'] as const)('si la temporada del usuario está %s vuelve a la predeterminada', async (caso) => {
+    const f = await crearFixtures()
+    const otraEmpresa = caso === 'de otra empresa'
+      ? await prisma.empresa.create({ data: { codigo: `OTRA-${randomBytes(3).toString('hex')}`, razonSocial: 'Otra empresa', creadoPor: 'test' } })
+      : f.empresa
+    const invalida = await prisma.temporada.create({
+      data: {
+        empresaId: otraEmpresa.id, codigo: caso === 'eliminada' ? 'DEL' : 'OTRA-T', descripcion: 'No utilizable', fechaInicio: new Date('2027-01-01'), fechaTermino: new Date('2027-12-31'), predeterminada: false,
+        eliminadoEn: caso === 'eliminada' ? new Date() : null, eliminadoPor: caso === 'eliminada' ? 'test' : null, creadoPor: 'test',
+      },
+    })
+    const u = await crearUsuario(f.empresa.id, 'TOTAL', invalida.id)
+
+    const r = contrato(await proponer(u.token, { numeroPallet: 'P-1', campo: 'cajas', valorNuevo: '78' }))
+    expect(r.estado).toBe('LISTO_PARA_CONFIRMAR')
+    expect((await prisma.sesionCarga.findFirstOrThrow({ where: { codigo: r.refSistema } })).temporadaId).toBe(f.temporada.id)
+  })
+
+  it('administra asistenteTemporadaId solo con temporadas vigentes de la empresa activa y permite volver a null', async () => {
+    const f = await crearFixtures()
+    const objetivo = await crearUsuario(f.empresa.id, null)
+    const admin = await crearSesionAdministracion(f.empresa.id)
+    const headers = { cookie: admin.cookie, 'x-empresa-id': String(f.empresa.id) }
+    const t2 = await prisma.temporada.create({
+      data: { empresaId: f.empresa.id, codigo: 'T-ADMIN', descripcion: 'Temporada admin', fechaInicio: new Date('2027-01-01'), fechaTermino: new Date('2027-12-31'), predeterminada: false, creadoPor: 'test' },
+    })
+    const otraEmpresa = await prisma.empresa.create({ data: { codigo: `OTRA-${randomBytes(3).toString('hex')}`, razonSocial: 'Otra empresa', creadoPor: 'test' } })
+    const ajena = await prisma.temporada.create({
+      data: { empresaId: otraEmpresa.id, codigo: 'AJENA', descripcion: 'Ajena', fechaInicio: new Date('2027-01-01'), fechaTermino: new Date('2027-12-31'), predeterminada: false, creadoPor: 'test' },
+    })
+
+    const asignada = await app.inject({ method: 'PATCH', url: `/api/config/usuarios/${objetivo.id}`, headers, payload: { asistenteTemporadaId: t2.id } })
+    expect(asignada.statusCode).toBe(200)
+    expect(asignada.json().asistenteTemporadaId).toBe(t2.id)
+    const obtenida = await app.inject({ method: 'GET', url: `/api/config/usuarios/${objetivo.id}`, headers })
+    expect(obtenida.statusCode).toBe(200)
+    expect(obtenida.json().asistenteTemporadaId).toBe(t2.id)
+
+    for (const id of [999_999_999, ajena.id]) {
+      const invalida = await app.inject({ method: 'PATCH', url: `/api/config/usuarios/${objetivo.id}`, headers, payload: { asistenteTemporadaId: id } })
+      expect(invalida.statusCode).toBe(422)
+    }
+    const limpiada = await app.inject({ method: 'PATCH', url: `/api/config/usuarios/${objetivo.id}`, headers, payload: { asistenteTemporadaId: null } })
+    expect(limpiada.statusCode).toBe(200)
+    expect(limpiada.json().asistenteTemporadaId).toBeNull()
   })
 
   it('cambia el folio, quita sus espacios y pregunta el valor nuevo cuando falta', async () => {

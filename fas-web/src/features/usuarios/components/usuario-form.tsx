@@ -23,12 +23,17 @@ import { Icons } from '@/components/icons'
 import { useAppForm, useFormFields } from '@/components/ui/tanstack-form'
 import { perfilesListOptions } from '@/features/perfiles/queries'
 import { empresasListOptions } from '@/features/empresas/queries'
+import { createMantenedorService } from '@/features/mantenedor-simple/service'
 import { usuarioDetailOptions, usuariosKeys } from '../queries'
 import { usuariosService } from '../service'
 import { PasswordStrengthIndicator } from './password-strength-indicator'
 import { AvatarUploadField } from './avatar-upload-field'
 import { FirmaUploadField, FONDO_CUADRICULADO } from './firma-upload-field'
 import type { Perfil } from '@/features/perfiles/types'
+
+const temporadasService = createMantenedorService('temporadas')
+// Valor del selector "Temporada para el Asistente" cuando no hay una fijada.
+const TEMPORADA_PREDETERMINADA = 'PREDETERMINADA'
 
 const usuarioBaseSchema = z.object({
   nombre: z.string().min(1, 'El nombre es requerido').max(200).trim(),
@@ -44,6 +49,8 @@ const usuarioBaseSchema = z.object({
   // disponible sobre el resultado de .refine().
   empresas: z.array(z.number().int().positive()).default([]),
   empresaPredeterminadaId: z.number().int().positive().nullable().optional(),
+  // Temporada para el Asistente (2026-12-24, para pruebas); null = predeterminada.
+  asistenteTemporadaId: z.number().int().positive().nullable().optional(),
 })
 
 const usuarioCreateSchema = usuarioBaseSchema
@@ -156,6 +163,7 @@ export function UsuarioForm({ usuarioId }: UsuarioFormProps) {
         esResponsableVenta: values.esResponsableVenta,
         puedeEditarCierresAjenos: values.puedeEditarCierresAjenos,
         esInspectorCalidad: values.esInspectorCalidad,
+        asistenteTemporadaId: values.asistenteTemporadaId ?? null,
         empresas: values.empresas,
         empresaPredeterminadaId: values.empresaPredeterminadaId ?? null,
       }),
@@ -204,6 +212,7 @@ export function UsuarioForm({ usuarioId }: UsuarioFormProps) {
       esInspectorCalidad: usuario?.esInspectorCalidad ?? false,
       empresas: usuario?.empresas.map((e) => e.id) ?? [],
       empresaPredeterminadaId: usuario?.empresaPredeterminadaId ?? null,
+      asistenteTemporadaId: usuario?.asistenteTemporadaId ?? null,
     } as UsuarioEditValues,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     validators: { onSubmit: usuarioEditSchema as any },
@@ -222,9 +231,19 @@ export function UsuarioForm({ usuarioId }: UsuarioFormProps) {
       editForm.setFieldValue('esInspectorCalidad', usuario.esInspectorCalidad ?? false)
       editForm.setFieldValue('empresas', usuario.empresas.map((e) => e.id))
       editForm.setFieldValue('empresaPredeterminadaId', usuario.empresaPredeterminadaId)
+      editForm.setFieldValue('asistenteTemporadaId', usuario.asistenteTemporadaId ?? null)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [usuario])
+
+  // Temporadas de la empresa activa para "Temporada para el Asistente".
+  const { data: temporadasData } = useQuery({
+    queryKey: ['temporadas-options-usuario-asistente'],
+    queryFn: () => temporadasService.list({ limit: 500 }) as unknown as Promise<{ data: { id: number; codigo: string; descripcion: string }[] }>,
+    staleTime: 60_000,
+    enabled: isEdit,
+  })
+  const temporadasAsistente = temporadasData?.data ?? []
 
   const isLoading = (isEdit && loadingUsuario) || loadingPerfiles || loadingEmpresas
 
@@ -366,6 +385,35 @@ export function UsuarioForm({ usuarioId }: UsuarioFormProps) {
                         <Label htmlFor='esInspectorCalidad-edit'>Inspector Calidad</Label>
                         <p className='text-muted-foreground text-xs'>Aparece en &quot;Quién asiste&quot; al registrar una inspección de Calidad.</p>
                       </div>
+                    </div>
+                  )}
+                </editForm.Field>
+
+                <editForm.Field name='asistenteTemporadaId'>
+                  {(field) => (
+                    <div className='space-y-1.5 sm:col-span-2'>
+                      <Label>Temporada para el Asistente</Label>
+                      <Select
+                        value={field.state.value ? String(field.state.value) : TEMPORADA_PREDETERMINADA}
+                        onValueChange={(v) => field.handleChange(v === TEMPORADA_PREDETERMINADA ? null : Number(v))}
+                      >
+                        <SelectTrigger className='w-full sm:w-[320px]'>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={TEMPORADA_PREDETERMINADA}>Predeterminada de la empresa</SelectItem>
+                          {temporadasAsistente.map((t) => (
+                            <SelectItem key={t.id} value={String(t.id)}>{t.codigo}{t.descripcion && t.descripcion !== t.codigo ? ` — ${t.descripcion}` : ''}</SelectItem>
+                          ))}
+                          {/* Fijada en otra empresa: se conserva visible para no perderla al guardar. */}
+                          {field.state.value != null && !temporadasAsistente.some((t) => t.id === field.state.value) && (
+                            <SelectItem value={String(field.state.value)}>Temporada de otra empresa (#{field.state.value})</SelectItem>
+                          )}
+                        </SelectContent>
+                      </Select>
+                      <p className='text-muted-foreground text-xs'>
+                        Para pruebas: el Asistente (OpsRelay) trabaja con esta temporada de la empresa activa para este usuario. Si no es de la empresa en que entra, usa la predeterminada.
+                      </p>
                     </div>
                   )}
                 </editForm.Field>

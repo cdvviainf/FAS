@@ -3,6 +3,7 @@ import { validatePasswordComplexity } from '../../../shared/password-validator.j
 import { auth } from '../../../lib/auth.js'
 import { findPerfilById } from '../perfiles/perfiles.repository.js'
 import { findEmpresaById } from '../empresas/empresas.repository.js'
+import { getTemporadaVigente } from '../config.repository.js'
 import * as repo from './usuarios.repository.js'
 import type { UsuarioCreateInput, UsuarioUpdateInput, CambiarPasswordInput } from './usuarios.schema.js'
 
@@ -153,6 +154,11 @@ export async function actualizarUsuario(id: string, input: UsuarioUpdateInput, c
     throw new ValidationError('La empresa predeterminada debe estar entre las empresas asignadas')
   }
 
+  // Temporada del Asistente: debe ser una temporada vigente de la empresa activa.
+  if (input.asistenteTemporadaId != null && !(await getTemporadaVigente(input.asistenteTemporadaId))) {
+    throw new ValidationError('La temporada para el Asistente no existe en la empresa activa')
+  }
+
   // Usuario + membresías en una sola transacción (ver repo.updateUsuario):
   // si la predeterminada cambia a una empresa recién asignada, ambos
   // cambios se confirman o fallan juntos (FAS-EMP-F4B-001).
@@ -163,6 +169,7 @@ export async function actualizarUsuario(id: string, input: UsuarioUpdateInput, c
     esResponsableVenta: input.esResponsableVenta,
     puedeEditarCierresAjenos: input.puedeEditarCierresAjenos,
     esInspectorCalidad: input.esInspectorCalidad,
+    asistenteTemporadaId: input.asistenteTemporadaId,
     empresaPredeterminadaId: empresaPredeterminadaIdInput,
     empresas: input.empresas,
     actualizadoPor: currentUserId,

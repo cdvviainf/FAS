@@ -11,6 +11,7 @@ const usuarioSelect = {
   puedeEditarCierresAjenos: true,
   esInspectorCalidad: true,
   empresaPredeterminadaId: true,
+  asistenteTemporadaId: true,
   // Solo presencia de la firma (nunca el binario) → se aplana a `tieneFirma`.
   firma: { select: { usuarioId: true, eliminadoEn: true } },
   creadoEn: true,
@@ -151,6 +152,7 @@ export async function updateUsuario(
     esResponsableVenta?: boolean
   puedeEditarCierresAjenos?: boolean
   esInspectorCalidad?: boolean
+    asistenteTemporadaId?: number | null
     empresaPredeterminadaId?: number | null
     empresas?: number[]
     actualizadoPor?: string
@@ -167,6 +169,7 @@ export async function updateUsuario(
         ...(data.esResponsableVenta !== undefined ? { esResponsableVenta: data.esResponsableVenta } : {}),
         ...(data.puedeEditarCierresAjenos !== undefined ? { puedeEditarCierresAjenos: data.puedeEditarCierresAjenos } : {}),
         ...(data.esInspectorCalidad !== undefined ? { esInspectorCalidad: data.esInspectorCalidad } : {}),
+        ...(data.asistenteTemporadaId !== undefined ? { asistenteTemporadaId: data.asistenteTemporadaId } : {}),
         ...(data.empresaPredeterminadaId !== undefined ? { empresaPredeterminadaId: data.empresaPredeterminadaId } : {}),
         ...(data.actualizadoPor !== undefined ? { actualizadoPor: data.actualizadoPor } : {}),
       },

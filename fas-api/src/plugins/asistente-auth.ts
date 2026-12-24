@@ -12,7 +12,7 @@ import { auditoriaContext } from '../lib/auditoria/auditoria-context.js'
 import { BusinessError } from '../shared/errors.js'
 import { verificarAccessToken } from '../modules/oauth/oauth.claves.js'
 import * as oauthRepo from '../modules/oauth/oauth.repository.js'
-import { getTemporadaPredeterminada } from '../modules/config/config.repository.js'
+import { getTemporadaPredeterminada, getTemporadaVigente } from '../modules/config/config.repository.js'
 
 // Autenticación de las llamadas del Asistente OpsRelay (Etapa 2.4a,
 // Docs/carga-asistida/fas-integracion.md §9.3; viain-ia servicio-asistente.md
@@ -28,8 +28,11 @@ import { getTemporadaPredeterminada } from '../modules/config/config.repository.
 //    que se verifica al leer el cuerpo (`leerMultipartFirmado`).
 // 3. Arma el MISMO contexto que `requireAuth` (usuario, perfil y accesos,
 //    empresa = claim `empresaId` del token, auditoría), así `requireLevel` y los
-//    services funcionan sin cambios. Temporada: la predeterminada de la empresa
-//    (el Asistente no la envía, R5). El usuario se recarga en cada llamada: un
+//    services funcionan sin cambios. Temporada: la del usuario para el Asistente
+//    (`Usuario.asistenteTemporadaId`, 2026-12-24, para pruebas) si es una
+//    temporada vigente de la empresa del token; si no, la predeterminada de la
+//    empresa (el Asistente no la envía, R5). La auditoría registra la usada en
+//    el email del evento. El usuario se recarga en cada llamada: un
 //    usuario eliminado, baneado o sin acceso a la empresa queda fuera de
 //    inmediato, aunque su token siga vigente.
 
@@ -122,10 +125,15 @@ export const requireAsistente: preHandlerHookHandler = async (request) => {
   if (store) {
     store.empresaId = empresaId
     store.temporadaId = null
-    // La temporada se resuelve ya con la empresa en el contexto (Temporada es tenant).
-    const temporada = await getTemporadaPredeterminada()
+    // La temporada se resuelve ya con la empresa en el contexto (Temporada es
+    // tenant, así que una temporada de otra empresa no se encuentra).
+    const delUsuario = usuario.asistenteTemporadaId != null ? await getTemporadaVigente(usuario.asistenteTemporadaId) : null
+    const temporada = delUsuario ?? (await getTemporadaPredeterminada())
     store.temporadaId = temporada?.id ?? null
     request.fasAsistente.temporadaId = store.temporadaId
+    if (auditStore && temporada) {
+      auditStore.usuarioEmail = `${usuario.email} (Asistente · temporada ${temporada.codigo}${delUsuario ? ' del usuario' : ''})`
+    }
   }
 }
 

@@ -28,6 +28,9 @@ export const usuarioUpdateSchema = z.object({
   esResponsableVenta: z.boolean().optional(),
   puedeEditarCierresAjenos: z.boolean().optional(),
   esInspectorCalidad: z.boolean().optional(),
+  // Temporada para el Asistente (2026-12-24, para pruebas); null = la
+  // predeterminada de la empresa. Debe ser una temporada de la empresa activa.
+  asistenteTemporadaId: z.number().int().positive().nullable().optional(),
   // Si `empresas` no viene, las membresías actuales no se tocan. Si viene,
   // reemplaza el set completo. La consistencia final con `empresaPredeterminadaId`
   // (incluido el caso donde no se toca ninguno de los dos) se resuelve en el

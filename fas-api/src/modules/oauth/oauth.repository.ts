@@ -30,6 +30,7 @@ export async function getUsuarioParaAsistente(usuarioId: string) {
         id: true,
         email: true,
         perfilId: true,
+        asistenteTemporadaId: true,
         empresas: { where: { empresa: { activo: true, eliminadoEn: null } }, select: { empresaId: true } },
         perfil: { select: { accesos: { select: { nivel: true, itemMenu: { select: { codigo: true } } } } } },
       },
