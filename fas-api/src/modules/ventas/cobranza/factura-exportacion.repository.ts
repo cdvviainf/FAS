@@ -103,6 +103,9 @@ export async function getProformaEmitidaParaFactura(proformaId: number) {
       fleteSumaAlPrecio: true,
       observaciones: true,
       lineas: {
+        // Solo las vigentes (al editar la Proforma, las anteriores se anulan).
+        where: { eliminadoEn: null },
+        orderBy: { id: 'asc' },
         select: {
           descripcion: true,
           especieId: true,

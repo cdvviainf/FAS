@@ -32,6 +32,13 @@ export async function emitirProforma(req: FastifyRequest, reply: FastifyReply) {
   return reply.status(201).send({ data: proforma })
 }
 
+export async function editar(req: FastifyRequest, reply: FastifyReply) {
+  const { id } = proformaParamsSchema.parse(req.params)
+  const body = proformaEmitirSchema.parse(req.body)
+  const proforma = await service.editarProforma(id, body, req.fasUserId!)
+  return reply.send({ data: proforma })
+}
+
 export async function obtenerProformaDelEmbarque(req: FastifyRequest, reply: FastifyReply) {
   const { id } = embarqueParamsSchema.parse(req.params)
   const proforma = await service.obtenerProformaPorEmbarque(id)

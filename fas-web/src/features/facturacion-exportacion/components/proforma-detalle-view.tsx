@@ -23,7 +23,9 @@ const ITEM = 'FACT_EXPORTACION'
 // QA ronda 2: el historial debe poder consultarse, no solo la activa del
 // Embarque) — reusada desde la pantalla de emisión (Proforma activa del
 // Embarque) y desde el detalle histórico por id (`/proforma/[id]`).
-export function ProformaDetalleView({ proforma }: { proforma: Proforma }) {
+// `onEditar` (2026-12-24): ofrece "Editar" en una Proforma emitida, exista o no
+// su Factura de Exportación.
+export function ProformaDetalleView({ proforma, onEditar }: { proforma: Proforma; onEditar?: () => void }) {
   const queryClient = useQueryClient()
   const router = useRouter()
   const puedeEscribir = usePuedeEscribir(ITEM)
@@ -150,6 +152,11 @@ export function ProformaDetalleView({ proforma }: { proforma: Proforma }) {
           {puedeEscribir && proforma.estado === 'EMITIDA' && !facturaExistente && (
             <Button onClick={() => generarFactura.mutate()} isLoading={generarFactura.isPending}>
               <Icons.billing className='mr-2 h-4 w-4' /> Generar Factura de Exportación
+            </Button>
+          )}
+          {puedeEscribir && proforma.estado === 'EMITIDA' && onEditar && (
+            <Button variant='outline' onClick={onEditar}>
+              <Icons.edit className='mr-2 h-4 w-4' /> Editar
             </Button>
           )}
           {puedeEscribir && proforma.estado === 'EMITIDA' && (

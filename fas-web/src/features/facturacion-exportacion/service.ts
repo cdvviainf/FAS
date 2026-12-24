@@ -43,6 +43,10 @@ export const proformaService = {
   async emitir(embarqueId: number, body: ProformaEmitirInput): Promise<{ data: Proforma }> {
     return api.post(`ventas/cobranza/embarques/${embarqueId}/proforma`, { json: body }).json()
   },
+  // Editar una Proforma emitida, aunque ya exista su Factura (2026-12-24).
+  async editar(id: number, body: ProformaEmitirInput): Promise<{ data: Proforma }> {
+    return api.put(`ventas/cobranza/proformas/${id}`, { json: body }).json()
+  },
   async list(filters: ProformasListFilters = {}): Promise<ProformasListResponse> {
     const sp: Record<string, string> = {}
     if (filters.page) sp.page = String(filters.page)

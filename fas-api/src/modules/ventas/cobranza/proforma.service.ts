@@ -257,6 +257,38 @@ function sumarMontos(montos: number[]): number {
   return centavos / 100
 }
 
+type EmbarqueProforma = NonNullable<Awaited<ReturnType<typeof repo.getEmbarqueParaProforma>>>
+
+// Contenido validado de la Proforma (líneas, total, flete/seguro) — común a
+// emitir y editar.
+async function prepararContenido(embarque: EmbarqueProforma, body: ProformaEmitirInput) {
+  const lineas = await validarYCompletarLineas(embarque.id, body.dimensiones, body.lineas)
+  const montoTotal = sumarMontos(lineas.map((l) => l.montoLinea))
+
+  // Barrera de idioma: si el PDF es en inglés, todos los mantenedores
+  // referenciados deben tener descripcionExtranjera (se listan los faltantes).
+  if (body.idioma === 'EN') {
+    const conMantenedores = await repo.getDescripcionesMantenedores(lineas)
+    const faltan = faltantesDescripcionExtranjera(conMantenedores)
+    if (faltan.length > 0) {
+      throw new ValidationError(
+        `No se puede emitir en inglés: falta la descripción extranjera de — ${faltan.join(' · ')}. Complétala en el mantenedor o cambia el idioma a español.`,
+      )
+    }
+  }
+
+  // Flete/Seguro según la cláusula de venta de la Nota de Venta. Se exigen solo
+  // si la cláusula lo indica. Modo resta (default): monto cerrado dentro de
+  // `montoTotal`. Modo suma (`fleteSumaAlPrecio`): se suman al precio de venta.
+  const fleteSumaAlPrecio = body.fleteSumaAlPrecio ?? false
+  const { montoFlete, montoSeguro } = resolverFleteSeguro(embarque.clausulaVenta, montoTotal, {
+    montoFlete: body.montoFlete,
+    montoSeguro: body.montoSeguro,
+  }, fleteSumaAlPrecio)
+
+  return { lineas, montoTotal, montoFlete, montoSeguro, fleteSumaAlPrecio }
+}
+
 // Emisión en un solo paso (D12: documento interno, no tributario — sin
 // BORRADOR previo, decisión de negocio Christian 2026-09-24). Cliente/moneda/
 // condición de pago se heredan de la Nota de Venta del Embarque, no editables.
@@ -282,29 +314,7 @@ export async function emitirProforma(embarqueId: number, body: ProformaEmitirInp
   const codigo = await siguienteCodigo('proforma')
   if (!codigo) throw new ValidationError('No hay un prefijo de código configurado para Proforma (Configuración › Prefijos de Código)')
 
-  const lineas = await validarYCompletarLineas(embarqueId, body.dimensiones, body.lineas)
-  const montoTotal = sumarMontos(lineas.map((l) => l.montoLinea))
-
-  // Barrera de idioma: si el PDF es en inglés, todos los mantenedores
-  // referenciados deben tener descripcionExtranjera (se listan los faltantes).
-  if (body.idioma === 'EN') {
-    const conMantenedores = await repo.getDescripcionesMantenedores(lineas)
-    const faltan = faltantesDescripcionExtranjera(conMantenedores)
-    if (faltan.length > 0) {
-      throw new ValidationError(
-        `No se puede emitir en inglés: falta la descripción extranjera de — ${faltan.join(' · ')}. Complétala en el mantenedor o cambia el idioma a español.`,
-      )
-    }
-  }
-
-  // Flete/Seguro según la cláusula de venta de la Nota de Venta. Se exigen solo
-  // si la cláusula lo indica. Modo resta (default): monto cerrado dentro de
-  // `montoTotal`. Modo suma (`fleteSumaAlPrecio`): se suman al precio de venta.
-  const fleteSumaAlPrecio = body.fleteSumaAlPrecio ?? false
-  const { montoFlete, montoSeguro } = resolverFleteSeguro(embarque.clausulaVenta, montoTotal, {
-    montoFlete: body.montoFlete,
-    montoSeguro: body.montoSeguro,
-  }, fleteSumaAlPrecio)
+  const { lineas, montoTotal, montoFlete, montoSeguro, fleteSumaAlPrecio } = await prepararContenido(embarque, body)
 
   try {
     return await repo.crearProforma(
@@ -333,6 +343,41 @@ export async function emitirProforma(embarqueId: number, body: ProformaEmitirInp
     }
     throw err
   }
+}
+
+// Editar Proforma (2026-12-24, pedido de Christian): se puede editar una
+// Proforma EMITIDA aunque ya exista su Factura de Exportación (incluso
+// timbrada). Mismas validaciones que la emisión (líneas = fruta real del
+// Embarque, idioma EN con descripciones extranjeras, Flete/Seguro según la
+// cláusula). La Factura NO se toca: nació como copia de la Proforma y es un
+// documento independiente; si se quiere que refleje el cambio, se edita la
+// Factura (en BORRADOR) por su cuenta.
+export async function editarProforma(id: number, body: ProformaEmitirInput, userId: string) {
+  const proforma = await repo.getProformaByIdConHistorial(id)
+  if (!proforma) throw new NotFoundError('Proforma', String(id))
+  if (proforma.estado !== 'EMITIDA' || proforma.eliminadoEn) {
+    throw new ValidationError('Solo se puede editar una Proforma emitida (esta está anulada)')
+  }
+  const embarque = await repo.getEmbarqueParaProforma(proforma.embarqueId)
+  if (!embarque) throw new NotFoundError('Embarque', String(proforma.embarqueId))
+  requireEmbarqueDespachado(embarque)
+
+  const { lineas, montoTotal, montoFlete, montoSeguro, fleteSumaAlPrecio } = await prepararContenido(embarque, body)
+  const actualizada = await repo.actualizarProforma(
+    id,
+    {
+      fechaDocumento: body.fechaDocumento ? new Date(body.fechaDocumento) : null,
+      montoTotal,
+      montoFlete,
+      montoSeguro,
+      fleteSumaAlPrecio,
+      observaciones: body.observaciones ?? null,
+    },
+    { idioma: body.idioma, dimensiones: body.dimensiones, lineas },
+    userId,
+  )
+  if (!actualizada) throw new ValidationError('La Proforma fue anulada mientras la editabas — recarga la pantalla')
+  return actualizada
 }
 
 export async function obtenerProformaPorEmbarque(embarqueId: number) {

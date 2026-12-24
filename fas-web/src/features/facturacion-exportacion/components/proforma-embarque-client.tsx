@@ -18,7 +18,7 @@ import { usePuedeEscribir } from '@/hooks/use-item-acceso'
 import { proformaPorEmbarqueOptions, proformasKeys } from '../queries'
 import { abrirCierreComercial, hoyFecha, proformaService } from '../service'
 import { DIMENSION_LABELS } from '../types'
-import type { DimensionProforma, ProformaLineaSugerida } from '../types'
+import type { DimensionProforma, Proforma, ProformaLinea, ProformaLineaSugerida } from '../types'
 import { ProformaDetalleView } from './proforma-detalle-view'
 import { FilaSeparacion, IncluirLoteCheckbox, SeparacionCantidadesControl } from './separacion-lote-controles'
 import {
@@ -35,29 +35,66 @@ const TODAS_LAS_DIMENSIONES: DimensionProforma[] = ['VARIEDAD', 'ARTICULO', 'CAL
 
 export function ProformaEmbarqueClient({ embarqueId }: { embarqueId: number }) {
   const { data, isPending } = useQuery(proformaPorEmbarqueOptions(embarqueId))
+  const [editando, setEditando] = useState(false)
 
   if (isPending) return <p className='text-muted-foreground text-sm'>Cargando...</p>
 
-  return data?.data ? <ProformaDetalleView proforma={data.data} /> : <EmitirProformaForm embarqueId={embarqueId} />
+  if (!data?.data) return <ProformaForm embarqueId={embarqueId} />
+  if (editando) {
+    return <ProformaForm embarqueId={embarqueId} proforma={data.data} onCerrar={() => setEditando(false)} />
+  }
+  return <ProformaDetalleView proforma={data.data} onEditar={() => setEditando(true)} />
 }
 
-function EmitirProformaForm({ embarqueId }: { embarqueId: number }) {
+// Clave de agrupación de una línea (los 6 ids; las dimensiones no elegidas van
+// en null tanto en la sugerencia como en la Proforma guardada).
+function claveLinea(l: Pick<ProformaLineaSugerida, 'especieId' | 'variedadId' | 'articuloId' | 'calibreId' | 'categoriaId' | 'etiquetaId'>) {
+  return [l.especieId, l.variedadId, l.articuloId, l.calibreId, l.categoriaId, l.etiquetaId].map((v) => v ?? '-').join('|')
+}
+
+// Al editar: toma la fruta actual del Embarque (sugerencia) y le pone el precio
+// y la separación que ya tenía la Proforma en cada línea que calce.
+function precargarLineas(sugeridas: ProformaLineaSugerida[], previas: ProformaLinea[], sep: SeparacionLinea | null) {
+  const porClave = new Map(previas.map((p) => [claveLinea(p), p]))
+  return sugeridas.map((l) => {
+    const previa = porClave.get(claveLinea(l))
+    if (!previa) return aplicarSeparacionLinea(l, sep)
+    const precioUnitario = Number(previa.precioUnitario)
+    const separacion =
+      previa.separacionDescripcion && previa.separacionPrecioUnitario != null
+        ? { descripcion: previa.separacionDescripcion, precioUnitario: Number(previa.separacionPrecioUnitario) }
+        : null
+    return { ...l, precioUnitario, separacion, montoLinea: calcularMontoLinea(l.cantidadCajas, precioUnitario, separacion) }
+  })
+}
+
+// Formulario de emisión y, con `proforma`, de edición (2026-12-24): una
+// Proforma emitida se puede editar aunque ya exista su Factura de Exportación.
+export function ProformaForm({ embarqueId, proforma, onCerrar }: { embarqueId: number; proforma?: Proforma; onCerrar?: () => void }) {
   const queryClient = useQueryClient()
   const puedeEscribir = usePuedeEscribir(ITEM)
-  const [dimensiones, setDimensiones] = useState<DimensionProforma[]>([])
-  const [idioma, setIdioma] = useState<'EN' | 'ES'>('EN')
-  const [fechaDocumento, setFechaDocumento] = useState<string>(hoyFecha())
+  const editando = proforma != null
+  const sepInicial = proforma?.lineas.find((l) => l.separacionDescripcion && l.separacionPrecioUnitario != null) ?? null
+  const [dimensiones, setDimensiones] = useState<DimensionProforma[]>(proforma?.dimensionesAgrupacion ?? [])
+  const [idioma, setIdioma] = useState<'EN' | 'ES'>(proforma?.idioma === 'ES' ? 'ES' : 'EN')
+  const [fechaDocumento, setFechaDocumento] = useState<string>(
+    proforma ? (proforma.fechaDocumento ?? proforma.fechaEmision).slice(0, 10) : hoyFecha(),
+  )
   const [lineas, setLineas] = useState<ProformaLineaSugerida[]>([])
-  const [montoFlete, setMontoFlete] = useState<string>('')
-  const [montoSeguro, setMontoSeguro] = useState<string>('')
-  const [fleteSumaAlPrecio, setFleteSumaAlPrecio] = useState<boolean>(false)
-  const [observaciones, setObservaciones] = useState<string>('')
+  const [montoFlete, setMontoFlete] = useState<string>(proforma?.montoFlete != null ? String(Number(proforma.montoFlete)) : '')
+  const [montoSeguro, setMontoSeguro] = useState<string>(proforma?.montoSeguro != null ? String(Number(proforma.montoSeguro)) : '')
+  const [fleteSumaAlPrecio, setFleteSumaAlPrecio] = useState<boolean>(proforma?.fleteSumaAlPrecio ?? false)
+  const [observaciones, setObservaciones] = useState<string>(proforma?.observaciones ?? '')
   // "Separar cantidades" (2026-11-10): texto y valor general aplicados a cada línea.
-  const [sepActiva, setSepActiva] = useState(false)
-  const [sepTexto, setSepTexto] = useState('')
-  const [sepValor, setSepValor] = useState('')
+  const [sepActiva, setSepActiva] = useState(sepInicial != null)
+  const [sepTexto, setSepTexto] = useState(sepInicial?.separacionDescripcion ?? '')
+  const [sepValor, setSepValor] = useState(sepInicial?.separacionPrecioUnitario != null ? String(Number(sepInicial.separacionPrecioUnitario)) : '')
   // Separación vigente para re-aplicarla cuando cambia la sugerencia (agrupación).
-  const sepGeneralRef = useRef<SeparacionLinea | null>(null)
+  const sepGeneralRef = useRef<SeparacionLinea | null>(
+    sepInicial ? separacionGeneral(true, sepInicial.separacionDescripcion ?? '', String(sepInicial.separacionPrecioUnitario)) : null,
+  )
+  // Al editar, la primera sugerencia se completa con los precios guardados.
+  const precargaRef = useRef<ProformaLinea[] | null>(proforma?.lineas ?? null)
 
   const { data: sugerencia, isPending: cargandoSugerencia } = useQuery({
     queryKey: ['proforma-sugerencia', embarqueId, dimensiones],
@@ -66,6 +103,12 @@ function EmitirProformaForm({ embarqueId }: { embarqueId: number }) {
   })
 
   useEffect(() => {
+    const previas = precargaRef.current
+    if (previas && sugerencia) {
+      precargaRef.current = null
+      setLineas(precargarLineas(sugerencia.data, previas, sepGeneralRef.current))
+      return
+    }
     setLineas(aplicarSeparacionGeneral(sugerencia?.data ?? [], sepGeneralRef.current))
   }, [sugerencia])
 
@@ -119,8 +162,8 @@ function EmitirProformaForm({ embarqueId }: { embarqueId: number }) {
   const totalCif = Math.round((subtotalFob + fleteNum + seguroNum) * 100) / 100
 
   const emitir = useMutation({
-    mutationFn: () =>
-      proformaService.emitir(embarqueId, {
+    mutationFn: () => {
+      const body = {
         dimensiones,
         idioma,
         fechaDocumento: fechaDocumento || null,
@@ -140,13 +183,17 @@ function EmitirProformaForm({ embarqueId }: { embarqueId: number }) {
         montoSeguro: requiereSeguro ? Number(montoSeguro) || 0 : null,
         fleteSumaAlPrecio,
         observaciones: observaciones.trim() || null,
-      }),
-    onSuccess: () => {
-      toast.success('Proforma emitida')
-      queryClient.invalidateQueries({ queryKey: proformasKeys.porEmbarque(embarqueId) })
-      queryClient.invalidateQueries({ queryKey: proformasKeys.all })
+      }
+      return proforma ? proformaService.editar(proforma.id, body) : proformaService.emitir(embarqueId, body)
     },
-    onError: (e: Error) => toast.error(e.message || 'Error al emitir la Proforma'),
+    onSuccess: () => {
+      toast.success(editando ? 'Proforma actualizada' : 'Proforma emitida')
+      queryClient.invalidateQueries({ queryKey: proformasKeys.porEmbarque(embarqueId) })
+      if (proforma) queryClient.invalidateQueries({ queryKey: proformasKeys.detalle(proforma.id) })
+      queryClient.invalidateQueries({ queryKey: proformasKeys.all })
+      onCerrar?.()
+    },
+    onError: (e: Error) => toast.error(e.message || (editando ? 'Error al guardar la Proforma' : 'Error al emitir la Proforma')),
   })
 
   function handleEmitir() {
@@ -191,7 +238,12 @@ function EmitirProformaForm({ embarqueId }: { embarqueId: number }) {
 
   return (
     <div className='max-w-5xl space-y-4'>
-      <h2 className='text-xl font-semibold'>Emitir Proforma</h2>
+      <h2 className='text-xl font-semibold'>{proforma ? `Editar Proforma ${proforma.codigo}` : 'Emitir Proforma'}</h2>
+      {editando && (
+        <p className='text-muted-foreground text-sm'>
+          Los cambios actualizan la Proforma (y su PDF). Si ya existe la Factura de Exportación, esta no se modifica.
+        </p>
+      )}
 
       <Card>
         <CardHeader><CardTitle className='text-sm'>Agrupación de líneas</CardTitle></CardHeader>
@@ -389,9 +441,16 @@ function EmitirProformaForm({ embarqueId }: { embarqueId: number }) {
       )}
 
       {puedeEscribir && (
-        <Button onClick={handleEmitir} isLoading={emitir.isPending} disabled={lineas.length === 0}>
-          <Icons.check className='mr-2 h-4 w-4' /> Emitir Proforma
-        </Button>
+        <div className='flex gap-2'>
+          <Button onClick={handleEmitir} isLoading={emitir.isPending} disabled={lineas.length === 0}>
+            <Icons.check className='mr-2 h-4 w-4' /> {editando ? 'Guardar cambios' : 'Emitir Proforma'}
+          </Button>
+          {onCerrar && (
+            <Button variant='outline' onClick={onCerrar} disabled={emitir.isPending}>
+              Cancelar
+            </Button>
+          )}
+        </div>
       )}
     </div>
   )

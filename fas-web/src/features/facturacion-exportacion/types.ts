@@ -58,6 +58,12 @@ export interface ProformaLineaInput {
 export interface ProformaLinea {
   id: number
   descripcion: string
+  especieId: number
+  variedadId: number | null
+  articuloId: number | null
+  calibreId: number | null
+  categoriaId: number | null
+  etiquetaId: number | null
   cantidadCajas: number
   precioUnitario: string
   montoLinea: string
@@ -77,6 +83,7 @@ export interface Proforma {
   condicionPagoId: number | null
   condicionPago: MantenedorRef | null
   idioma: string
+  dimensionesAgrupacion: DimensionProforma[]
   montoTotal: string
   montoFlete: string | null
   montoSeguro: string | null

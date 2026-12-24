@@ -23,5 +23,7 @@ export async function proformaRoutes(app: FastifyInstance) {
 
   app.get('/proformas', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.listar)
   app.get('/proformas/:id', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.obtener)
+  // Editar (2026-12-24): permitido aunque exista la Factura de Exportación.
+  app.put('/proformas/:id', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.editar)
   app.post('/proformas/:id/anular', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.anular)
 }

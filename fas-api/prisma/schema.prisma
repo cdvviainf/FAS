@@ -4710,13 +4710,16 @@ model Proforma {
   // Embarque; se puede reemitir tras anular, de ahí la lista).
   facturasExportacion FacturaExportacion[]
 
-  creadoPorId   String
-  creadoEn      DateTime  @default(now())
-  actualizadoEn DateTime? @updatedAt
+  creadoPorId    String
+  creadoEn       DateTime  @default(now())
+  actualizadoEn  DateTime? @updatedAt
+  // Último usuario que editó la Proforma (2026-12-24: editable aunque exista
+  // la Factura de Exportación).
+  actualizadoPor String?
   // "Anular Proforma" = soft delete (mismo criterio que el resto del
   // sistema) — libera el índice único parcial para poder reemitir.
-  eliminadoEn   DateTime?
-  eliminadoPor  String?
+  eliminadoEn    DateTime?
+  eliminadoPor   String?
 
   @@index([temporadaId])
   @@index([empresaId, embarqueId])
@@ -4759,6 +4762,11 @@ model ProformaLinea {
   // ambos informados. Se muestra como una fila aparte en PDF y DTE 110.
   separacionDescripcion    String?
   separacionPrecioUnitario Decimal? @db.Decimal(14, 4)
+
+  // Al editar la Proforma (2026-12-24) sus líneas se reemplazan: las
+  // anteriores quedan anuladas (soft delete), nunca se borran.
+  eliminadoEn  DateTime?
+  eliminadoPor String?
 
   @@index([proformaId])
   @@map("proforma_lineas")

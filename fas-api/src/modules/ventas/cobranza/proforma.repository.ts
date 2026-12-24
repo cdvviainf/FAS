@@ -137,6 +137,9 @@ const proformaInclude = {
   condicionPago: { select: mantenedorSelect },
   embarque: { select: { id: true, numeroInstructivo: true, notaVentaId: true } },
   lineas: {
+    // Solo las vigentes: al editar, las líneas anteriores quedan anuladas.
+    where: { eliminadoEn: null },
+    orderBy: { id: 'asc' },
     select: {
       id: true,
       descripcion: true,
@@ -302,6 +305,58 @@ interface MetaCrearProforma {
   lineas: LineaProformaPersistir[]
 }
 
+function lineaCreate(l: LineaProformaPersistir) {
+  return {
+    descripcion: l.descripcion,
+    especieId: l.especieId,
+    variedadId: l.variedadId ?? undefined,
+    articuloId: l.articuloId ?? undefined,
+    calibreId: l.calibreId ?? undefined,
+    categoriaId: l.categoriaId ?? undefined,
+    etiquetaId: l.etiquetaId ?? undefined,
+    cantidadCajas: l.cantidadCajas,
+    precioUnitario: l.precioUnitario,
+    montoLinea: l.montoLinea,
+    separacionDescripcion: l.separacionDescripcion,
+    separacionPrecioUnitario: l.separacionPrecioUnitario,
+  }
+}
+
+export type DatosActualizarProforma = Omit<DatosCrearProforma, 'embarqueId' | 'codigo' | 'clienteId' | 'monedaId' | 'condicionPagoId'>
+
+// Editar una Proforma EMITIDA (2026-12-24), exista o no su Factura de
+// Exportación: actualiza la cabecera y reemplaza las líneas — las anteriores
+// se anulan (soft delete) y se crean las nuevas, en una sola transacción.
+// Código, cliente, moneda, condición de pago y temporada no cambian. El
+// `updateMany` filtra por estado EMITIDA y activa: si otra sesión la anuló
+// entre la lectura y la escritura, no se toca nada y se devuelve null.
+export async function actualizarProforma(id: number, datos: DatosActualizarProforma, meta: MetaCrearProforma, actualizadoPor: string) {
+  return prisma.$transaction(async (tx) => {
+    const r = await tx.proforma.updateMany({
+      where: { id, estado: 'EMITIDA', eliminadoEn: null },
+      data: {
+        idioma: meta.idioma,
+        dimensionesAgrupacion: meta.dimensiones,
+        fechaDocumento: datos.fechaDocumento,
+        montoTotal: datos.montoTotal,
+        montoFlete: datos.montoFlete,
+        montoSeguro: datos.montoSeguro,
+        fleteSumaAlPrecio: datos.fleteSumaAlPrecio,
+        observaciones: datos.observaciones,
+        actualizadoPor,
+      },
+    })
+    if (r.count === 0) return null
+    const ahora = new Date()
+    await tx.proformaLinea.updateMany({
+      where: { proformaId: id, eliminadoEn: null },
+      data: { eliminadoEn: ahora, eliminadoPor: actualizadoPor },
+    })
+    await tx.proformaLinea.createMany({ data: meta.lineas.map((l) => ({ ...lineaCreate(l), proformaId: id })) })
+    return tx.proforma.findFirst({ where: { id }, include: proformaInclude })
+  })
+}
+
 export async function crearProforma(datos: DatosCrearProforma, meta: MetaCrearProforma, creadoPorId: string) {
   const empresaId = getEmpresaIdActual()!
   // Temporada del Embarque (2026-11-16).
@@ -324,22 +379,7 @@ export async function crearProforma(datos: DatosCrearProforma, meta: MetaCrearPr
       fleteSumaAlPrecio: datos.fleteSumaAlPrecio,
       observaciones: datos.observaciones,
       creadoPorId,
-      lineas: {
-        create: meta.lineas.map((l) => ({
-          descripcion: l.descripcion,
-          especieId: l.especieId,
-          variedadId: l.variedadId ?? undefined,
-          articuloId: l.articuloId ?? undefined,
-          calibreId: l.calibreId ?? undefined,
-          categoriaId: l.categoriaId ?? undefined,
-          etiquetaId: l.etiquetaId ?? undefined,
-          cantidadCajas: l.cantidadCajas,
-          precioUnitario: l.precioUnitario,
-          montoLinea: l.montoLinea,
-          separacionDescripcion: l.separacionDescripcion,
-          separacionPrecioUnitario: l.separacionPrecioUnitario,
-        })),
-      },
+      lineas: { create: meta.lineas.map(lineaCreate) },
     },
     include: proformaInclude,
   })

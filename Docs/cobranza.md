@@ -167,6 +167,17 @@
 > - **API:** `GET /api/ventas/cobranza/clientes/:id/documentos-pendientes` devuelve por cuota `fechaEstimadaPago` (efectiva) y `fechaEstimadaPagoManual`; `PATCH /api/ventas/cobranza/cuotas/:tipoFactura/:id/fecha-estimada-pago` con `{ fechaEstimadaPago: 'AAAA-MM-DD' | null }` → 204 (404 si la cuota no es de la empresa activa o su factura está eliminada).
 > - Migración `20261224120000_cobranza_fecha_estimada_pago`.
 
+## 0.m Supersesión (2026-12-24) — Proforma de Exportación editable aunque exista la Factura
+
+> Pedido del usuario (2026-12-24): "liberar la edición de la Proforma aunque ya esté emitida la Factura de Exportación". Supersede el flujo de §0.b, donde la Proforma solo se emitía o se anulaba (y la anulación sigue bloqueada mientras haya Factura activa).
+>
+> - **Editar Proforma:** `PUT /api/ventas/cobranza/proformas/:id` (`FACT_EXPORTACION` TOTAL), mismo body y mismas validaciones que la emisión (líneas = fruta real del Embarque según la agrupación, idioma EN con descripciones extranjeras, Flete/Seguro según la cláusula). Solo para Proformas `EMITIDA`; **no** revisa si existe Factura (BORRADOR o timbrada).
+> - **Se puede cambiar:** agrupación, precios unitarios, separar cantidades, idioma, fecha del documento, flete/seguro (y su modo) y observaciones. **No cambian:** código, cliente, moneda, condición de pago ni temporada.
+> - **Líneas:** al guardar se reemplazan. Las anteriores quedan con `ProformaLinea.eliminadoEn/eliminadoPor` (soft delete) y todas las lecturas filtran las vigentes. `Proforma.actualizadoPor` registra quién editó.
+> - **La Factura no se toca:** nació como copia de la Proforma y es un documento independiente (si está en BORRADOR se edita en su propio editor). El PDF/Excel de la Proforma se genera en vivo, así que refleja la edición de inmediato.
+> - **UI:** botón "Editar" en el detalle de la Proforma (desde el Embarque y desde el listado), que abre el formulario de emisión precargado.
+> - Migración `20261224140000_proforma_editable`.
+
 ## 0. Contexto
 
 Esta es la **v2** del spec de Cobranza. La v1 asumía que la Nota de Venta facturaba directo; en la práctica el eje real es el **Embarque**: una Nota de Venta puede generar varios embarques, y **cada embarque se factura por separado**, con su propia Proforma, su propio DTE, y sus propias NC/ND.
