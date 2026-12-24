@@ -131,7 +131,7 @@ async function crearFixtures() {
     })
   const p1 = await pallet('P-1', [linea(calJ.id, 80)])
   const p2 = await pallet('P-2', [linea(calJ.id, 40), linea(calXL.id, 40)])
-  return { empresa, temporada, calJ, calXL, p1, p2, pallet, linea }
+  return { empresa, temporada, calJ, calXL, p1, p2, pallet, linea, articulo, unidad }
 }
 
 // ─── Cliente del contrato (firma como el Asistente) ─────────────────────────
@@ -376,6 +376,46 @@ describe('Asistente — asistente-auth, manifiesto y stock.corregir_pallet', () 
 
     expect(contrato(await ejecutar(u.token, r.refSistema)).estado).toBe('EJECUTADA')
     expect((await prisma.pallet.findUniqueOrThrow({ where: { id: f.p1.id } })).numeroPallet).toBe('P-10')
+  })
+
+  it('corrige y ejecuta el folio aunque el artículo conservado esté inactivo', async () => {
+    const f = await crearFixtures()
+    const u = await crearUsuario(f.empresa.id, 'TOTAL')
+    await prisma.articulo.update({ where: { id: f.articulo.id }, data: { activo: false } })
+
+    const r = contrato(await proponer(u.token, { numeroPallet: 'P-1', campo: 'folio', valorNuevo: 'P-INACTIVO' }))
+    expect(r.estado).toBe('LISTO_PARA_CONFIRMAR')
+    expect(contrato(await ejecutar(u.token, r.refSistema)).estado).toBe('EJECUTADA')
+    expect((await prisma.pallet.findUniqueOrThrow({ where: { id: f.p1.id } })).numeroPallet).toBe('P-INACTIVO')
+  })
+
+  it('rechaza antes de confirmar una corrección que la Edición de Stock no aceptaría', async () => {
+    const f = await crearFixtures()
+    const u = await crearUsuario(f.empresa.id, 'TOTAL')
+    const otraEtiqueta = await prisma.etiqueta.create({
+      data: { empresaId: f.empresa.id, codigo: 'ETQ-OTRA', descripcion: 'Otra etiqueta', creadoPor: 'test' },
+    })
+    const etiquetaAdicional = await prisma.etiqueta.create({
+      data: { empresaId: f.empresa.id, codigo: 'ETQ-ADIC', descripcion: 'Etiqueta adicional', creadoPor: 'test' },
+    })
+    const otroArticulo = await prisma.articulo.create({
+      data: {
+        empresaId: f.empresa.id, tipo: 'EMBALAJE', codigo: 'EMB-OTRO', descripcion: 'Caja incompatible',
+        unidadId: f.unidad.id, tipoCosteo: 'PROMEDIO_PONDERADO', etiquetaId: otraEtiqueta.id,
+      },
+    })
+    await prisma.articuloEtiqueta.create({ data: { articuloId: otroArticulo.id, etiquetaId: etiquetaAdicional.id } })
+
+    const r = contrato(await proponer(u.token, { numeroPallet: 'P-1', campo: 'articulo', valorNuevo: otroArticulo.codigo }))
+    expect(r).toMatchObject({
+      estado: 'ERROR',
+      error: { code: 'CORRECCION_RECHAZADA', message: expect.stringContaining('la etiqueta es obligatoria') },
+    })
+    expect(r.estado).not.toBe('LISTO_PARA_CONFIRMAR')
+    expect((await prisma.sesionCarga.findFirstOrThrow({ where: { codigo: r.refSistema } })).estado).toBe('ERROR')
+    const noLista = await ejecutar(u.token, r.refSistema)
+    expect(noLista.statusCode).toBe(409)
+    expect(noLista.json().error.code).toBe('NO_LISTA')
   })
 
   it('rechaza un folio repetido y permite responder con uno libre', async () => {

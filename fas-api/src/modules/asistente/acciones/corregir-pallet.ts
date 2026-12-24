@@ -390,6 +390,14 @@ async function avanzar(ctx: ContextoAccion, p: Propuesta): Promise<Paso> {
     p.nuevo = undefined
     return recuperable(p, await pedirValor(p.campo, linea), 'FOLIO_REPETIDO', `El folio ${folio} ya lo tiene otro pallet de la temporada.`)
   }
+  // Misma validación que editarLote, sin guardar (2026-12-24): si la Edición de
+  // Stock rechazaría el cambio, se informa ahora y no recién al Confirmar.
+  try {
+    await stockService.validarEdicionLote(lote.id, await armarInput(lote, p))
+  } catch (err) {
+    if (err instanceof ValidationError || err instanceof NotFoundError) return terminalError('CORRECCION_RECHAZADA', err.message)
+    throw err
+  }
   p.faltante = undefined
   return { estado: 'PROPUESTA', cuerpo: { estado: 'LISTO_PARA_CONFIRMAR', resumen: resumen(p, lote, linea, false) } }
 }

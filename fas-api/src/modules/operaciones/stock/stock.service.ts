@@ -116,8 +116,21 @@ export async function obtenerLote(id: number) {
   return lote
 }
 
+type LineaActual = { id: number; articuloId: number; etiquetaId: number | null; packingId: number | null }
+
 // Valida existencia + coherencia de especie de todas las líneas del lote.
-async function validarLineasLote(data: LoteEditarInput, productorId: number, packingsActuales: number[] = []) {
+// `lineasActuales` = líneas vigentes del pallet antes de editar: la regla de
+// "maestro activo/permitido" aplica solo a lo que cambia (2026-12-24). Una línea
+// existente (mismo id) que conserva su artículo se acepta aunque el artículo
+// esté inactivo, y si además conserva su etiqueta, aunque esa etiqueta ya no
+// esté entre las permitidas del artículo. Asignar un artículo inactivo o una
+// etiqueta no permitida nuevos sigue rechazándose. Mismo criterio que el
+// packing (packingsActuales). Especie/variedad/categoría/calibre solo se
+// rechazan si están eliminados (no hay chequeo de activo/bloqueado que relajar).
+async function validarLineasLote(data: LoteEditarInput, productorId: number, lineasActuales: LineaActual[] = []) {
+  const actualPorId = new Map(lineasActuales.map((l) => [l.id, l]))
+  // Packings que el pallet ya trae: se pueden conservar aunque no estén asociados.
+  const packingsActuales = lineasActuales.map((l) => l.packingId).filter((v): v is number => v != null)
   const especieIds = [...new Set(data.lineas.map((l) => l.especieId))]
   const variedadIds = [...new Set(data.lineas.map((l) => l.variedadId))]
   const categoriaIds = [...new Set(data.lineas.map((l) => l.categoriaId))]
@@ -174,16 +187,20 @@ async function validarLineasLote(data: LoteEditarInput, productorId: number, pac
     const art = articuloMap.get(l.articuloId)
     if (!art) throw new ValidationError(`Línea ${n}: el artículo no existe`)
     if (art.tipo !== 'EMBALAJE') throw new ValidationError(`Línea ${n}: el artículo debe ser de tipo Embalaje`)
-    if (!art.activo) throw new ValidationError(`Línea ${n}: el artículo está inactivo`)
+    const previa = l.id != null ? actualPorId.get(l.id) : undefined
+    const conservaArticulo = previa != null && previa.articuloId === l.articuloId
+    if (!art.activo && !conservaArticulo) throw new ValidationError(`Línea ${n}: el artículo está inactivo`)
     // Etiqueta fija/dinámica (2026-10-12), misma regla que la carga de Stock:
     //  - 1 permitida (fija): si la línea no trae etiqueta, se hereda; debe ser esa.
     //  - varias (dinámica): obligatoria y dentro del conjunto permitido.
     // Se normaliza `l.etiquetaId` in situ (la misma referencia viaja al repo).
     const permitidas = etiquetasPermitidasPorArticulo.get(l.articuloId) ?? new Set<number>()
-    if (permitidas.size === 0) {
+    const conservaEtiqueta = conservaArticulo && l.etiquetaId != null && previa?.etiquetaId === l.etiquetaId
+    if (conservaEtiqueta) {
+      // Etiqueta que la línea ya tenía con este mismo artículo: se conserva.
+    } else if (permitidas.size === 0) {
       throw new ValidationError(`Línea ${n}: el artículo no tiene una etiqueta configurada`)
-    }
-    if (l.etiquetaId == null) {
+    } else if (l.etiquetaId == null) {
       if (permitidas.size === 1) {
         l.etiquetaId = [...permitidas][0] // etiqueta fija heredada del maestro
       } else {
@@ -208,7 +225,11 @@ async function validarLineasLote(data: LoteEditarInput, productorId: number, pac
   })
 }
 
-export async function editarLote(id: number, data: LoteEditarInput, userId: string) {
+// Todas las validaciones de la Edición de Stock, sin guardar (2026-12-24). La
+// usa editarLote y también el Asistente (stock.corregir_pallet) para rechazar
+// la corrección antes de mostrar el resumen. Ojo: normaliza `data` in situ
+// (etiqueta fija heredada), igual que antes.
+export async function validarEdicionLote(id: number, data: LoteEditarInput) {
   const lote = await repo.getLoteParaEditar(id)
   if (!lote) throw new NotFoundError('Lote', String(id))
   // Solo se edita stock libre: bloqueado si el pallet está reservado a un
@@ -232,15 +253,18 @@ export async function editarLote(id: number, data: LoteEditarInput, userId: stri
       throw new ValidationError('El Emisor de la Guía debe ser un Productor o una Planta activa')
     }
   }
-  // Packings que el pallet ya trae: se pueden conservar aunque no estén asociados.
-  const packingsActuales = lote.lineas.map((l) => l.packingId).filter((v): v is number => v != null)
-  await validarLineasLote(data, data.productorId ?? lote.productorId, packingsActuales)
+  await validarLineasLote(data, data.productorId ?? lote.productorId, lote.lineas)
 
   if (data.numeroPallet !== undefined && data.numeroPallet !== lote.numeroPallet) {
     if (await repo.existeOtroPalletConFolio(id, data.numeroPallet, lote.temporadaId)) {
       throw new ValidationError(`Ya existe otro pallet con el folio "${data.numeroPallet}" en esta temporada`)
     }
   }
+  return lote
+}
+
+export async function editarLote(id: number, data: LoteEditarInput, userId: string) {
+  const lote = await validarEdicionLote(id, data)
 
   // `completo` siempre presente para el reclamo atómico del repo (si el body lo
   // omite, se conserva el valor actual — no es un cambio).
