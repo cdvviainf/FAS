@@ -177,6 +177,12 @@
 > - **La Factura no se toca:** nació como copia de la Proforma y es un documento independiente (si está en BORRADOR se edita en su propio editor). El PDF/Excel de la Proforma se genera en vivo, así que refleja la edición de inmediato.
 > - **UI:** botón "Editar" en el detalle de la Proforma (desde el Embarque y desde el listado), que abre el formulario de emisión precargado.
 > - Migración `20261224140000_proforma_editable`.
+>
+> **Refacturar tras anular con Nota de Crédito (2026-12-24, mismo pedido).** Caso real: flete mal ingresado en una Factura ya timbrada (el precio FOB unitario se deriva del flete). Flujo: anular la Factura con NC → editar la Proforma (flete; el precio de la fruta se recalcula) → "Generar Factura de Exportación" → timbrar (folio SII nuevo).
+>
+> - Una Factura **ANULADA** con NC (estado `ANULADA`, sin `eliminadoEn`: sigue consultable por id, con su PDF/XML y la NC) **ya no es la Factura vigente del Embarque**. No bloquea crear una Factura nueva desde la Proforma ni anular la Proforma.
+> - El índice único `facturas_exportacion_empresa_embarque_activo_key` pasa a `WHERE "eliminadoEn" IS NULL AND "estado" <> 'ANULADA'` (migración `20261224150000_factura_exportacion_refacturar_tras_nc`).
+> - El listado embarque-céntrico muestra la Factura más reciente; si es ANULADA, el botón pasa a "Generar Factura". El detalle de la Factura anulada ofrece "Corregir Proforma y refacturar".
 
 ## 0. Contexto
 

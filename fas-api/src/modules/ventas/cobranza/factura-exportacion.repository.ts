@@ -232,9 +232,13 @@ export async function getCuotasPagoNotaVenta(notaVentaId: number) {
   })
 }
 
+// Factura VIGENTE del Embarque. Una Factura ANULADA con Nota de Crédito
+// (2026-12-24) ya no cuenta: el Embarque queda libre para corregir la Proforma
+// y generar una Factura nueva (nuevo folio SII). La anulada sigue consultable
+// por id (getFacturaActivaById / historial).
 export async function getFacturaActivaPorEmbarque(embarqueId: number) {
   return prisma.facturaExportacion.findFirst({
-    where: { embarqueId, eliminadoEn: null },
+    where: { embarqueId, eliminadoEn: null, estado: { not: 'ANULADA' } },
     include: facturaInclude,
   })
 }
@@ -583,9 +587,11 @@ export async function listEmbarquesDespachados(filters: EmbarquesExportacionFilt
           select: { id: true, codigo: true, estado: true },
           take: 1,
         },
+        // La más reciente: tras anular con NC y refacturar, la vigente es la nueva.
         facturasExportacion: {
           where: { eliminadoEn: null },
           select: { id: true, codigo: true, estado: true, folio: true },
+          orderBy: { id: 'desc' },
           take: 1,
         },
       },

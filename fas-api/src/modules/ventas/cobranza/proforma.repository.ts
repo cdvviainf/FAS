@@ -274,9 +274,10 @@ export async function getFolioSiiDeProforma(proformaId: number): Promise<number 
   return factura?.folio ?? null
 }
 
+// Una Factura ANULADA con Nota de Crédito ya no bloquea (2026-12-24).
 export async function getFacturaActivaEmbarque(embarqueId: number) {
   return prisma.facturaExportacion.findFirst({
-    where: { embarqueId, eliminadoEn: null },
+    where: { embarqueId, eliminadoEn: null, estado: { not: 'ANULADA' } },
     select: { id: true, codigo: true, estado: true },
   })
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { Fragment } from 'react'
+import Link from 'next/link'
 
 import { toast } from 'sonner'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -261,10 +262,21 @@ export function FacturaDetalleView({ factura }: { factura: FacturaExportacion })
       </div>
 
       {ncAprobada && (
-        <p className='text-muted-foreground text-sm'>
-          Anulada con Nota de Crédito <span className='font-medium'>{ncAprobada.codigo}</span>
-          {ncAprobada.folio != null && <> · DTE {ncAprobada.tipoDte} folio {ncAprobada.folio}</>}
-        </p>
+        <div className='flex flex-wrap items-center gap-3'>
+          <p className='text-muted-foreground text-sm'>
+            Anulada con Nota de Crédito <span className='font-medium'>{ncAprobada.codigo}</span>
+            {ncAprobada.folio != null && <> · DTE {ncAprobada.tipoDte} folio {ncAprobada.folio}</>}
+          </p>
+          {/* Refacturar (2026-12-24): la Factura anulada con NC libera el
+              Embarque; se corrige la Proforma y se genera una Factura nueva. */}
+          {puedeEscribir && (
+            <Button variant='outline' size='sm' asChild>
+              <Link href={`/dashboard/facturacion/exportacion/${factura.embarqueId}`}>
+                <Icons.edit className='mr-2 h-4 w-4' /> Corregir Proforma y refacturar
+              </Link>
+            </Button>
+          )}
+        </div>
       )}
 
       {(factura.reclamos?.length ?? 0) > 0 && (

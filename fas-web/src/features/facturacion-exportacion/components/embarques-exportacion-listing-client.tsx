@@ -39,10 +39,12 @@ export function EmbarquesExportacionListingClient() {
   function irAProforma(row: EmbarqueExportacionRow) {
     router.push(`/dashboard/facturacion/exportacion/${row.id}`)
   }
+  // Una Factura ANULADA con Nota de Crédito no es la vigente (2026-12-24): se
+  // vuelve a la Proforma para corregirla y generar una Factura nueva.
   function irAFactura(row: EmbarqueExportacionRow) {
     const factura = row.facturasExportacion[0]
-    if (factura) router.push(`/dashboard/facturacion/exportacion/factura/${factura.id}`)
-    else irAProforma(row) // sin factura aún: se genera desde la Proforma
+    if (factura && factura.estado !== 'ANULADA') router.push(`/dashboard/facturacion/exportacion/factura/${factura.id}`)
+    else irAProforma(row) // sin factura vigente: se genera desde la Proforma
   }
 
   return (
@@ -106,7 +108,7 @@ export function EmbarquesExportacionListingClient() {
                           {proforma?.estado === 'EMITIDA' && (
                             <Button variant='outline' size='sm' onClick={() => irAFactura(row)}>
                               <Icons.billing className='mr-1 h-3.5 w-3.5' />
-                              {factura ? 'Ver Factura' : 'Generar Factura'}
+                              {factura && factura.estado !== 'ANULADA' ? 'Ver Factura' : 'Generar Factura'}
                             </Button>
                           )}
                         </div>
