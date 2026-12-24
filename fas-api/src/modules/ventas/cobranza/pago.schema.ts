@@ -84,3 +84,18 @@ export const documentosPendientesQuerySchema = z.object({
   // Filtro opcional por moneda (la pantalla de pago fija primero la moneda).
   monedaId: z.coerce.number().int().positive().optional(),
 })
+
+// Fecha Estimada de Pago de una cuota (2026-12-24). null = volver a la calculada
+// (vencimiento + Empresa.diasFechaEstimadaPago).
+export const cuotaFechaEstimadaParamsSchema = z.object({
+  tipoFactura: z.enum(['EXPORTACION', 'NACIONAL']),
+  id: z.coerce.number().int().positive(),
+})
+
+export const cuotaFechaEstimadaBodySchema = z.object({
+  fechaEstimadaPago: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (AAAA-MM-DD)')
+    .refine((s) => !Number.isNaN(new Date(`${s}T00:00:00Z`).getTime()), 'Fecha inválida')
+    .nullable(),
+})

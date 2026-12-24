@@ -218,8 +218,8 @@ model UsuarioFirma {
 // se crea el modelo de Empresa + membresía de usuarios. El scoping por
 // `empresaId` en el resto de las tablas se agrega en la fase de tenancy.
 model Empresa {
-  id                               Int       @id @default(autoincrement())
-  codigo                           String    @unique
+  id                               Int          @id @default(autoincrement())
+  codigo                           String       @unique
   razonSocial                      String
   nombreFantasia                   String?
   rut                              String?
@@ -230,11 +230,14 @@ model Empresa {
   // true (Agrosan): en el Packing List, la empresa como Emisor deja la guía
   // pendiente de emitir. false (AGDry): la empresa actúa como un TERCERO — exige
   // N° de Guía y se registra como emisor la Entidad con el RUT de la empresa.
-  emiteGuiaDespachoSistema         Boolean   @default(true)
+  emiteGuiaDespachoSistema         Boolean      @default(true)
   // % de tolerancia sobre la cantidad de la OC de Materiales al recepcionar
   // (2026-12-01, materiales.md R22): lo recibido por artículo no puede superar
   // cantidad OC × (1 + tolerancia/100). 0 = sin sobre-recepción.
-  toleranciaRecepcionMaterialesPct Decimal   @default(0) @db.Decimal(5, 2)
+  toleranciaRecepcionMaterialesPct Decimal      @default(0) @db.Decimal(5, 2)
+  // Días que se suman al vencimiento de cada cuota para la Fecha Estimada de
+  // Pago en Cobranza (2026-12-24, cobranza.md). Una cuota puede fijar la suya.
+  diasFechaEstimadaPago            Int          @default(7)
   // Modo de despacho (2026-12-20, empresas.md "Fase 2"): PACKING_LIST = el
   // despacho exige Packing List conciliado (lo de siempre); RECEPCION = los
   // datos de despacho (guía/emisor/termógrafo/temperatura) llegan en la
@@ -243,7 +246,7 @@ model Empresa {
   modoDespacho                     ModoDespacho @default(PACKING_LIST)
   // Datos de despacho obligatorios en modo RECEPCION (subconjunto de
   // NUMERO_GUIA, EMISOR_GUIA, TERMOGRAFO, TEMPERATURA); el resto, opcionales.
-  datosDespachoObligatorios        String[]  @default([])
+  datosDespachoObligatorios        String[]     @default([])
   // Nota final de la hoja de Términos y Condiciones del PDF de Orden de Compra
   // (2026-11-06, plantilla v3), por idioma. Ver EmpresaClausulaOc.
   notaTerminosOcEs                 String?
@@ -255,10 +258,10 @@ model Empresa {
   reclamosCierreEn                 String?
   reclamosCierreRefEs              String?
   reclamosCierreRefEn              String?
-  activo                           Boolean   @default(true)
-  creadoEn                         DateTime  @default(now())
+  activo                           Boolean      @default(true)
+  creadoEn                         DateTime     @default(now())
   creadoPor                        String
-  actualizadoEn                    DateTime? @updatedAt
+  actualizadoEn                    DateTime?    @updatedAt
   actualizadoPor                   String?
   eliminadoEn                      DateTime?
   eliminadoPor                     String?
@@ -344,9 +347,9 @@ model Empresa {
 
   correosEnviados CorreoEnviado[]
 
-  productorPlantas ProductorPlanta[]
+  productorPlantas  ProductorPlanta[]
   productorPackings ProductorPacking[]
-  sesionesCarga    SesionCarga[]
+  sesionesCarga     SesionCarga[]
 
   @@map("empresas")
 }
@@ -4938,17 +4941,22 @@ model FacturaExportacionCuota {
   facturaExportacionId Int
   facturaExportacion   FacturaExportacion @relation(fields: [empresaId, facturaExportacionId], references: [empresaId, id], onDelete: Cascade)
 
-  numeroCuota      Int
-  fechaReferencia  FechaReferenciaPago
-  plazoDias        Int
-  montoCuota       Decimal                       @db.Decimal(14, 2)
-  fechaVencimiento DateTime?
+  numeroCuota                 Int
+  fechaReferencia             FechaReferenciaPago
+  plazoDias                   Int
+  montoCuota                  Decimal                       @db.Decimal(14, 2)
+  fechaVencimiento            DateTime?
   // Cobranza (Ciclo 1, 2026-10-19): pago acumulado y saldo pendiente de la cuota
   // (CB7: saldoPendiente = montoCuota - montoPagado - ΣNC + ΣND, ≥0). Backfill en
   // la migración = montoCuota / 0 para cuotas existentes.
-  montoPagado      Decimal                       @default(0) @db.Decimal(14, 2)
-  saldoPendiente   Decimal                       @db.Decimal(14, 2)
-  estado           EstadoCuotaFacturaExportacion @default(PENDIENTE)
+  montoPagado                 Decimal                       @default(0) @db.Decimal(14, 2)
+  saldoPendiente              Decimal                       @db.Decimal(14, 2)
+  estado                      EstadoCuotaFacturaExportacion @default(PENDIENTE)
+  // Fecha Estimada de Pago fijada a mano en Cobranza (2026-12-24). Null =
+  // calculada (fechaVencimiento + Empresa.diasFechaEstimadaPago).
+  fechaEstimadaPago           DateTime?                     @db.Date
+  fechaEstimadaPagoEditadaEn  DateTime?
+  fechaEstimadaPagoEditadaPor String?
 
   aplicacionesPago PagoAplicacionCuota[] @relation("PagoAplicCuotaExport")
 
@@ -5150,14 +5158,19 @@ model FacturaNacionalCuota {
   facturaNacionalId Int
   facturaNacional   FacturaNacional @relation(fields: [empresaId, facturaNacionalId], references: [empresaId, id], onDelete: Cascade)
 
-  numeroCuota      Int
-  fechaReferencia  FechaReferenciaPago
-  plazoDias        Int
-  montoCuota       Decimal                    @db.Decimal(14, 2)
-  fechaVencimiento DateTime?
-  montoPagado      Decimal                    @default(0) @db.Decimal(14, 2)
-  saldoPendiente   Decimal                    @db.Decimal(14, 2)
-  estado           EstadoCuotaFacturaNacional @default(PENDIENTE)
+  numeroCuota                 Int
+  fechaReferencia             FechaReferenciaPago
+  plazoDias                   Int
+  montoCuota                  Decimal                    @db.Decimal(14, 2)
+  fechaVencimiento            DateTime?
+  montoPagado                 Decimal                    @default(0) @db.Decimal(14, 2)
+  saldoPendiente              Decimal                    @db.Decimal(14, 2)
+  estado                      EstadoCuotaFacturaNacional @default(PENDIENTE)
+  // Fecha Estimada de Pago fijada a mano en Cobranza (2026-12-24); ver
+  // FacturaExportacionCuota.
+  fechaEstimadaPago           DateTime?                  @db.Date
+  fechaEstimadaPagoEditadaEn  DateTime?
+  fechaEstimadaPagoEditadaPor String?
 
   aplicacionesPago PagoAplicacionCuota[] @relation("PagoAplicCuotaNacional")
 

@@ -156,6 +156,17 @@
 >   5. **DUS** cargado en el Embarque.
 > - **Fuera del sistema:** la unidad del SII del recuadro ("S.I.I. - …") la pone LibreDTE desde la configuración del contribuyente — revisar allí que corresponda a la comuna del emisor.
 
+## 0.l Supersesión (2026-12-24) — Fecha Estimada de Pago por cuota
+
+> Pedido del usuario (2026-12-24). Agrega a la cartera de Cobranza una **Fecha Estimada de Pago** por cuota de Factura (Exportación y Nacional):
+>
+> - **Cálculo:** `fechaVencimiento + Empresa.diasFechaEstimadaPago` (parámetro por empresa, entero 0–365, **default 7**, editable en Configuración › Empresas junto a la tolerancia de recepción). Una cuota sin vencimiento no tiene fecha estimada calculada.
+> - **Edición manual:** en la tabla de cuotas de Cobranza (detalle del cliente) la fecha se modifica directo (input de fecha, requiere `VENTAS_COBRANZA` TOTAL). Se guarda en `FacturaExportacionCuota/FacturaNacionalCuota.fechaEstimadaPago` (`DATE`, null = calculada) con `fechaEstimadaPagoEditadaEn/Por`. "Recalcular" (o dejar el campo vacío) vuelve a null.
+> - **Cambiar el parámetro** mueve las fechas de las cuotas **no** editadas a mano; las manuales se mantienen.
+> - **Solo informativa:** no cambia el vencimiento, el estado VENCIDA, el barrido diario ni el DTE (`FchVenc`/`MntPagos`).
+> - **API:** `GET /api/ventas/cobranza/clientes/:id/documentos-pendientes` devuelve por cuota `fechaEstimadaPago` (efectiva) y `fechaEstimadaPagoManual`; `PATCH /api/ventas/cobranza/cuotas/:tipoFactura/:id/fecha-estimada-pago` con `{ fechaEstimadaPago: 'AAAA-MM-DD' | null }` → 204 (404 si la cuota no es de la empresa activa o su factura está eliminada).
+> - Migración `20261224120000_cobranza_fecha_estimada_pago`.
+
 ## 0. Contexto
 
 Esta es la **v2** del spec de Cobranza. La v1 asumía que la Nota de Venta facturaba directo; en la práctica el eje real es el **Embarque**: una Nota de Venta puede generar varios embarques, y **cada embarque se factura por separado**, con su propia Proforma, su propio DTE, y sus propias NC/ND.

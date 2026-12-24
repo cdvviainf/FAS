@@ -69,6 +69,8 @@ export interface EmpresaDetalle {
   datosDespachoObligatorios?: string[]
   // % tolerancia de sobre-recepción contra la OC de Materiales (2026-12-01, R22).
   toleranciaRecepcionMaterialesPct: string
+  // Días sobre el vencimiento para la Fecha Estimada de Pago en Cobranza (2026-12-24).
+  diasFechaEstimadaPago: number
   activo: boolean
   direcciones: DireccionItem[]
   contactos: ContactoItem[]
@@ -132,6 +134,7 @@ export interface EmpresaCreateInput {
   telefono?: string
   emiteGuiaDespachoSistema?: boolean
   toleranciaRecepcionMaterialesPct?: number
+  diasFechaEstimadaPago?: number
   activo: boolean
   // Sub-recursos opcionales: solo usados al crear (POST), para que el backend
   // los persista junto con la empresa en una única transacción atómica.

@@ -29,7 +29,7 @@ export async function resumenCartera() {
   }
 
   type Acumulado = {
-    cliente: { id: number; codigo: string; descripcion: string; razonSocial: string }
+    cliente: { id: number; codigo: string; descripcion: string; razonSocial: string; tipos: string[] }
     facturado: number
     pagado: number
     pendiente: number
@@ -117,6 +117,17 @@ export async function crearPago(input: CrearPagoInput, userId: string) {
     throw new ValidationError('No hay un prefijo de código configurado para Pagos (Configuración › Prefijos de Código)')
   }
   return repo.crearPagoTransaccional(input, codigo, userId)
+}
+
+// Fija o limpia (null) la Fecha Estimada de Pago de una cuota (2026-12-24).
+export async function actualizarFechaEstimadaPago(
+  tipoFactura: 'EXPORTACION' | 'NACIONAL',
+  cuotaId: number,
+  fecha: string | null,
+  usuarioId: string,
+) {
+  const ok = await repo.actualizarFechaEstimadaPagoCuota(tipoFactura, cuotaId, fecha ? new Date(`${fecha}T00:00:00Z`) : null, usuarioId)
+  if (!ok) throw new NotFoundError('Cuota', String(cuotaId))
 }
 
 export async function listarClientes() {

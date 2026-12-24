@@ -9,6 +9,7 @@ import type {
   Pago,
   PagosListResponse,
   SaldoAFavor,
+  TipoFacturaCobranza,
 } from './types'
 
 // Fecha de HOY como "YYYY-MM-DD" en hora local (misma lógica que exportación).
@@ -42,6 +43,10 @@ export const cobranzaService = {
   // Elimina (soft delete) un saldo a favor sin usar y su pago de origen (2026-12-14).
   async eliminarSaldoAFavor(saldoId: number): Promise<{ data: { id: number; pagoId: number | null } }> {
     return api.post(`ventas/cobranza/saldo-a-favor/${saldoId}/eliminar`).json()
+  },
+  // Fecha Estimada de Pago de una cuota (2026-12-24). null = volver a la calculada.
+  async actualizarFechaEstimadaPago(tipoFactura: TipoFacturaCobranza, cuotaId: number, fechaEstimadaPago: string | null): Promise<void> {
+    await api.patch(`ventas/cobranza/cuotas/${tipoFactura}/${cuotaId}/fecha-estimada-pago`, { json: { fechaEstimadaPago } })
   },
   // Cartera por cliente (landing): facturado/pagado/pendiente/vencido en USD.
   async carteraResumen(): Promise<CarteraResumenResponse> {

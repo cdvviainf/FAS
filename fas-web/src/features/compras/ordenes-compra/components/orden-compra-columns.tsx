@@ -176,9 +176,9 @@ export const ordenCompraColumns: ColumnDef<OrdenCompraListItem>[] = [
   },
   {
     id: 'notaVenta',
-    header: 'Cierre Comercial',
+    header: 'Cierre Asignado',
     cell: ({ row }) => (
-      <span className='text-sm'>{row.original.notaVenta ? `Folio ${row.original.notaVenta.folio}` : '— (suelta)'}</span>
+      <span className='text-sm'>{row.original.notaVenta ? row.original.notaVenta.folio : '— (suelta)'}</span>
     ),
     size: 140,
   },
@@ -189,7 +189,7 @@ export const ordenCompraColumns: ColumnDef<OrdenCompraListItem>[] = [
       const cierres = row.original.cierresPorEmbarque ?? []
       return (
         <span className='text-sm' title='Cierres a los que se embarcó la fruta de esta OC (pallet → Embarque → Cierre)'>
-          {cierres.length > 0 ? cierres.map((c) => `Folio ${c.folio}`).join(', ') : '—'}
+          {cierres.length > 0 ? cierres.map((c) => c.folio).join(', ') : '—'}
         </span>
       )
     },

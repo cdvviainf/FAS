@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client'
-import type { EstadoCobranza } from '@prisma/client'
+import type { EstadoCobranza, TipoEntidad } from '@prisma/client'
 import { prisma } from '../../../lib/prisma.js'
 import { getEmpresaIdActual } from '../../../lib/empresa-context.js'
 import { ValidationError } from '../../../shared/errors.js'
@@ -86,7 +86,7 @@ export async function listClientesCobranza() {
       activo: true,
       tipos: { hasSome: ['CLIENTE_NACIONAL', 'CLIENTE_EXTRANJERO'] },
     },
-    select: { id: true, codigo: true, descripcion: true, razonSocial: true },
+    select: { id: true, codigo: true, descripcion: true, razonSocial: true, tipos: true },
     orderBy: { descripcion: 'asc' },
   })
   return data
@@ -112,7 +112,42 @@ const cuotaSelect = {
   montoPagado: true,
   fechaVencimiento: true,
   estado: true,
+  fechaEstimadaPago: true,
 } as const
+
+// ─── Fecha Estimada de Pago (2026-12-24, cobranza.md) ────────────────────────
+// Por cuota: la fijada a mano en Cobranza o, si no hay, vencimiento + días de la
+// empresa (Empresa.diasFechaEstimadaPago). Fechas a medianoche UTC (solo fecha).
+const DIA_MS = 24 * 60 * 60 * 1000
+
+export async function getDiasFechaEstimadaPago(): Promise<number> {
+  const empresaId = getEmpresaIdActual()
+  if (empresaId == null) return 7
+  const e = await prisma.empresa.findUnique({ where: { id: empresaId }, select: { diasFechaEstimadaPago: true } })
+  return e?.diasFechaEstimadaPago ?? 7
+}
+
+export function calcularFechaEstimadaPago(fechaVencimiento: Date | null, dias: number): Date | null {
+  return fechaVencimiento ? new Date(fechaVencimiento.getTime() + dias * DIA_MS) : null
+}
+
+// Fija (o con null, vuelve a la calculada) la Fecha Estimada de Pago de una
+// cuota de factura no eliminada de la empresa activa.
+export async function actualizarFechaEstimadaPagoCuota(
+  tipoFactura: TipoFacturaCobranza,
+  cuotaId: number,
+  fecha: Date | null,
+  usuarioId: string,
+) {
+  const empresaId = getEmpresaIdActual()
+  if (empresaId == null) throw new ValidationError('Se requiere una empresa en contexto')
+  const data = { fechaEstimadaPago: fecha, fechaEstimadaPagoEditadaEn: new Date(), fechaEstimadaPagoEditadaPor: usuarioId }
+  const r =
+    tipoFactura === 'EXPORTACION'
+      ? await prisma.facturaExportacionCuota.updateMany({ where: { id: cuotaId, empresaId, facturaExportacion: { eliminadoEn: null } }, data })
+      : await prisma.facturaNacionalCuota.updateMany({ where: { id: cuotaId, empresaId, facturaNacional: { eliminadoEn: null } }, data })
+  return r.count > 0
+}
 
 // Facturas (Exportación + Nacional) del cliente con saldo pendiente en cartera,
 // para armar la pantalla de aplicación de pago. Filtra por estadoCobranza activo
@@ -134,7 +169,7 @@ export async function getDocumentosPendientesCliente(clienteId: number, monedaId
     // Cobranza filtra por la temporada del selector superior (2026-11-16).
     ...filtroTemporadaActiva(),
   }
-  const [exp, nac] = await Promise.all([
+  const [exp, nac, diasEstimada] = await Promise.all([
     prisma.facturaExportacion.findMany({
       where: whereBase,
       select: {
@@ -170,6 +205,7 @@ export async function getDocumentosPendientesCliente(clienteId: number, monedaId
       },
       orderBy: { id: 'asc' },
     }),
+    getDiasFechaEstimadaPago(),
   ])
 
   // N° a mostrar (2026-12-14): folio SII si la factura lo tiene; si no, el N° de
@@ -189,7 +225,11 @@ export async function getDocumentosPendientesCliente(clienteId: number, monedaId
       estadoCobranza: f.estadoCobranza,
       fechaEmision: f.fechaEmision,
       saldoPendiente: saldoTotal,
-      cuotas: f.cuotas,
+      cuotas: f.cuotas.map((c) => ({
+        ...c,
+        fechaEstimadaPago: c.fechaEstimadaPago ?? calcularFechaEstimadaPago(c.fechaVencimiento, diasEstimada),
+        fechaEstimadaPagoManual: c.fechaEstimadaPago != null,
+      })),
     }
   }
   return [
@@ -201,7 +241,7 @@ export async function getDocumentosPendientesCliente(clienteId: number, monedaId
 // ─── Cartera por cliente (landing de Pagos) ───────────────────────────────────
 export interface CarteraFacturaRaw {
   clienteId: number
-  cliente: { id: number; codigo: string; descripcion: string; razonSocial: string }
+  cliente: { id: number; codigo: string; descripcion: string; razonSocial: string; tipos: TipoEntidad[] }
   monedaCodigo: string
   montoTotal: number
   saldoPendiente: number
@@ -222,7 +262,7 @@ export async function getCarteraFacturasRaw(): Promise<CarteraFacturaRaw[]> {
   }
   const carteraSelect = {
     clienteId: true,
-    cliente: { select: { id: true, codigo: true, descripcion: true, razonSocial: true } },
+    cliente: { select: { id: true, codigo: true, descripcion: true, razonSocial: true, tipos: true } },
     moneda: { select: { codigo: true } },
     montoTotal: true,
     cuotas: { select: { saldoPendiente: true, fechaVencimiento: true } },
@@ -562,7 +602,7 @@ export async function getCarteraSaldosRaw() {
     where: { eliminadoEn: null, montoDisponible: { gt: 0 }, ...filtroTemporadaActiva() },
     select: {
       clienteId: true,
-      cliente: { select: { id: true, codigo: true, descripcion: true, razonSocial: true } },
+      cliente: { select: { id: true, codigo: true, descripcion: true, razonSocial: true, tipos: true } },
       moneda: { select: { codigo: true } },
       montoDisponible: true,
     },

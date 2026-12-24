@@ -427,6 +427,7 @@ interface BaseFields {
   emiteGuiaDespachoSistema: boolean
   // Texto mientras se edita (acepta coma decimal); se convierte al guardar.
   toleranciaRecepcionMaterialesPct: string
+  diasFechaEstimadaPago: string
   activo: boolean
 }
 
@@ -453,6 +454,7 @@ export function EmpresaForm({ empresaId }: EmpresaFormProps) {
     telefono: '',
     emiteGuiaDespachoSistema: true,
     toleranciaRecepcionMaterialesPct: '0',
+    diasFechaEstimadaPago: '7',
     activo: true,
   })
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -499,6 +501,7 @@ export function EmpresaForm({ empresaId }: EmpresaFormProps) {
         telefono: empresa.telefono ?? '',
         emiteGuiaDespachoSistema: empresa.emiteGuiaDespachoSistema,
         toleranciaRecepcionMaterialesPct: String(Number(empresa.toleranciaRecepcionMaterialesPct ?? 0)).replace('.', ','),
+        diasFechaEstimadaPago: String(empresa.diasFechaEstimadaPago ?? 7),
         activo: empresa.activo,
       })
     }
@@ -512,6 +515,9 @@ export function EmpresaForm({ empresaId }: EmpresaFormProps) {
     if (fields.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email)) e.email = 'Email inválido'
     const tol = toleranciaNumero(fields.toleranciaRecepcionMaterialesPct)
     if (Number.isNaN(tol) || tol < 0 || tol > 100) e.toleranciaRecepcionMaterialesPct = 'Debe ser un número entre 0 y 100'
+    if (!/^\d{1,3}$/.test(fields.diasFechaEstimadaPago.trim()) || Number(fields.diasFechaEstimadaPago) > 365) {
+      e.diasFechaEstimadaPago = 'Debe ser un número entero entre 0 y 365'
+    }
     if (!isEdit && !localDirecciones.some((d) => d.esPorDefecto) && localDirecciones.length > 0) {
       e.direccionesPorDefecto = 'Una dirección debe ser la principal'
     }
@@ -566,6 +572,7 @@ export function EmpresaForm({ empresaId }: EmpresaFormProps) {
       telefono: fields.telefono.trim() || undefined,
       emiteGuiaDespachoSistema: fields.emiteGuiaDespachoSistema,
       toleranciaRecepcionMaterialesPct: toleranciaNumero(fields.toleranciaRecepcionMaterialesPct),
+      diasFechaEstimadaPago: Number(fields.diasFechaEstimadaPago.trim()),
       activo: fields.activo,
     }
 
@@ -886,6 +893,21 @@ export function EmpresaForm({ empresaId }: EmpresaFormProps) {
                   )}
                   <p className='text-xs text-muted-foreground'>
                     Cuánto se puede recibir por sobre la cantidad de la Orden de Compra de Materiales (0 = no se admite sobre-recepción).
+                  </p>
+                </div>
+                <div className='space-y-1.5'>
+                  <Label htmlFor='dias-fecha-estimada-pago'>Días para fecha estimada de pago</Label>
+                  <Input
+                    id='dias-fecha-estimada-pago'
+                    inputMode='numeric'
+                    value={fields.diasFechaEstimadaPago}
+                    onChange={(e) => setFields((f) => ({ ...f, diasFechaEstimadaPago: e.target.value }))}
+                  />
+                  {fieldErrors.diasFechaEstimadaPago && (
+                    <p className='text-xs text-destructive'>{fieldErrors.diasFechaEstimadaPago}</p>
+                  )}
+                  <p className='text-xs text-muted-foreground'>
+                    En Cobranza, la fecha estimada de pago de cada cuota es su vencimiento más estos días (se puede modificar por cuota).
                   </p>
                 </div>
               </div>

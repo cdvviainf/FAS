@@ -7,12 +7,15 @@ import { AlertModal } from '@/components/modal/alert-modal'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Icons } from '@/components/icons'
 import { formatFechaCorta, formatMonto } from '@/lib/format'
 import { usePuedeEscribir } from '@/hooks/use-item-acceso'
+import { TIPO_ENTIDAD_LABELS, TIPOS_ENTIDAD_ORDEN, type TipoEntidad } from '@/features/entidades/types'
 import {
   carteraResumenOptions,
   clientesOptions,
@@ -23,7 +26,7 @@ import {
 } from '../queries'
 import { cobranzaService } from '../service'
 import { numeroFactura } from '../numero-factura'
-import type { EstadoCobranza, EstadoCuota, EstadoDeuda, SaldoAFavor } from '../types'
+import type { CuotaCartera, EstadoCobranza, EstadoCuota, EstadoDeuda, SaldoAFavor, TipoFacturaCobranza } from '../types'
 import { RegistrarPagoDialog } from './registrar-pago-dialog'
 import { AplicarSaldoDialog } from './aplicar-saldo-dialog'
 
@@ -57,9 +60,64 @@ const ESTADO_DEUDA_BADGE: Record<EstadoDeuda, { label: string; variant: 'default
   VENCIDA: { label: 'Vencida', variant: 'destructive' },
 }
 
+// Fecha Estimada de Pago editable en la tabla de cuotas (2026-12-24). Sin
+// permiso de escritura solo se muestra. "Calculada" = vencimiento + días de la
+// empresa; al limpiarla vuelve a la calculada.
+function FechaEstimadaPagoCell({ tipoFactura, cuota, puedeEscribir }: { tipoFactura: TipoFacturaCobranza; cuota: CuotaCartera; puedeEscribir: boolean }) {
+  const queryClient = useQueryClient()
+  const valor = cuota.fechaEstimadaPago ? cuota.fechaEstimadaPago.slice(0, 10) : ''
+  const mutation = useMutation({
+    mutationFn: (fecha: string | null) => cobranzaService.actualizarFechaEstimadaPago(tipoFactura, cuota.id, fecha),
+    onSuccess: () => {
+      toast.success('Fecha estimada de pago actualizada')
+      queryClient.invalidateQueries({ queryKey: cobranzaKeys.all })
+    },
+    onError: (e: Error) => toast.error(e.message || 'No se pudo actualizar la fecha estimada de pago'),
+  })
+  if (!puedeEscribir) {
+    return (
+      <span className='text-xs'>
+        {valor ? formatFechaCorta(valor) : '—'}
+        {cuota.fechaEstimadaPagoManual && <span className='text-muted-foreground ml-1'>(manual)</span>}
+      </span>
+    )
+  }
+  return (
+    <div className='flex items-center gap-1'>
+      <Input
+        type='date'
+        className='h-7 w-[140px] text-xs'
+        defaultValue={valor}
+        key={valor}
+        disabled={mutation.isPending}
+        onBlur={(e) => {
+          const nuevo = e.target.value
+          if (nuevo === valor) return
+          mutation.mutate(nuevo || null)
+        }}
+        title={cuota.fechaEstimadaPagoManual ? 'Fecha fijada a mano' : 'Calculada: vencimiento + días de la empresa'}
+      />
+      {cuota.fechaEstimadaPagoManual && (
+        <Button
+          variant='ghost'
+          size='sm'
+          className='text-muted-foreground h-7 px-2 text-[11px]'
+          disabled={mutation.isPending}
+          onClick={() => mutation.mutate(null)}
+          title='Volver a la fecha calculada (vencimiento + días de la empresa)'
+        >
+          Recalcular
+        </Button>
+      )}
+    </div>
+  )
+}
+
 export function CobranzaClient() {
   const puedeEscribir = usePuedeEscribir(ITEM)
   const [clienteId, setClienteId] = useState<number>(0)
+  // Filtro por tipo de entidad (2026-12-24): acota la tabla de cartera y el combo de clientes.
+  const [tipoEntidad, setTipoEntidad] = useState<TipoEntidad | 'TODOS'>('TODOS')
   const [pagoOpen, setPagoOpen] = useState(false)
   const [saldoAAplicar, setSaldoAAplicar] = useState<SaldoAFavor | null>(null)
   // Facturas de la Cartera abiertas para ver sus cuotas.
@@ -87,8 +145,11 @@ export function CobranzaClient() {
 
   const { data: clientes } = useQuery(clientesOptions())
   const opcionesCliente = useMemo(
-    () => (clientes ?? []).map((c) => ({ value: String(c.id), label: `${c.razonSocial || c.descripcion} (${c.codigo})` })),
-    [clientes],
+    () =>
+      (clientes ?? [])
+        .filter((c) => tipoEntidad === 'TODOS' || (c.tipos ?? []).includes(tipoEntidad))
+        .map((c) => ({ value: String(c.id), label: `${c.razonSocial || c.descripcion} (${c.codigo})` })),
+    [clientes, tipoEntidad],
   )
   const clienteNombre = useMemo(() => {
     const c = (clientes ?? []).find((x) => x.id === clienteId)
@@ -96,7 +157,18 @@ export function CobranzaClient() {
   }, [clientes, clienteId])
 
   const { data: carteraResp, isPending: carteraLoading } = useQuery(carteraResumenOptions())
-  const cartera = carteraResp?.data ?? []
+  const carteraTotal = useMemo(() => carteraResp?.data ?? [], [carteraResp])
+  // Tipos presentes en la cartera y en los clientes, en el orden canónico.
+  const tiposDisponibles = useMemo(() => {
+    const presentes = new Set<TipoEntidad>()
+    for (const c of carteraTotal) for (const t of c.cliente.tipos ?? []) presentes.add(t)
+    for (const c of clientes ?? []) for (const t of c.tipos ?? []) presentes.add(t)
+    return TIPOS_ENTIDAD_ORDEN.filter((t) => presentes.has(t))
+  }, [carteraTotal, clientes])
+  const cartera = useMemo(
+    () => (tipoEntidad === 'TODOS' ? carteraTotal : carteraTotal.filter((c) => (c.cliente.tipos ?? []).includes(tipoEntidad))),
+    [carteraTotal, tipoEntidad],
+  )
 
   const { data: docsResp, isPending: docsLoading } = useQuery(documentosPendientesOptions(clienteId))
   const { data: saldosResp } = useQuery(saldosAFavorOptions(clienteId))
@@ -109,16 +181,32 @@ export function CobranzaClient() {
   return (
     <div className='space-y-4'>
       <div className='flex flex-wrap items-end justify-between gap-3'>
-        <div className='min-w-[320px] space-y-1.5'>
-          <Label className='text-[10.5px] tracking-wide uppercase'>Cliente</Label>
-          <Combobox
-            options={opcionesCliente}
-            value={clienteId ? String(clienteId) : null}
-            onChange={(v) => setClienteId(Number(v))}
-            placeholder='Selecciona un cliente'
-            searchPlaceholder='Buscar cliente...'
-            emptyText='Sin clientes.'
-          />
+        <div className='flex flex-wrap items-end gap-3'>
+          <div className='min-w-[220px] space-y-1.5'>
+            <Label className='text-[10.5px] tracking-wide uppercase'>Tipo de entidad</Label>
+            <Select value={tipoEntidad} onValueChange={(v) => setTipoEntidad(v as TipoEntidad | 'TODOS')}>
+              <SelectTrigger className='w-full'>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value='TODOS'>Todos</SelectItem>
+                {tiposDisponibles.map((t) => (
+                  <SelectItem key={t} value={t}>{TIPO_ENTIDAD_LABELS[t]}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className='min-w-[320px] space-y-1.5'>
+            <Label className='text-[10.5px] tracking-wide uppercase'>Cliente</Label>
+            <Combobox
+              options={opcionesCliente}
+              value={clienteId ? String(clienteId) : null}
+              onChange={(v) => setClienteId(Number(v))}
+              placeholder='Selecciona un cliente'
+              searchPlaceholder='Buscar cliente...'
+              emptyText='Sin clientes.'
+            />
+          </div>
         </div>
         {clienteId > 0 && (
           <div className='flex gap-2'>
@@ -163,7 +251,7 @@ export function CobranzaClient() {
                 {carteraLoading ? (
                   <TableRow><TableCell colSpan={8} className='text-muted-foreground py-8 text-center'>Cargando…</TableCell></TableRow>
                 ) : cartera.length === 0 ? (
-                  <TableRow><TableCell colSpan={8} className='text-muted-foreground py-8 text-center'>No hay cartera con facturas timbradas ni anticipos.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className='text-muted-foreground py-8 text-center'>{tipoEntidad === 'TODOS' ? 'No hay cartera con facturas timbradas ni anticipos.' : `No hay cartera para el tipo ${TIPO_ENTIDAD_LABELS[tipoEntidad]}.`}</TableCell></TableRow>
                 ) : (
                   cartera.map((c) => (
                     <TableRow key={c.clienteId}>
@@ -255,6 +343,7 @@ export function CobranzaClient() {
                                       <TableRow>
                                         <TableHead className='h-8 text-xs'>Cuota</TableHead>
                                         <TableHead className='h-8 text-xs'>Vencimiento</TableHead>
+                                        <TableHead className='h-8 text-xs'>Fecha estimada de pago</TableHead>
                                         <TableHead className='h-8 text-right text-xs'>Monto</TableHead>
                                         <TableHead className='h-8 text-right text-xs'>Pagado</TableHead>
                                         <TableHead className='h-8 text-right text-xs'>Saldo</TableHead>
@@ -266,6 +355,9 @@ export function CobranzaClient() {
                                         <TableRow key={c.id}>
                                           <TableCell className='text-xs'>{c.numeroCuota} de {doc.cuotas.length}</TableCell>
                                           <TableCell className='text-xs'>{c.fechaVencimiento ? formatFechaCorta(c.fechaVencimiento) : '—'}</TableCell>
+                                          <TableCell className='py-1'>
+                                            <FechaEstimadaPagoCell tipoFactura={doc.tipoFactura} cuota={c} puedeEscribir={puedeEscribir} />
+                                          </TableCell>
                                           <TableCell className='text-right text-xs tabular-nums'>{formatMonto(c.montoCuota)}</TableCell>
                                           <TableCell className='text-right text-xs tabular-nums'>{formatMonto(c.montoPagado)}</TableCell>
                                           <TableCell className='text-right text-xs font-medium tabular-nums'>{formatMonto(c.saldoPendiente)}</TableCell>

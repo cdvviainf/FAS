@@ -18,6 +18,9 @@ export async function pagoRoutes(app: FastifyInstance) {
   app.get('/clientes/:id/documentos-pendientes', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.documentosPendientes)
   app.get('/clientes/:id/saldo-a-favor', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.saldosAFavor)
 
+  // Fecha Estimada de Pago editable por cuota (2026-12-24).
+  app.patch('/cuotas/:tipoFactura/:id/fecha-estimada-pago', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.actualizarFechaEstimadaPago)
+
   // Pagos.
   app.post('/pagos', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.crear)
   app.get('/pagos', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.list)

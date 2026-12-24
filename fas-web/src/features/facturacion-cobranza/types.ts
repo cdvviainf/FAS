@@ -1,3 +1,4 @@
+import type { TipoEntidad } from '@/features/entidades/types'
 // Tipos del módulo Cobranza / Pagos (Ciclo 2, Docs/cobranza.md).
 
 export type TipoFacturaCobranza = 'EXPORTACION' | 'NACIONAL'
@@ -19,6 +20,9 @@ export interface CuotaCartera {
   montoPagado: string
   fechaVencimiento: string | null
   estado: EstadoCuota
+  // Fecha Estimada de Pago (2026-12-24): la fijada a mano o vencimiento + días de la empresa.
+  fechaEstimadaPago: string | null
+  fechaEstimadaPagoManual: boolean
 }
 
 export interface DocumentoPendiente {
@@ -105,6 +109,7 @@ export interface ClienteOption {
   codigo: string
   descripcion: string
   razonSocial: string | null
+  tipos: TipoEntidad[]
 }
 
 // ─── Cartera por cliente (landing de Pagos, montos en USD) ────────────────────
@@ -112,7 +117,7 @@ export type EstadoDeuda = 'AL_DIA' | 'PENDIENTE' | 'VENCIDA'
 
 export interface CarteraClienteRow {
   clienteId: number
-  cliente: { id: number; codigo: string; descripcion: string; razonSocial: string }
+  cliente: { id: number; codigo: string; descripcion: string; razonSocial: string; tipos: TipoEntidad[] }
   facturado: number
   pagado: number
   pendiente: number

@@ -19,6 +19,7 @@ export interface EmpresaDetalle {
   telefono: string | null
   emiteGuiaDespachoSistema: boolean
   toleranciaRecepcionMaterialesPct: string
+  diasFechaEstimadaPago: number
   activo: boolean
   creadoEn: Date
   creadoPor: string

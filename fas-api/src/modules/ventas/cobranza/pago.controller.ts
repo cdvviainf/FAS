@@ -7,6 +7,8 @@ import {
   pagosListQuerySchema,
   saldoAFavorParamsSchema,
   aplicarSaldoAFavorSchema,
+  cuotaFechaEstimadaBodySchema,
+  cuotaFechaEstimadaParamsSchema,
 } from './pago.schema.js'
 import * as service from './pago.service.js'
 
@@ -58,4 +60,11 @@ export async function aplicarSaldoAFavor(req: FastifyRequest, reply: FastifyRepl
 export async function eliminarSaldoAFavor(req: FastifyRequest, reply: FastifyReply) {
   const { id } = saldoAFavorParamsSchema.parse(req.params)
   return reply.send({ data: await service.eliminarSaldoAFavor(id, req.fasUserId!) })
+}
+
+export async function actualizarFechaEstimadaPago(req: FastifyRequest, reply: FastifyReply) {
+  const { tipoFactura, id } = cuotaFechaEstimadaParamsSchema.parse(req.params)
+  const { fechaEstimadaPago } = cuotaFechaEstimadaBodySchema.parse(req.body)
+  await service.actualizarFechaEstimadaPago(tipoFactura, id, fechaEstimadaPago, req.fasUserId!)
+  return reply.status(204).send()
 }
