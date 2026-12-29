@@ -104,6 +104,8 @@ export interface FacturaNacional {
   proformaProductorId: number | null
   proformaProductor: { id: number; numero: string; estado: string } | null
   embarqueId: number | null
+  // Factura vigente del Embarque cuando esta está ANULADA con NC y ya se refacturó (2026-12-29).
+  facturaVigenteEmbarque?: { id: number; codigo: string } | null
   embarque: { id: number; numeroInstructivo: string; notaVenta: { moneda: { codigo: string } } } | null
   tipoCambio: string | null
   fechaTipoCambio: string | null

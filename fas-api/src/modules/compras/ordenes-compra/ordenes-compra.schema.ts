@@ -123,6 +123,13 @@ export const ordenCompraLineaVinculoCierreSchema = z.object({
   notaVentaDetalleId: z.number().int().positive().nullable(),
 })
 
+// Precio de una línea (2026-12-29): editable en cualquier estado de la OC,
+// también RECEPCIONADA, hasta que exista la recepción de facturas de compra.
+// Es USD por caja (CAJAS) o por kilo (GRANEL) según la modalidad de la OC.
+export const ordenCompraLineaPrecioSchema = z.object({
+  precio: z.number().nonnegative('El precio no puede ser negativo'),
+})
+
 export const ordenCompraParamsSchema = z.object({
   id: z.coerce.number().int().positive(),
 })

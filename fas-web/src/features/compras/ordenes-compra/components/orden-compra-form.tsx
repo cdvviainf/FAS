@@ -46,8 +46,10 @@ import type { CondicionPago } from '@/features/condiciones-pago/types'
 import { formatMonto } from '@/lib/format'
 import { ordenCompraDetailOptions, ordenesCompraKeys } from '../queries'
 import { ordenesCompraService } from '../service'
+import { PrecioLineaEditable } from './precio-linea-editable'
 import type {
   OrdenCompraCreateInput,
+  OrdenCompraUpdateInput,
   OrdenCompraLineaCreateInput,
   OrdenCompraLineaItem,
   EstadoOrdenCompra,
@@ -200,6 +202,16 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
   // técnico (error → reintentar, sin ofrecer alta). Reemplaza el default 108.
   const [cajasLookup, setCajasLookup] = useState<'idle' | 'loading' | 'notFound' | 'error'>('idle')
   const [editingLineaId, setEditingLineaId] = useState<number | null>(null)
+  // OC-REC-002: líneas cuyo precio se está guardando desde la grilla. Ref para
+  // el chequeo síncrono en handleEditarLinea (el clic puede llegar en el mismo
+  // tick que el blur que inicia el guardado) + estado para deshabilitar "Editar".
+  const preciosGuardandoRef = useRef<Set<number>>(new Set())
+  const [preciosGuardando, setPreciosGuardando] = useState<number[]>([])
+  function marcarPrecioGuardando(lineaId: number, guardando: boolean) {
+    if (guardando) preciosGuardandoRef.current.add(lineaId)
+    else preciosGuardandoRef.current.delete(lineaId)
+    setPreciosGuardando(Array.from(preciosGuardandoRef.current))
+  }
   const [deleteLineaId, setDeleteLineaId] = useState<number | null>(null)
   const [calibreDesdeId, setCalibreDesdeId] = useState<number | null>(null)
   const [calibreHastaId, setCalibreHastaId] = useState<number | null>(null)
@@ -353,11 +365,15 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
   const evaluandoCierres = elegibilidadHabilitada && elegibilidadCargando
   const motivoNoUtilizable = new Map((elegibilidadData?.data ?? []).filter((e) => !e.utilizable).map((e) => [e.notaVentaId, e.motivo]))
 
+  // OC-REC-001 (QA 2026-12-29): una recarga del detalle (ej. tras editar el
+  // precio de una línea en la grilla) no debe pisar cambios de cabecera aún
+  // no guardados. Se guarda la última versión del servidor y, en cada recarga,
+  // solo se actualizan los campos que el usuario no tocó.
+  const cabeceraServidorRef = useRef<HeaderFields | null>(null)
   useEffect(() => {
     if (ordenCompra) {
       const d = ordenCompra.data
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- hidratación del form al cargar la OC a editar
-      setFields({
+      const servidor: HeaderFields = {
         origen: d.notaVentaId ? 'CIERRE' : 'MANUAL',
         modalidad: d.modalidad,
         entidadProductorId: d.entidadProductorId,
@@ -378,6 +394,17 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
         modalidadEntregaGranel: d.modalidadEntregaGranel ?? null,
         envasesProporcionadosPor: d.envasesProporcionadosPor ?? null,
         encargadoDescartePor: d.encargadoDescartePor ?? null,
+      }
+      const anterior = cabeceraServidorRef.current
+      cabeceraServidorRef.current = servidor
+      setFields((actual) => {
+        if (!anterior) return servidor
+        const merged = { ...servidor } as Record<string, unknown>
+        for (const k of Object.keys(servidor) as (keyof HeaderFields)[]) {
+          const tocado = JSON.stringify(actual[k]) !== JSON.stringify(anterior[k])
+          if (tocado) merged[k] = actual[k]
+        }
+        return merged as unknown as HeaderFields
       })
     }
   }, [ordenCompra])
@@ -486,7 +513,7 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
   })
 
   const updateMutation = useMutation({
-    mutationFn: (data: OrdenCompraCreateInput & { estado: EstadoOrdenCompra }) => ordenesCompraService.update(ordenCompraId!, data),
+    mutationFn: (data: OrdenCompraUpdateInput) => ordenesCompraService.update(ordenCompraId!, data),
     onSuccess: () => {
       toast.success('Orden de Compra actualizada')
       queryClient.invalidateQueries({ queryKey: ordenesCompraKeys.all })
@@ -560,7 +587,21 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
       return
     }
     const payload = buildPayload()
-    if (isEdit) updateMutation.mutate({ ...payload, estado: fields.estado })
+    if (isEdit && ordenCompra?.data.estado === 'RECEPCIONADA') {
+      // OC recepcionada (2026-12-29): solo datos de cabecera (el backend rechaza el resto).
+      updateMutation.mutate({
+        fecha: payload.fecha,
+        responsableId: payload.responsableId,
+        destinoMercadoId: payload.destinoMercadoId,
+        solicitudInspeccionIds: payload.solicitudInspeccionIds,
+        instructivoIds: payload.instructivoIds,
+        condicionPagoId: payload.condicionPagoId,
+        formaPagoId: payload.formaPagoId,
+        incotermId: payload.incotermId,
+        monedaId: payload.monedaId,
+        observaciones: payload.observaciones ?? null,
+      })
+    } else if (isEdit) updateMutation.mutate({ ...payload, estado: fields.estado })
     else createMutation.mutate(payload)
   }
 
@@ -609,6 +650,10 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
   }
 
   function handleEditarLinea(l: OrdenCompraLineaItem) {
+    if (preciosGuardandoRef.current.has(l.id)) {
+      toast.info('Espera a que se guarde el precio de la línea')
+      return
+    }
     setEditingLineaId(l.id)
     setLinea({
       especieId: l.especieId,
@@ -734,6 +779,9 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
   // OC eliminada (2026-12-10): se abre desde el listado solo para verla.
   const eliminada = ordenCompra?.data.eliminadoEn != null
   const soloLectura = !puedeEscribir || yaRecepcionada || eliminada
+  // Recepcionada (2026-12-29): la cabecera sigue editable salvo modalidad,
+  // origen/Cierre, productor, condiciones de granel y estado. Líneas bloqueadas.
+  const soloLecturaCabecera = !puedeEscribir || eliminada
   const articuloSeleccionado = articulos.find((a) => a.id === linea.articuloId)
   // Set de etiquetas permitido del artículo = principal ∪ adicionales. FIJA (1)
   // → se autocompleta y queda de solo lectura; DINÁMICA (>1) → se elige.
@@ -767,10 +815,14 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
         <Badge variant={eliminada ? 'destructive' : 'secondary'}>
           {eliminada
             ? 'Eliminada — solo lectura'
-            : yaRecepcionada ? 'Recepcionada — no editable' : 'Solo lectura — sin permiso de edición'}
+            : yaRecepcionada
+              ? puedeEscribir
+                ? 'Recepcionada — solo se editan fecha, responsable, mercado, documento de respaldo, pago, moneda, incoterm y observaciones'
+                : 'Recepcionada — no editable'
+              : 'Solo lectura — sin permiso de edición'}
         </Badge>
       )}
-      <fieldset disabled={soloLectura} className='m-0 space-y-6 border-0 p-0'>
+      <fieldset disabled={soloLecturaCabecera} className='m-0 space-y-6 border-0 p-0'>
       <Card>
         <CardHeader>
           <CardTitle>{isEdit ? `Orden de Compra ${ordenCompra?.data.numero}` : 'Nueva Orden de Compra'}</CardTitle>
@@ -818,7 +870,7 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
               <Label>Origen</Label>
               <Select
                 value={fields.origen}
-                disabled={tieneLineasDeCierre || esGranel}
+                disabled={tieneLineasDeCierre || esGranel || yaRecepcionada}
                 onValueChange={(v) => setFields((f) => ({ ...f, origen: v as Origen, notaVentaId: v === 'MANUAL' ? null : f.notaVentaId }))}
               >
                 <SelectTrigger><SelectValue /></SelectTrigger>
@@ -839,7 +891,7 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
                 <div className='flex items-center gap-2'>
                   <Select
                     value={fields.notaVentaId ? String(fields.notaVentaId) : ''}
-                    disabled={tieneLineasDeCierre}
+                    disabled={tieneLineasDeCierre || yaRecepcionada}
                     onValueChange={(v) => {
                       // Mercado (2026-11-09): se toma del Cierre elegido (el backend lo impone igual).
                       const nv = (notasVentaData?.data ?? []).find((x) => x.id === Number(v))
@@ -906,6 +958,7 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
               <Combobox
                 value={fields.entidadProductorId ? String(fields.entidadProductorId) : ''}
                 onChange={(v) => setFields((f) => ({ ...f, entidadProductorId: Number(v), solicitudInspeccionIds: [], instructivoIds: [] }))}
+                disabled={yaRecepcionada}
                 placeholder='Seleccionar productor...'
                 searchPlaceholder='Buscar productor...'
                 options={productores.map((p) => ({ value: String(p.id), label: `${p.descripcion} — ${p.razonSocial}` }))}
@@ -1082,6 +1135,12 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
                 />
               </div>
               {errors.monedaId && <p className='text-xs text-destructive'>{errors.monedaId}</p>}
+              {/* Moneda en OC recepcionada (2026-12-29): no convierte los precios. */}
+              {yaRecepcionada && ordenCompra && fields.monedaId !== ordenCompra.data.monedaId && (
+                <p className='text-xs text-amber-600'>
+                  Los precios de las líneas no se convierten: conservan su valor numérico. Revísalos después de cambiar la moneda.
+                </p>
+              )}
             </div>
             <div className='space-y-1.5'>
               <Label>Incoterm</Label>
@@ -1124,7 +1183,7 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
 
           {/* Condiciones comerciales de compra a Granel (2026-10-27) */}
           {esGranel && (
-            <>
+            <fieldset disabled={yaRecepcionada} className='m-0 space-y-4 border-0 p-0'>
               <Separator />
               <div className='grid gap-4 sm:grid-cols-2'>
                 <div className='space-y-1.5'>
@@ -1173,7 +1232,7 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
                   </Select>
                 </div>
               </div>
-            </>
+            </fieldset>
           )}
 
           <Separator />
@@ -1187,12 +1246,12 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
           {isEdit && (
             <div className='space-y-1.5'>
               <Label>Estado</Label>
-              <Select value={fields.estado} onValueChange={(v) => setFields((f) => ({ ...f, estado: v as EstadoOrdenCompra }))}>
+              <Select value={fields.estado} disabled={yaRecepcionada} onValueChange={(v) => setFields((f) => ({ ...f, estado: v as EstadoOrdenCompra }))}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {/* RECEPCIONADA no es una transición manual (OC-001): la
                       asigna el futuro flujo de Recepción de Stock. */}
-                  {(['BORRADOR', 'EMITIDA'] as const).map((value) => (
+                  {(yaRecepcionada ? (['RECEPCIONADA'] as const) : (['BORRADOR', 'EMITIDA'] as const)).map((value) => (
                     <SelectItem key={value} value={value}>{ESTADO_OC_LABELS[value]}</SelectItem>
                   ))}
                 </SelectContent>
@@ -1205,12 +1264,15 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
       </fieldset>
 
       {isEdit && (
-        <fieldset disabled={soloLectura} className='m-0 space-y-6 border-0 p-0'>
+        <fieldset disabled={soloLecturaCabecera} className='m-0 space-y-6 border-0 p-0'>
         <Card>
           <CardHeader>
             <CardTitle>Detalle de fruta</CardTitle>
           </CardHeader>
           <CardContent className='space-y-4'>
+            {/* Formulario de línea: bloqueado con la OC recepcionada. El precio
+                de la grilla sigue editable (2026-12-29). */}
+            <fieldset disabled={soloLectura} className='m-0 space-y-4 border-0 p-0'>
             {fields.origen === 'CIERRE' && fields.notaVentaId && (
               <div className='space-y-2'>
                 <Label>Líneas del Cierre Comercial</Label>
@@ -1622,6 +1684,7 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
                 {editingLineaId ? <><Icons.check className='mr-1 h-4 w-4' /> Guardar cambios de línea</> : <><Icons.add className='mr-1 h-4 w-4' /> Agregar línea</>}
               </Button>
             </div>
+            </fieldset>
 
             {(ordenCompra?.data.lineas.length ?? 0) > 0 && (
               <>
@@ -1656,16 +1719,30 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
                             {l.calibreModo === 'RANGO' && <p className='mt-1 text-[11px]'>PDF: desde – hasta</p>}
                           </TableCell>
                           <TableCell className='whitespace-nowrap text-muted-foreground'>{l.cantidadKilos != null ? `${formatMonto(l.cantidadKilos, 0)} kg` : `${formatMonto(l.cantidadPallets ?? 0, 0)} pallets · ${formatMonto(l.cajas ?? 0, 0)} cajas`}</TableCell>
-                          <TableCell className='whitespace-nowrap text-muted-foreground'>{l.precioUsdKilo != null ? `$${formatMonto(l.precioUsdKilo, decimalesPrecio)}/kg` : `$${formatMonto(l.precioUsdCaja ?? 0, decimalesPrecio)}/cj`}</TableCell>
+                          <TableCell className='whitespace-nowrap text-muted-foreground'>
+                            {/* Precio editable siempre (2026-12-29), también con la OC
+                                recepcionada, hasta que exista la recepción de facturas. */}
+                            <PrecioLineaEditable
+                              ordenCompraId={ordenCompraId!}
+                              lineaId={l.id}
+                              precio={Number(l.precioUsdKilo ?? l.precioUsdCaja ?? 0)}
+                              unidad={l.precioUsdKilo != null || esGranel ? 'kg' : 'cj'}
+                              decimales={decimalesPrecio}
+                              // OC-REC-002: la línea abierta en el formulario de edición
+                              // cambia su precio ahí (evita que el form pise el de la grilla).
+                              editable={!soloLecturaCabecera && editingLineaId !== l.id}
+                              onGuardandoChange={marcarPrecioGuardando}
+                            />
+                          </TableCell>
                           <TableCell className='text-right'>
                             <div className='flex justify-end gap-1'>
-                              <Button type='button' variant='ghost' size='icon' className='h-8 w-8' onClick={() => handleEditarLinea(l)} title='Editar'>
+                              <Button type='button' variant='ghost' size='icon' className='h-8 w-8' onClick={() => handleEditarLinea(l)} disabled={soloLectura || preciosGuardando.includes(l.id)} title='Editar'>
                                 <Icons.edit className='h-4 w-4' />
                               </Button>
-                              <Button type='button' variant='ghost' size='icon' className='h-8 w-8' onClick={() => handleDuplicarLinea(l)} title='Duplicar'>
+                              <Button type='button' variant='ghost' size='icon' className='h-8 w-8' onClick={() => handleDuplicarLinea(l)} disabled={soloLectura} title='Duplicar'>
                                 <Icons.copy className='h-4 w-4' />
                               </Button>
-                              <Button type='button' variant='ghost' size='icon' className='h-8 w-8' onClick={() => setDeleteLineaId(l.id)} title='Eliminar'>
+                              <Button type='button' variant='ghost' size='icon' className='h-8 w-8' onClick={() => setDeleteLineaId(l.id)} disabled={soloLectura} title='Eliminar'>
                                 <Icons.trash className='h-4 w-4' />
                               </Button>
                             </div>
@@ -1702,9 +1779,9 @@ export function OrdenCompraForm({ ordenCompraId }: OrdenCompraFormProps) {
       <AvisoSinTemporada mostrar={sinTemporada && !temporadaCargando} />
       <div className='flex justify-end gap-2'>
         <Button type='button' variant='outline' onClick={() => router.push('/dashboard/compras/ordenes')} disabled={isPending}>
-          {soloLectura ? 'Volver' : 'Cancelar'}
+          {soloLecturaCabecera ? 'Volver' : 'Cancelar'}
         </Button>
-        {!soloLectura && (
+        {!soloLecturaCabecera && (
           <Button type='button' onClick={handleSubmit} isLoading={isPending} disabled={sinTemporada}>
             <Icons.check className='mr-1 h-4 w-4' /> {isEdit ? 'Guardar cambios' : 'Crear Orden de Compra'}
           </Button>

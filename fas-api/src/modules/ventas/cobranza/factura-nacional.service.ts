@@ -860,8 +860,16 @@ export async function obtenerFactura(id: number) {
   // respaldo para facturas antiguas sin fecha del documento.
   const fechaCond = factura.fechaDocumento ?? factura.fechaEmision ?? new Date()
   const condicion = condicionPagoSii(await construirCuotasNacional(factura, fechaCond), fechaCond)
+  // FN-REF-001 (QA 2026-12-29): una Factura de venta ANULADA con NC informa la
+  // Factura vigente de su Embarque (si ya se refacturó), para no ofrecer
+  // refacturar de nuevo y enlazar a la vigente.
+  const facturaVigenteEmbarque =
+    factura.estado === 'ANULADA' && factura.origenClase === 'VENTA_NACIONAL' && factura.embarqueId != null
+      ? await repo.getFacturaActivaPorEmbarque(factura.embarqueId)
+      : null
   return {
     ...factura,
+    facturaVigenteEmbarque: facturaVigenteEmbarque ? { id: facturaVigenteEmbarque.id, codigo: facturaVigenteEmbarque.codigo } : null,
     dte: dte ? { estado: dte.estado, folio: dte.folio, tieneXml: !!dte.xml } : null,
     validacion: conFaltanteGlosa(construirValidacionFacturaNacional(factura, emisor), factura.observaciones),
     condicionPagoSii: {

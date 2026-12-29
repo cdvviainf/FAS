@@ -162,13 +162,21 @@ export function FacturasNacionalListingClient() {
                     </TableCell>
                     <TableCell className='text-right'>
                       {op.factura ? (
-                        <Button
-                          size='sm'
-                          variant='outline'
-                          onClick={() => router.push(`/dashboard/facturacion/nacional/factura/${op.factura!.id}`)}
-                        >
-                          <Icons.externalLink className='mr-1 h-4 w-4' /> Ver
-                        </Button>
+                        <div className='flex justify-end gap-2'>
+                          <Button
+                            size='sm'
+                            variant='outline'
+                            onClick={() => router.push(`/dashboard/facturacion/nacional/factura/${op.factura!.id}`)}
+                          >
+                            <Icons.externalLink className='mr-1 h-4 w-4' /> Ver
+                          </Button>
+                          {/* Venta nacional anulada con NC (2026-12-29): se refactura el Embarque. */}
+                          {op.factura.estado === 'ANULADA' && op.origenClase === 'VENTA_NACIONAL' && (
+                            <Button size='sm' disabled={!puedeEscribir || crear.isPending} onClick={() => crear.mutate(op)}>
+                              <Icons.add className='mr-1 h-4 w-4' /> Refacturar
+                            </Button>
+                          )}
+                        </div>
                       ) : (
                         <Button size='sm' disabled={!puedeEscribir || crear.isPending} onClick={() => crear.mutate(op)}>
                           <Icons.add className='mr-1 h-4 w-4' /> Crear factura

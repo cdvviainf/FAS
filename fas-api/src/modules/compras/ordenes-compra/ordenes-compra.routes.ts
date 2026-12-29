@@ -27,6 +27,7 @@ export async function ordenesCompraRoutes(app: FastifyInstance) {
   app.patch('/ordenes-compra/:id/lineas/:lineaId', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.updateLinea)
   // Vínculo línea de OC ↔ línea del Cierre (2026-12-14): permitido en
   // cualquier estado de la OC (también Recepcionada), ver service.
+  app.put('/ordenes-compra/:id/lineas/:lineaId/precio', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.actualizarPrecioLinea)
   app.put('/ordenes-compra/:id/lineas/:lineaId/cierre', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.vincularLineaCierre)
   app.delete('/ordenes-compra/:id/lineas/:lineaId', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.removeLinea)
   // Selector de Cierre de una OC ya creada (2026-12-17): qué Cierres cubren

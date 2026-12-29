@@ -22,6 +22,7 @@ import {
   obtenerDisponibilidadCierre as obtenerDisponibilidadCierreSvc,
   elegibilidadCierres as elegibilidadCierresSvc,
   vincularLineaCierre as vincularLineaCierreSvc,
+  actualizarPrecioLinea as actualizarPrecioLineaSvc,
   listarOpcionesSolicitudInspeccion as listarOpcionesSolicitudInspeccionSvc,
 } from '../../src/modules/compras/ordenes-compra/ordenes-compra.service.js'
 import {
@@ -98,6 +99,9 @@ async function actualizarLinea(empresaId: number, ordenCompraId: number, lineaId
 }
 async function eliminarLineaOc(empresaId: number, ordenCompraId: number, lineaId: number) {
   return empresaContext.run({ empresaId }, () => eliminarLineaSvc(ordenCompraId, lineaId, 'test'))
+}
+async function actualizarPrecioLinea(empresaId: number, ordenCompraId: number, lineaId: number, precio: number) {
+  return empresaContext.run({ empresaId }, () => actualizarPrecioLineaSvc(ordenCompraId, lineaId, precio))
 }
 async function vincularLineaCierre(empresaId: number, ordenCompraId: number, lineaId: number, notaVentaDetalleId: number | null) {
   return empresaContext.run({ empresaId }, () => vincularLineaCierreSvc(ordenCompraId, lineaId, notaVentaDetalleId))
@@ -646,7 +650,7 @@ describe('Orden de Compra contra PostgreSQL', () => {
     expect(oc.responsable?.id).toBe(usuarioResponsable.id)
   })
 
-  it('permite eliminar (soft delete) una OC en Borrador/Emitida, pero bloquea edición, eliminación y edición de líneas tras Recepcionada', async () => {
+  it('permite eliminar (soft delete) una OC en Borrador/Emitida, pero bloquea edición de líneas, productor y eliminación tras Recepcionada', async () => {
     const f = await crearFixtures()
     const oc = await crearOrdenCompra(f.empresa.id, { entidadProductorId: f.productor.id, solicitudInspeccionIds: [f.solicitudInspeccionCompraAprobada.id], monedaId: f.moneda.id }, 'test')
 
@@ -660,11 +664,53 @@ describe('Orden de Compra contra PostgreSQL', () => {
     await prisma.ordenCompra.update({ where: { id: oc2.id }, data: { estado: 'RECEPCIONADA' } })
 
     await expect(
-      actualizarOrdenCompra(f.empresa.id, oc2.id, { observaciones: 'no debería aplicar' }, 'test'),
+      actualizarOrdenCompra(f.empresa.id, oc2.id, { modalidad: 'GRANEL' }, 'test'),
+    ).rejects.toMatchObject({ statusCode: 422 })
+    await expect(
+      actualizarOrdenCompra(f.empresa.id, oc2.id, { entidadProductorId: f.productor.id }, 'test'),
+    ).rejects.toMatchObject({ statusCode: 422 })
+    await expect(
+      actualizarOrdenCompra(f.empresa.id, oc2.id, { estado: 'EMITIDA' }, 'test'),
     ).rejects.toMatchObject({ statusCode: 422 })
     await expect(eliminarOrdenCompra(f.empresa.id, oc2.id, 'test')).rejects.toMatchObject({ statusCode: 422 })
     await expect(agregarLinea(f.empresa.id, oc2.id, ocLinea(f))).rejects.toMatchObject({ statusCode: 422 })
     await expect(actualizarLinea(f.empresa.id, oc2.id, linea2.id, ocLinea(f))).rejects.toMatchObject({ statusCode: 422 })
+  })
+
+  it('OC Recepcionada: edita los datos de cabecera (fecha, responsable, mercado, documento, pago, moneda, incoterm, observaciones)', async () => {
+    const f = await crearFixtures()
+    const oc = await crearOrdenCompra(f.empresa.id, { entidadProductorId: f.productor.id, solicitudInspeccionIds: [f.solicitudInspeccionCompraAprobada.id], monedaId: f.moneda.id }, 'test')
+    const linea = await agregarLinea(f.empresa.id, oc.id, ocLinea(f))
+    await prisma.ordenCompra.update({ where: { id: oc.id }, data: { estado: 'RECEPCIONADA' } })
+
+    // El precio de la línea sigue editable (2026-12-29).
+    const conPrecio = await actualizarPrecioLinea(f.empresa.id, oc.id, linea.id, 18)
+    expect(Number(conPrecio.precioUsdCaja)).toBe(18)
+    expect(conPrecio.cajas).toBe(linea.cajas)
+
+    const responsable = await crearUsuarioResponsable(true, 'oc-recep', f.empresa.id)
+    const condicion = await crearCondicionPago(f.empresa.id, [{ porcentaje: 80, plazoDias: 0 }, { porcentaje: 20, plazoDias: 45 }])
+    const clp = await prisma.moneda.create({ data: { codigo: 'CLP', descripcion: 'Peso', creadoPor: 'test' } })
+
+    const actualizada = await actualizarOrdenCompra(f.empresa.id, oc.id, {
+      fecha: new Date('2026-12-20'),
+      responsableId: responsable.id,
+      destinoMercadoId: f.mercado.id,
+      solicitudInspeccionIds: [],
+      instructivoIds: [],
+      condicionPagoId: condicion.id,
+      monedaId: clp.id,
+      observaciones: 'Corregida tras recepción',
+    }, 'test')
+
+    expect(actualizada.estado).toBe('RECEPCIONADA')
+    expect(actualizada.responsable?.id).toBe(responsable.id)
+    expect(actualizada.destinoMercado?.id).toBe(f.mercado.id)
+    expect(actualizada.monedaId).toBe(clp.id)
+    expect(actualizada.observaciones).toBe('Corregida tras recepción')
+    expect(actualizada.solicitudes).toHaveLength(0)
+    expect(actualizada.cuotasPago).toHaveLength(2)
+    expect(actualizada.lineas).toHaveLength(1)
   })
 })
 

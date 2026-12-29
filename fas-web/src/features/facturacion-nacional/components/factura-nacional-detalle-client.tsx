@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -65,6 +66,7 @@ export function FacturaNacionalDetalleClient({ id }: { id: number }) {
 
 function Detalle({ factura }: { factura: FacturaNacional }) {
   const queryClient = useQueryClient()
+  const router = useRouter()
   const puedeEscribir = usePuedeEscribir(ITEM)
 
   const editable = factura.estado === 'BORRADOR' || factura.estado === 'RECHAZADA'
@@ -227,6 +229,18 @@ function Detalle({ factura }: { factura: FacturaNacional }) {
     },
     onError: (e: Error) => toast.error(e.message || 'Error al anular la Factura'),
     onSettled: () => setConfirmarAnular(false),
+  })
+
+  // Refacturar el Embarque tras anular con NC (2026-12-29): borrador nuevo
+  // desde el despacho, con folio SII nuevo al timbrar.
+  const refacturar = useMutation({
+    mutationFn: () => facturaNacionalService.crearDesdeEmbarque(factura.embarqueId!),
+    onSuccess: ({ data }) => {
+      queryClient.invalidateQueries({ queryKey: facturasNacionalKeys.all })
+      toast.success(`Factura ${data.codigo} creada en borrador`)
+      router.push(`/dashboard/facturacion/nacional/factura/${data.id}`)
+    },
+    onError: (e: Error) => toast.error(e.message || 'No se pudo crear la nueva factura'),
   })
 
   const verBorrador = useMutation({
@@ -416,10 +430,23 @@ function Detalle({ factura }: { factura: FacturaNacional }) {
       </div>
 
       {ncAprobada && (
-        <p className='text-muted-foreground text-sm'>
-          Anulada con Nota de Crédito <span className='font-medium'>{ncAprobada.codigo}</span>
-          {ncAprobada.folio != null && <> · DTE {ncAprobada.tipoDte} folio {ncAprobada.folio}</>}
-        </p>
+        <div className='flex flex-wrap items-center gap-3'>
+          <p className='text-muted-foreground text-sm'>
+            Anulada con Nota de Crédito <span className='font-medium'>{ncAprobada.codigo}</span>
+            {ncAprobada.folio != null && <> · DTE {ncAprobada.tipoDte} folio {ncAprobada.folio}</>}
+          </p>
+          {factura.estado === 'ANULADA' && esVenta && factura.embarqueId != null && (
+            factura.facturaVigenteEmbarque ? (
+              <Button size='sm' variant='outline' onClick={() => router.push(`/dashboard/facturacion/nacional/factura/${factura.facturaVigenteEmbarque!.id}`)}>
+                <Icons.externalLink className='mr-1 h-4 w-4' /> Ver factura vigente {factura.facturaVigenteEmbarque.codigo}
+              </Button>
+            ) : puedeEscribir ? (
+              <Button size='sm' onClick={() => refacturar.mutate()} isLoading={refacturar.isPending}>
+                <Icons.add className='mr-1 h-4 w-4' /> Generar nueva factura del Embarque
+              </Button>
+            ) : null
+          )}
+        </div>
       )}
 
       {factura.estado === 'RECHAZADA' && factura.errorMensajeSii && (

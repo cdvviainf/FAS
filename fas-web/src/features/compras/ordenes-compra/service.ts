@@ -56,6 +56,11 @@ export const ordenesCompraService = {
     await api.delete(`compras/ordenes-compra/${id}/lineas/${lineaId}`)
   },
 
+  // Solo el precio de la línea, en cualquier estado de la OC (2026-12-29).
+  async actualizarPrecioLinea(id: number, lineaId: number, precio: number): Promise<{ data: OrdenCompraLineaItem }> {
+    return api.put(`compras/ordenes-compra/${id}/lineas/${lineaId}/precio`, { json: { precio } }).json()
+  },
+
   // Vincular (id) o desvincular (null) una línea existente al Cierre de la OC (2026-12-14).
   async vincularLineaCierre(id: number, lineaId: number, notaVentaDetalleId: number | null): Promise<{ data: OrdenCompraLineaItem }> {
     return api.put(`compras/ordenes-compra/${id}/lineas/${lineaId}/cierre`, { json: { notaVentaDetalleId } }).json()

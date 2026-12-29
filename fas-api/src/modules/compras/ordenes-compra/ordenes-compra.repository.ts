@@ -178,7 +178,28 @@ type Tx = any
 // para crear pallets, y vuelve a leer el estado ya bajo ese lock: sirve
 // tanto para serializar dos ediciones concurrentes entre sí como para
 // serializar una edición contra una Recepción en curso.
-async function lockYVerificarEditable(tx: Tx, ordenCompraId: number): Promise<void> {
+// OC ya recepcionada (2026-12-29): solo se corrigen datos de cabecera que no
+// tocan lo recepcionado (líneas, productor, modalidad, Cierre, estado).
+export const CAMPOS_EDITABLES_RECEPCIONADA = [
+  'fecha',
+  'responsableId',
+  'destinoMercadoId',
+  'solicitudInspeccionIds',
+  'instructivoIds',
+  'condicionPagoId',
+  'formaPagoId',
+  'monedaId',
+  'incotermId',
+  'observaciones',
+] as const
+
+export function camposNoEditablesRecepcionada(data: Record<string, unknown>): string[] {
+  return Object.keys(data).filter(
+    (k) => data[k] !== undefined && !(CAMPOS_EDITABLES_RECEPCIONADA as readonly string[]).includes(k),
+  )
+}
+
+async function lockYVerificarEditable(tx: Tx, ordenCompraId: number, opts: { permitirRecepcionada?: boolean } = {}): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_ORDEN_COMPRA_PROCESO}::int, ${ordenCompraId}::int)`
   // eliminadoEn: null — QA-RCV-008 (ronda 5): sin este filtro, una edición
   // en curso podía completarse igual sobre una OC que otra solicitud
@@ -188,7 +209,7 @@ async function lockYVerificarEditable(tx: Tx, ordenCompraId: number): Promise<vo
   if (!actual) {
     throw new ValidationError('La Orden de Compra ya no existe')
   }
-  if (actual.estado === 'RECEPCIONADA') {
+  if (actual.estado === 'RECEPCIONADA' && !opts.permitirRecepcionada) {
     throw new ValidationError('La Orden de Compra ya fue recepcionada y no puede editarse')
   }
 }
@@ -364,15 +385,25 @@ export async function updateOrdenCompra(id: number, data: OrdenCompraUpdateInput
   // temporadaId null no se persiste (columna NOT NULL; el service lo rechaza).
   const { solicitudInspeccionIds, instructivoIds, temporadaId, ...resto } = data
   return prisma.$transaction(async (tx) => {
-    await lockYVerificarEditable(tx, id)
+    await lockYVerificarEditable(tx, id, { permitirRecepcionada: true })
     // Autoridad bajo lock (lee estado/modalidad/condición/notaVenta una sola vez):
     // el service ya hizo pre-checks amigables no bloqueados, pero la verdad para
     // mutar sale de acá, serializada contra addLinea/updateLinea por el mismo
     // LOCK_NAMESPACE_ORDEN_COMPRA_PROCESO.
     const actual = await tx.ordenCompra.findUniqueOrThrow({
       where: { id },
-      select: { notaVentaId: true, condicionPagoId: true, modalidad: true, estado: true, entidadProductorId: true },
+      select: { notaVentaId: true, condicionPagoId: true, monedaId: true, modalidad: true, estado: true, entidadProductorId: true },
     })
+    // Recepcionada (2026-12-29): revalidado bajo lock — la OC pudo
+    // recepcionarse entre el pre-check del service y este punto.
+    if (actual.estado === 'RECEPCIONADA') {
+      const noEditables = camposNoEditablesRecepcionada(data as Record<string, unknown>)
+      if (noEditables.length > 0) {
+        throw new ValidationError(
+          `La Orden de Compra ya fue recepcionada: solo se pueden editar los datos de cabecera (no ${noEditables.join(', ')})`,
+        )
+      }
+    }
     // FAS-OCIE-R1-001/002 (2026-12-01): si se reemplaza el conjunto de
     // Instructivos, revalidar bajo el lock por Instructivo (orden de locks:
     // OC → Instructivos, igual que en createOrdenCompra).
@@ -420,8 +451,25 @@ export async function updateOrdenCompra(id: number, data: OrdenCompraUpdateInput
     // estar en KG) aunque no se toque la condición. El snapshot es inmutable: solo
     // se regenera si algo relevante cambió (reenviar la condición sin cambios no
     // reescribe las cuotas).
+    // Las Solicitudes de Pago al productor apuntan a las cuotas de la OC y
+    // validan su moneda: con solicitudes vigentes no se regeneran las cuotas
+    // ni se cambia la moneda (2026-12-29).
+    const cambiaMoneda = data.monedaId !== undefined && data.monedaId !== actual.monedaId
+    if (cambiaCondicion || cambiaMoneda) {
+      const solicitudesVigentes = await tx.solicitudPagoLinea.count({
+        where: { ordenCompraId: id, solicitudPago: { estado: { not: 'ANULADA' } } },
+      })
+      if (solicitudesVigentes > 0) {
+        throw new ValidationError(
+          `No se puede cambiar la ${cambiaCondicion ? 'condición de pago' : 'moneda'}: la Orden de Compra tiene Solicitudes de Pago vigentes — anúlelas primero`,
+        )
+      }
+    }
+
     if (cambiaCondicion || cambiaModalidad) {
-      const condicionObjetivo = data.condicionPagoId ?? actual.condicionPagoId
+      // OC-REC-003 (QA 2026-12-29): null explícito = quitar la condición (sin
+      // cuotas, compras.md §4); solo un campo omitido conserva la anterior.
+      const condicionObjetivo = data.condicionPagoId !== undefined ? data.condicionPagoId : actual.condicionPagoId
       const modalidadObjetivo = data.modalidad ?? actual.modalidad
       const lineasActuales = await tx.ordenCompraLinea.findMany({ where: { eliminadoEn: null, ordenCompraId: id } })
       const cuotasPago = await cuotasDesdeCondicionPago(tx, condicionObjetivo, lineasActuales, modalidadObjetivo)
@@ -795,6 +843,22 @@ async function lockOrdenVigente(tx: Tx, ordenCompraId: number) {
   })
   if (!orden) throw new ValidationError('La Orden de Compra ya no existe')
   return orden
+}
+
+// Solo el precio de la línea (2026-12-29): no pasa por lockYVerificarEditable
+// porque se permite con la OC recepcionada. Mismo lock que el resto de las
+// mutaciones de la OC.
+export async function actualizarPrecioLinea(ordenCompraId: number, lineaId: number, precio: number) {
+  return prisma.$transaction(async (tx) => {
+    const orden = await lockOrdenVigente(tx, ordenCompraId)
+    const linea = await tx.ordenCompraLinea.findFirst({ where: { id: lineaId, ordenCompraId, eliminadoEn: null }, select: { id: true } })
+    if (!linea) throw new ValidationError('La línea de la Orden de Compra ya no existe')
+    return tx.ordenCompraLinea.update({
+      where: { id: lineaId },
+      data: orden.modalidad === 'GRANEL' ? { precioUsdKilo: precio } : { precioUsdCaja: precio },
+      include: lineaInclude,
+    })
+  })
 }
 
 async function cajasComprometidasBajoLock(tx: Tx, notaVentaDetalleId: number): Promise<number> {

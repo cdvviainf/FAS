@@ -188,10 +188,13 @@ export async function getConceptoCtaCteDeProforma(proformaProductorId: number) {
   })
 }
 
+// Factura VIGENTE del Embarque. Una Factura ANULADA con Nota de Crédito
+// (2026-12-29) ya no cuenta: el Embarque queda libre para generar una Factura
+// nueva (nuevo folio SII). La anulada sigue consultable por id.
 export async function getFacturaActivaPorEmbarque(embarqueId: number) {
   return prisma.facturaNacional.findFirst({
-    where: { embarqueId, eliminadoEn: null },
-    select: { id: true, estado: true },
+    where: { embarqueId, eliminadoEn: null, estado: { not: 'ANULADA' } },
+    select: { id: true, codigo: true, estado: true },
   })
 }
 
@@ -236,7 +239,8 @@ export async function listEmbarquesFacturables(filters: { page?: number; limit?:
     despachadoEn: { not: null },
     despachoAnuladoEn: null,
     notaVenta: { is: { tipoVenta: 'NACIONAL' } },
-    facturasNacional: { none: { eliminadoEn: null } },
+    // Una Factura ANULADA con NC no cuenta: el Embarque se puede refacturar.
+    facturasNacional: { none: { eliminadoEn: null, estado: { not: 'ANULADA' } } },
     // Temporada del selector superior (2026-11-16).
     ...filtroTemporadaActiva(),
     ...(q
@@ -284,9 +288,11 @@ export interface OperacionNacionalRow {
   factura: { id: number; codigo: string; estado: string; folio: number | null; tipoDte: number; montoTotal: string } | null
 }
 
+// La más reciente: tras anular con NC y refacturar, la vigente es la nueva.
 const facturaActivaSelect = {
   where: { eliminadoEn: null },
   select: { id: true, codigo: true, estado: true, folio: true, tipoDte: true, montoTotal: true },
+  orderBy: { id: 'desc' },
   take: 1,
 } as const
 

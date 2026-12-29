@@ -402,11 +402,17 @@ function traducirColisionSolicitud(e: unknown): unknown {
 export async function actualizarOrdenCompra(id: number, body: OrdenCompraUpdateInput, actualizadoPor: string) {
   const existente = await obtenerOrdenCompra(id)
   rechazarCambioTemporada(body.temporadaId, existente.temporadaId)
-  // Editable hasta Recepción (compras.md §6.2/§8): una vez recepcionada
-  // (asignado por el futuro flujo de Recepción, no por este endpoint) la OC
-  // queda bloqueada.
+  // Recepcionada (2026-12-29): solo datos de cabecera (fecha, responsable,
+  // mercado, documento de respaldo, condiciones de pago, moneda, incoterm y
+  // observaciones). Líneas, productor, modalidad, Cierre y estado quedan
+  // bloqueados; la autoridad se revalida bajo lock en el repository.
   if (existente.estado === 'RECEPCIONADA') {
-    throw new ValidationError('La Orden de Compra ya fue recepcionada y no puede editarse')
+    const noEditables = repo.camposNoEditablesRecepcionada(body as Record<string, unknown>)
+    if (noEditables.length > 0) {
+      throw new ValidationError(
+        `La Orden de Compra ya fue recepcionada: solo se pueden editar los datos de cabecera (no ${noEditables.join(', ')})`,
+      )
+    }
   }
   // La modalidad (Cajas/Granel) determina qué campos exige cada línea y qué tipo
   // de artículo se compra — cambiarla con líneas ya cargadas las dejaría
@@ -451,7 +457,10 @@ export async function actualizarOrdenCompra(id: number, body: OrdenCompraUpdateI
   })
   try {
     const modalidadEfectiva = body.modalidad ?? existente.modalidad
-    return await repo.updateOrdenCompra(id, normalizarCondicionesGranel(body, modalidadEfectiva), actualizadoPor)
+    // Recepcionada: las condiciones de granel no viajan (no son editables); el
+    // repository igual las nulifica en CAJAS bajo lock.
+    const datos = existente.estado === 'RECEPCIONADA' ? body : normalizarCondicionesGranel(body, modalidadEfectiva)
+    return await repo.updateOrdenCompra(id, datos, actualizadoPor)
   } catch (e) {
     throw traducirColisionSolicitud(e)
   }
@@ -516,6 +525,14 @@ export async function actualizarLinea(ordenCompraId: number, lineaId: number, bo
   const { etiquetaId } = await validarLinea(lineaResuelta, 0, orden.modalidad)
   const normalizada = normalizarLineaPorModalidad(lineaResuelta, orden.modalidad)
   return repo.updateLinea(ordenCompraId, lineaId, { ...normalizada, etiquetaId }, orden.modalidad)
+}
+
+// Precio de la línea editable siempre (2026-12-29), incluso con la OC
+// recepcionada: falta el módulo de recepción de facturas de compra que lo
+// bloqueará cuando la línea quede asociada a una factura.
+export async function actualizarPrecioLinea(ordenCompraId: number, lineaId: number, precio: number) {
+  await obtenerLineaDeOrdenCompra(ordenCompraId, lineaId)
+  return repo.actualizarPrecioLinea(ordenCompraId, lineaId, precio)
 }
 
 // Vincular / desvincular una línea existente de la OC a una línea del Cierre
