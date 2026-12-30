@@ -61,9 +61,11 @@ const COMPACTO_CSS = `
 `
 
 // Rótulos abreviados solo en v3 (v2 queda congelada con los textos completos).
+// Título "FACTURA" / "INVOICE" (2026-12-30, pedido de Agrosan): sin "PROFORMA".
+// Solo v4; v2/v3 quedan como estaban para sus reimpresiones.
 const ABREVIADOS = {
-  ES: { puertoEmbarque: 'Pto. de Embarque', puertoDestino: 'Pto. de Destino', modalidadVenta: 'Mod. de Venta' },
-  EN: {},
+  ES: { titulo: 'FACTURA', puertoEmbarque: 'Pto. de Embarque', puertoDestino: 'Pto. de Destino', modalidadVenta: 'Mod. de Venta' },
+  EN: { titulo: 'INVOICE' },
 } as const
 
 export function ProformaV4({ d, marcaAgua, marcaAguaFecha }: { d: ProformaPdfPayload; marcaAgua?: 'BORRADOR' | 'COPIA'; marcaAguaFecha?: string }) {

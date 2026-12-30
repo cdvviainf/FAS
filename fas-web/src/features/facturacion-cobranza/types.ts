@@ -48,6 +48,13 @@ export interface SaldoAFavor {
   fecha: string
   moneda: MonedaRef
   pagoOrigen: { id: number; codigo: string } | null
+  // Saldo liberado por la anulación de una factura con NC (CB17, 2026-12-30).
+  notaCreditoOrigen: {
+    id: number
+    codigo: string
+    facturaExportacion: { codigo: string } | null
+    facturaNacional: { codigo: string } | null
+  } | null
 }
 
 export interface PagoAplicacionRef {

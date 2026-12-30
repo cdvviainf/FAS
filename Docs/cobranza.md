@@ -183,6 +183,8 @@
 > - Una Factura **ANULADA** con NC (estado `ANULADA`, sin `eliminadoEn`: sigue consultable por id, con su PDF/XML y la NC) **ya no es la Factura vigente del Embarque**. No bloquea crear una Factura nueva desde la Proforma ni anular la Proforma.
 > - El índice único `facturas_exportacion_empresa_embarque_activo_key` pasa a `WHERE "eliminadoEn" IS NULL AND "estado" <> 'ANULADA'` (migración `20261224150000_factura_exportacion_refacturar_tras_nc`).
 > - El listado embarque-céntrico muestra la Factura más reciente; si es ANULADA, el botón pasa a "Generar Factura". El detalle de la Factura anulada ofrece "Corregir Proforma y refacturar".
+>
+> **Lo mismo en Factura Nacional de venta (2026-12-29).** Una Factura Nacional (DTE 33/34) de un Embarque de venta NACIONAL **ANULADA** con NC (DTE 61) ya no es la vigente: el Embarque vuelve a ser facturable y se genera un borrador nuevo desde el despacho (folio SII nuevo al timbrar). Índice `facturas_nacional_embarque_activo_key` con `AND "estado" <> 'ANULADA'` (migración `20261229120000_factura_nacional_refacturar_tras_nc`). UI: botón "Refacturar" en el listado unificado y "Generar nueva factura del Embarque" en el detalle de la anulada. Orígenes Proforma de Materiales / a Productores no cambian.
 
 ## 0. Contexto
 
@@ -650,6 +652,8 @@ model FacturaNacionalDetalle {
 - **CB14** — Estado de `Cuota` recalculado tras cada mutación: `saldoPendiente = 0` → `PAGADA`; `0 < saldoPendiente < montoCuota` → `PARCIAL`; `saldoPendiente = montoCuota` y vencida → `VENCIDA`; si no vencida → `PENDIENTE`.
 - **CB15** — Estado de `Factura` derivado del agregado de sus cuotas: todas `PAGADA` → `PAGADA_TOTAL`; alguna con pago parcial → `PAGADA_PARCIAL`; ninguna pagada y alguna `VENCIDA` → `VENCIDA`; ninguna pagada y ninguna vencida → `EMITIDA`; NC de anulación total aplicada → `ANULADA`.
 - **CB16** — No se permite eliminar (hard delete) ningún documento tributario, Cuota o Pago ya registrado. Toda corrección se hace con un documento de ajuste nuevo.
+- **CB16b** *(2026-12-30)* — Un **Pago** ya aplicado a facturas se puede **eliminar** (soft delete, `POST /pagos/:id/eliminar`, `VENTAS_COBRANZA` TOTAL), **reabriendo** el saldo de sus facturas: cada cuota recupera exactamente lo que ese pago le abonó (`PagoAplicacionCuota`: `montoPagado −`, `saldoPendiente +`) y se re-derivan el estado de la cuota (CB14) y el `estadoCobranza` (CB15). Su saldo a favor generado (remanente) se elimina con él. Se **rechaza** si: (a) el saldo a favor que generó ya se aplicó (total o parcial); (b) alguna de sus facturas fue anulada (su monto ya quedó como saldo a favor, CB17). Las aplicaciones quedan como historial del pago eliminado (se leen a través del pago). Locks: pago → saldo → facturas. Supersede en parte a CB13b: el botón "Eliminar" de la pestaña Pagos usa este endpoint para todo pago (también el íntegro a saldo a favor).
+- **CB17** *(2026-12-30)* — **Anular una factura con Nota de Crédito libera lo pagado.** Al timbrar la NC de anulación (DTE 112/61), en la misma transacción que deja la factura ANULADA: Σ `PagoAplicacionDocumento.montoAplicado` (pagos vigentes) + Σ `SaldoAFavorAplicacion.monto` (saldos vigentes) aplicados a esa factura —en su moneda— pasa a **un** `SaldoAFavorCliente` del cliente con `notaCreditoOrigenId` = la NC (temporada de la factura; índice único parcial por NC). Se aplica a la factura nueva desde la pestaña "Saldo a Favor" (origen "Anulación FEX… (NC…)"). Las cuotas de la factura anulada quedan como historial. Este saldo **no se puede eliminar** (es plata del cliente ya pagada). Migración `20261230120000_saldo_a_favor_liberado_por_nc`, con backfill de las facturas ya anuladas con pagos (caso PAG0009 → FEX00012).
 - **CB17** — La moneda de un `Pago` debe coincidir con la moneda de cada `Factura` a la que se aplica; no hay conversión (D9).
 
 ---
@@ -693,6 +697,7 @@ Prefijo: `/api/ventas/cobranza`
 | GET | `/clientes/:id/saldo-a-favor` | Saldos a favor vigentes del cliente, por moneda. |
 | POST | `/saldo-a-favor/:id/aplicar` | Aplica un saldo a favor existente a una factura (CB13). |
 | POST | `/saldo-a-favor/:id/eliminar` | Elimina (soft delete) un saldo a favor sin usar y su pago de origen (CB13b). |
+| POST | `/pagos/:id/eliminar` | Elimina (soft delete) un pago y reabre el saldo de sus facturas (CB16b). |
 
 ---
 

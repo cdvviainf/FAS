@@ -154,6 +154,13 @@ export async function saldosAFavor(clienteId: number) {
   return repo.getSaldosAFavorCliente(clienteId)
 }
 
+// Eliminar un pago (soft delete) reabriendo el saldo de sus facturas (CB16b, 2026-12-30).
+export async function eliminarPago(pagoId: number, userId: string) {
+  const pago = await repo.getPagoById(pagoId)
+  if (!pago) throw new NotFoundError('Pago', String(pagoId))
+  return repo.eliminarPagoTransaccional(pagoId, userId)
+}
+
 // Eliminar (soft delete) un saldo a favor sin usar y su pago de origen (2026-12-14).
 export async function eliminarSaldoAFavor(saldoId: number, userId: string) {
   return repo.eliminarSaldoAFavorTransaccional(saldoId, userId)

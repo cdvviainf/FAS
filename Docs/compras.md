@@ -427,6 +427,11 @@ La OC **no** se genera desde el Instructivo de Embalaje. El instructivo instruye
 ### 6.2 OC editable hasta la recepción
 La OC debe poder editarse hasta la Recepción. Desde 2026-10-26 (§7.2/§7.3) las diferencias de **cantidad** ya no bloquean (son advertencias aceptables), pero las **estructurales** (calibre/fruta fuera de la OC) sí — para esas, la reconciliación OC↔carga es manual: se ajusta la OC o la carga hasta que coincidan.
 
+> **Excepciones con la OC `RECEPCIONADA` (2026-12-29).**
+> - **Cabecera:** siguen editables fecha, responsable, mercado (salvo que venga del Cierre), tipo y documento de respaldo (Inspección de Compra / Instructivo), condición de pago, forma de pago, moneda, incoterm y observaciones. Productor, modalidad, origen/Cierre, condiciones de granel, estado y las líneas quedan bloqueados (API: whitelist revalidada bajo el lock de la OC).
+> - **Precio de la línea:** editable siempre, en cualquier estado (`PUT /ordenes-compra/:id/lineas/:lineaId/precio`, USD/caja o USD/kg según modalidad), hasta que exista el módulo de recepción de facturas de compra, que lo bloqueará al asociar la línea a una factura. Hoy no se bloquea por Solicitudes de Pago (el módulo cambiará).
+> - **Moneda:** cambiarla **no convierte** los precios (se conserva el número); la pantalla advierte que deben revisarse. Con Solicitudes de Pago vigentes (no anuladas) no se puede cambiar la moneda ni la condición de pago (sus cuotas son las que referencian esas solicitudes).
+
 ### 6.3 Destino de liquidación según origen
 - **Fruta `COMPRA` (con OC):** precio fijo pactado en la línea de OC → es **costo de compra** → alimenta **Costos**. **No aplica Liquidación a Productor.**
 - **Fruta `PROCESO` (sin OC):** *(2026-10-01)* con la eliminación de la vía de consignación, el disparador de **Liquidación a Productor** por origen de recepción queda **pendiente de redefinición**. La Liquidación a Productor como flujo aún no está implementada (existen los mantenedores `ConceptoLiquidacion` y los movimientos de Cuenta Corriente); su modelo de disparo se definirá en el spec de Liquidaciones.
@@ -480,7 +485,7 @@ Para cada línea de OC, contra el grupo correspondiente del Excel:
 ## 8. Estados y Bloqueos
 
 - **InstructivoEmbalaje:** sin máquina de estados (documento emitido).
-- **OrdenCompra:** `Borrador → Emitida → Recepcionada` (editable hasta recepcionar; ver §6.2). *(Detalle fino de estados a afinar en implementación.)*
+- **OrdenCompra:** `Borrador → Emitida → Recepcionada` (editable hasta recepcionar; recepcionada solo cabecera y precio de línea, ver §6.2). *(Detalle fino de estados a afinar en implementación.)*
   > **Disparador de `Emitida` (2026-10-06).** La transición `Borrador → Emitida` la dispara **emitir el documento oficial de la OC** (motor de Documentos, `POST /api/documentos/orden-compra/:id/emitir`): al congelar el PDF oficial, el estado pasa a `EMITIDA`. Es idempotente (compare-and-swap `estado=BORRADOR` en el `where`): reemitir no la "re-emite", y una OC ya `EMITIDA`/`RECEPCIONADA` no se toca. El snapshot del documento y la transición de estado **no comparten transacción**, pero la idempotencia lo cubre: si la transición no alcanzara a aplicarse, reemitir (operación idempotente del motor) la corrige. El `<Select>` manual de estado en el formulario se conserva como vía alternativa.
 - **Recepcion:** `Cargada → Validada` (modo OC) · `Cargada → Validada` (modo proceso — valida contra Instructivos, §4.4/§5.2). Carga es todo-o-nada; una carga rechazada no genera pallets.
 - **"Standby" de despacho (Packing List):** no es un estado formal nuevo; es la condición de **no poder avanzar los pasos siguientes ni facturar** mientras haya discrepancia PL↔reserva. Se modela como bloqueo sobre el Embarque/Despacho (`ventas.md`), no como un estado propio de Compras.

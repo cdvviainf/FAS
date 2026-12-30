@@ -621,6 +621,20 @@
         "progreso": 100
       },
       {
+        "id": 118,
+        "nombre": "Documentos corporativos y tipo de cambio — Nov (cabecera única, BORRADOR/COPIA, fuentes de TC)",
+        "modulo": "Entorno general",
+        "moduloId": 1,
+        "tipo": "subEtapa",
+        "etapa": 1,
+        "inicioFecha": "2026-11-06",
+        "terminoFecha": "2026-11-30",
+        "duracionDias": 1,
+        "horasEstimadas": 0,
+        "horasUtilizadas": 5,
+        "progreso": 100
+      },
+      {
         "id": 4,
         "nombre": "Mantenedores (geografía, comercial base, fruta, parámetros, operación compartida)",
         "modulo": "Mantenedores Generales",
@@ -803,6 +817,20 @@
         "progreso": 100
       },
       {
+        "id": 114,
+        "nombre": "Mejoras OC y Recepción — Nov (OC PDF v3 + Términos, Inspección de Compra en la OC, reabrir Recepción, CSG/predio)",
+        "modulo": "Compras — Ciclo de Compras",
+        "moduloId": 11,
+        "tipo": "subEtapa",
+        "etapa": 1,
+        "inicioFecha": "2026-11-06",
+        "terminoFecha": "2026-11-19",
+        "duracionDias": 1,
+        "horasEstimadas": 0,
+        "horasUtilizadas": 5,
+        "progreso": 100
+      },
+      {
         "id": 18,
         "nombre": "Mantenedores (Tipo de Embarque —ya construido—, Vía de Embarque, Ruta, Tipo BL, Tipo Contenedor, Tipo Tratamiento, Tipo Atmósfera, Tipo Inspección, Destino Final)",
         "modulo": "Ventas — Ciclo de Ventas",
@@ -884,6 +912,34 @@
         "duracionDias": 3,
         "horasEstimadas": 0,
         "horasUtilizadas": 15,
+        "progreso": 100
+      },
+      {
+        "id": 110,
+        "nombre": "Mejoras Cierre Comercial — Nov (duplicar, contactos, calidad por línea, solo el creador edita, exportador, PDF v2/v4/v5)",
+        "modulo": "Ventas — Ciclo de Ventas",
+        "moduloId": 17,
+        "tipo": "subEtapa",
+        "etapa": 1,
+        "inicioFecha": "2026-11-05",
+        "terminoFecha": "2026-11-30",
+        "duracionDias": 2,
+        "horasEstimadas": 0,
+        "horasUtilizadas": 10,
+        "progreso": 100
+      },
+      {
+        "id": 111,
+        "nombre": "Mejoras Embarque e Instructivo — Nov (Instructivo v4, Notify/contactos, Tipo Contenedor, Packing List Excel, emisor tercero, Aduana guía 52)",
+        "modulo": "Ventas — Ciclo de Ventas",
+        "moduloId": 17,
+        "tipo": "subEtapa",
+        "etapa": 1,
+        "inicioFecha": "2026-11-03",
+        "terminoFecha": "2026-11-30",
+        "duracionDias": 2,
+        "horasEstimadas": 0,
+        "horasUtilizadas": 10,
         "progreso": 100
       },
       {
@@ -1125,6 +1181,20 @@
         "progreso": 100
       },
       {
+        "id": 115,
+        "nombre": "Mejoras Inspección — Nov (cierre por línea y en 2 pasos, PDF en el correo, planta, mediciones)",
+        "modulo": "Calidad — Solicitud de Inspección",
+        "moduloId": 24,
+        "tipo": "subEtapa",
+        "etapa": 1,
+        "inicioFecha": "2026-11-03",
+        "terminoFecha": "2026-11-30",
+        "duracionDias": 2,
+        "horasEstimadas": 0,
+        "horasUtilizadas": 10,
+        "progreso": 100
+      },
+      {
         "id": 32,
         "nombre": "Mantenedores (Forma de Pago con cuotas)",
         "modulo": "Cobranza — Facturación, Pagos y Gestión (Exportación + Ventas Nacionales)",
@@ -1189,10 +1259,10 @@
         "etapa": 1,
         "inicioFecha": "2026-11-04",
         "terminoFecha": "2026-11-12",
-        "duracionDias": 7,
-        "horasEstimadas": 15,
+        "duracionDias": 4,
+        "horasEstimadas": 20,
         "horasUtilizadas": 0,
-        "progreso": 50
+        "progreso": 100
       },
       {
         "id": 109,
@@ -1215,8 +1285,8 @@
         "moduloId": 31,
         "tipo": "subEtapa",
         "etapa": 1,
-        "inicioFecha": "2026-11-13",
-        "terminoFecha": "2026-11-13",
+        "inicioFecha": "2026-12-15",
+        "terminoFecha": "2026-12-15",
         "duracionDias": 1,
         "horasEstimadas": 5,
         "horasUtilizadas": 5,
@@ -1327,12 +1397,12 @@
         "moduloId": 46,
         "tipo": "subEtapa",
         "etapa": 1,
-        "inicioFecha": "2026-11-12",
-        "terminoFecha": "2026-11-13",
+        "inicioFecha": "2026-11-11",
+        "terminoFecha": "2026-11-11",
         "duracionDias": 2,
         "horasEstimadas": 10,
         "horasUtilizadas": 0,
-        "progreso": 0
+        "progreso": 100
       },
       {
         "id": 50,
@@ -1361,6 +1431,20 @@
         "horasEstimadas": 5,
         "horasUtilizadas": 0,
         "progreso": 0
+      },
+      {
+        "id": 116,
+        "nombre": "Mejoras Productores — Nov (área operativa, ficha PDF, contrato en pantalla completa, moneda extranjera)",
+        "modulo": "Gestión de Productores",
+        "moduloId": 46,
+        "tipo": "subEtapa",
+        "etapa": 1,
+        "inicioFecha": "2026-11-02",
+        "terminoFecha": "2026-11-18",
+        "duracionDias": 1,
+        "horasEstimadas": 0,
+        "horasUtilizadas": 5,
+        "progreso": 100
       },
       {
         "id": 55,

@@ -25,6 +25,10 @@ export async function pagoRoutes(app: FastifyInstance) {
   app.post('/pagos', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.crear)
   app.get('/pagos', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.list)
   app.get('/pagos/:id', { preHandler: [requireAuth, requireLevel(ITEM, 'LECTURA')] }, ctrl.getById)
+  // Eliminar un pago (soft delete) reabriendo el saldo de las facturas a las que
+  // se aplicó (CB16b, 2026-12-30). Rechaza si alguna factura fue anulada con NC
+  // o si su saldo a favor generado ya se usó.
+  app.post('/pagos/:id/eliminar', { preHandler: [requireAuth, requireLevel(ITEM, 'TOTAL')] }, ctrl.eliminarPago)
 
   // Aplicar un saldo a favor existente a una factura (CB13).
   // Eliminar (soft delete) un saldo a favor sin usar junto con su pago de origen

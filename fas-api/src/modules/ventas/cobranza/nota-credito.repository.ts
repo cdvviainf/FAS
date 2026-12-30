@@ -5,6 +5,7 @@ import { ValidationError } from '../../../shared/errors.js'
 import { LOCK_NAMESPACE_COBRANZA_NOTA_CREDITO } from '../../../shared/advisory-locks.js'
 import { temporadaDeFacturaExportacion, temporadaDeFacturaNacional, temporadaDeReclamo } from '../../../shared/temporada-padre.repository.js'
 import { derivarEstadoCuota, derivarEstadoCobranza, inicioDeHoy } from './cobranza-estado.js'
+import { liberarPagosDeFacturaAnulada } from './pago.repository.js'
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
@@ -121,6 +122,9 @@ export async function marcarNcAprobadaYAnularFactura(
     } else {
       await tx.facturaNacional.update({ where: { id: facturaId }, data: { estado: 'ANULADA', estadoCobranza: 'ANULADA' } })
     }
+    // CB17 (2026-12-30): lo ya pagado a la factura anulada vuelve al cliente
+    // como saldo a favor (mismo tx; toma el lock de la factura de Cobranza).
+    await liberarPagosDeFacturaAnulada(tx, tipoFactura, facturaId, nc.id, userId)
     return nc
   })
 }

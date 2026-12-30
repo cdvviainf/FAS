@@ -22,7 +22,8 @@ function fecha(iso: string | null | undefined): Date | null {
 
 export async function generarProformaExcel(d: ProformaPdfPayload): Promise<Buffer> {
   const t = ETIQUETAS_PROFORMA[d.idioma]
-  const titulo = d.variante === 'FACTURA' ? t.tituloFactura : t.titulo
+  // Mismo título que el PDF vigente (ProformaV4): "FACTURA" / "INVOICE", sin "PROFORMA" (2026-12-30).
+  const titulo = d.variante === 'FACTURA' ? t.tituloFactura : d.idioma === 'EN' ? 'INVOICE' : 'FACTURA'
   const tieneDesglose = d.montoFlete != null || d.montoSeguro != null
   const exp = d.exportador ?? { ...d.empresa, contactosDocumentales: [] }
   const expLineas = 'direccionLineas' in exp && exp.direccionLineas && exp.direccionLineas.length > 0 ? exp.direccionLineas : null

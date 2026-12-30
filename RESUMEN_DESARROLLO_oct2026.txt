@@ -1,0 +1,127 @@
+===============================================================================
+RESUMEN DE DESARROLLO — Frutera Agrosan (FAS)
+Sesión: octubre 2026
+Metodología: ciclo /desarrollar-con-qa-codex (análisis+autorización → implementar
+→ QA Codex → corregir → tests finales), un commit por etapa.
+===============================================================================
+
+ESTADO GIT
+- Todas las etapas (A–F) están commiteadas y PUSHEADAS a origin/main.
+- Último commit de la sesión: Solicitud de Inspección especie por línea (1aef1ac),
+  más el ajuste de filtro de embalaje por especie (pendiente de commit al cierre
+  de este resumen — ver "PENDIENTE").
+
+-------------------------------------------------------------------------------
+ETAPA A — OC GRANEL (commit b6b8b80)
+-------------------------------------------------------------------------------
+- Condiciones comerciales de compra a granel en la cabecera de la Orden de Compra:
+    * % mínimo de exportación (porcentaje).
+    * Modalidad de entrega: PUESTA_EN_CAMPO / ENTREGADA_EN_PLANTA.
+    * Envases proporcionados por: PRODUCTOR / EXPORTADORA.
+    * Encargado de descarte: PRODUCTOR / EXPORTADORA.
+- Moneda dinámica: el label por KG/Caja y todos los montos muestran la moneda de
+  la cabecera, tanto en el formulario como en el PDF (v2).
+- Migración 20261027120000_oc_granel_condiciones (enums + 4 columnas).
+
+-------------------------------------------------------------------------------
+ETAPA B — PACKING LIST / DESPACHO (commit 984b0c2)
+-------------------------------------------------------------------------------
+- "Descargar Packing List" generado por el sistema desde el menú de Embarques.
+- Despacho: descarga del formato base (Excel) del template de Packing List.
+- Guía de despacho + emisor OBLIGATORIOS por fila (error de formato que aborta).
+- Se oculta "registrar guía de un tercero" si el pallet ya tiene guía.
+
+-------------------------------------------------------------------------------
+ETAPA C — FILTROS DE PALLETS (commit ec5dece)
+-------------------------------------------------------------------------------
+- Nuevo prop MultiCombobox `hideCount`: oculta el número "X caj." de los filtros
+  SIN perder el deshabilitado en cascada (opciones en 0 quedan deshabilitadas).
+- Filtros en tarjeta sticky (no se pierden al expandir el detalle).
+- Se quitaron Estado (filtro + columna) y Kilos (columnas) de AMBAS pantallas
+  (Stock de Fruta y Calificación de Pallets): muestran los MISMOS datos. La única
+  diferencia es la edición (Calificación edita Nota Calidad/Condición/Completo;
+  Stock de Fruta es solo lectura). [Corregido tras feedback: antes Calificación
+  conservaba Estado/Kilos.]
+- Stock de Fruta además: Planta en una 2ª fila; inputs de días más angostos.
+
+-------------------------------------------------------------------------------
+ETAPA D — TEMPLATE DE CARGA DE RECETAS (commit 2556d61)
+-------------------------------------------------------------------------------
+- El template agrega una hoja de SOLO REFERENCIA "Embalajes" (artículos tipo
+  EMBALAJE de la empresa) y un desplegable en la columna Embalaje.
+- GET /carga-recetas/template?ejemplo=true: descarga con filas de ejemplo usando
+  códigos reales de la empresa.
+- Diseño anti-ruptura: el parseo usa un registro de una sola hoja, así la hoja de
+  referencia NO es obligatoria al subir (reutilizar un template viejo no rompe).
+- El generador compartido (carga-maestros) pasó a usar rangos con nombre
+  (definedName) para los dropdowns entre hojas — endurece también Entidades.
+
+-------------------------------------------------------------------------------
+ETAPA E — CARGA INICIAL DE STOCK (commit 80ba3b9)
+-------------------------------------------------------------------------------
+- "Importar desde Excel" en el detalle de un Movimiento en BORRADOR:
+    * GET /movimientos/plantilla-detalle  (template Líneas + referencia Artículos)
+    * POST /movimientos/:id/detalle/importar  (multipart)
+- Resuelve el artículo por código (existe + activo), valida cantidad > 0 y precio
+  (obligatorio solo si el Tipo de Movimiento lo exige), rango Decimal(14,3)/(14,4).
+- Éxito parcial: inserta las filas válidas, devuelve { importadas, total, errores }.
+- El usuario revisa en la grilla y confirma con el flujo normal (el motor PMP
+  inicializa SaldoArticulo desde cero).
+
+-------------------------------------------------------------------------------
+ETAPA F — SOLICITUD DE INSPECCIÓN: ESPECIE POR LÍNEA (commit 1aef1ac)
+-------------------------------------------------------------------------------
+Reestructuración de cabecera única a CABECERA + DETALLE (propuesta de Isella):
+- Nueva tabla SolicitudInspeccionLinea (especie + embalaje + variedad +
+  cantidad de pallets) con hijas LineaCategoria / LineaCalibre / LineaCalidad
+  (par NotaCalidad/NotaCondicion).
+- Por línea: especie, embalaje y variedad ÚNICOS; categorías, calibres y
+  calidades MÚLTIPLES.
+- Se quitaron de la cabecera: especieId, cantidadPallets y las 5 tablas planas
+  (variedades/calibres/categorías/embalajes/calidades permitidas).
+- Permanecen en cabecera: productor, dirección, contacto, fecha de visita,
+  mercado, países, cliente, fecha de despacho, observaciones, solicitante,
+  asignados.
+- Validación POR LÍNEA: variedad/calibre/categoría/calidades pertenecen a la
+  especie de SU línea; embalaje = Artículo tipo EMBALAJE activo. Mínimo 1 línea.
+- Cierre: defectos y características de madurez se validan contra el CONJUNTO de
+  especies de las líneas (válido si pertenece a cualquiera; genérico siempre vale).
+- Guards de soft-delete: especie/variedad vía SolicitudInspeccionLinea;
+  categoría/calibre vía las nietas (nuevo modo viaLinea en countActiveReferences).
+- Correos y PDF: un bloque por línea.
+- Migración 20261027140000_solicitud_inspeccion_lineas con backfill best-effort
+  (1 línea por solicitud legacy con especie + variedad + embalaje).
+- Tests: 179 OK. Incluyó migrar la suite de integración de solicitudes al nuevo
+  contrato y actualizar fixtures de recepciones/ventas-compras + expectativa de
+  config.service (autorizado por el usuario).
+
+Ajuste adicional (filtro de embalaje por especie):
+- En cada línea, el desplegable de Embalaje muestra solo los artículos de la
+  especie de esa línea (más los genéricos sin especie), igual criterio que la OC.
+- El backend también valida que el embalaje sea de la especie de la línea o
+  genérico (defensa en profundidad).
+
+-------------------------------------------------------------------------------
+INFRAESTRUCTURA / PATRONES REUTILIZABLES
+-------------------------------------------------------------------------------
+- Motor carga-maestros: patrón "registro de generación (con dropdown + hoja de
+  referencia) distinto del registro de parseo (una sola hoja)" para que la hoja
+  de referencia no sea obligatoria al subir. Dropdowns con definedName.
+- countActiveReferences: nuevo modo viaLinea para tablas nietas de la solicitud.
+
+-------------------------------------------------------------------------------
+PENDIENTE DE DESPLIEGUE (Coolify — prisma migrate deploy)
+-------------------------------------------------------------------------------
+- 20261027120000_oc_granel_condiciones          (Etapa A)
+- 20261027140000_solicitud_inspeccion_lineas    (Etapa F)
+
+-------------------------------------------------------------------------------
+NOTAS
+-------------------------------------------------------------------------------
+- El lint global de fas-web (41 errores, 15 warnings) es PREEXISTENTE en main,
+  no introducido por estas etapas (mismos archivos/conteo en main).
+- Exclusiones de commit respetadas en todas las etapas: data.json,
+  agrosan_proyecto.html y QA/*.sql.
+- Claude no escribió tests dentro del ciclo salvo la migración de contrato de la
+  Etapa F, autorizada explícitamente por el usuario.
+===============================================================================

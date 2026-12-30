@@ -1,10 +1,35 @@
 -- View: public.th_gc
 -- 2026-12-03: vista de Gestión Comercial para reportería.
 --
+-- 2026-12-10: TODOS los Embarques (también los que aún no tienen pallets),
+--   columna estado_embarque, márgenes por caja (mg_cv / dif_fac / mg_fac) y
+--   totales (mg_cv_total / dif_fac_total / mg_fac_total), y la
+--   "separación de cantidades" (p. ej. el envase que se abre aparte en la
+--   facturación a Ecuador) sumada al precio del producto en Proforma y Factura.
+--
+-- 2026-12-11: columna numero_contenedor (la del Embarque: el número tipeado a
+--   mano si la reserva es manual; si no, el de la Solicitud de Reserva — mismo
+--   criterio que vista_embarques_ampliada).
+--
 -- Granularidad: UNA FILA POR LÍNEA DE PALLET reservada a un Embarque (pallet +
--- especie/variedad/categoría/calibre/artículo/etiqueta + cajas). Incluye
--- embarques despachados y sin despachar (ver fecha_despacho); excluye
--- embarques y pallets eliminados y Cierres eliminados.
+-- especie/variedad/categoría/calibre/artículo/etiqueta + cajas). Un Embarque
+-- sin pallets vigentes sale en UNA fila con las columnas de pallet/precios en
+-- NULL. Excluye embarques eliminados y Cierres eliminados.
+--
+-- estado_embarque: el mismo estado del listado de Embarques — "efectivamente
+-- despachado" pisa al estado de la reserva (Despachado / Despacho anulado /
+-- Pendiente / Solicitada / Confirmada).
+--
+-- Márgenes, por caja (precio unitario) y total de la fila (cajas × precio):
+--   mg_cv   = precio_cierre - precio_oc
+--   dif_fac = precio_cierre - precio_factura_moneda_origen
+--   mg_fac  = precio_factura_moneda_origen - precio_oc
+--   mg_cv_total   = total_cierre - total_oc
+--   dif_fac_total = total_cierre - total_factura_moneda_origen
+--   mg_fac_total  = total_factura_moneda_origen - total_oc
+-- La OC está en USD: mg_cv y mg_fac (y sus _total) solo se calculan si el Cierre es en USD
+-- (si no, NULL: no se restan monedas distintas). dif_fac compara en la moneda
+-- del Cierre (total_factura_moneda_origen), válido también en la nacional.
 --
 -- Precios por caja y totales (cajas × precio) de cada documento, calzando la
 -- línea del pallet con la línea del documento con el MISMO criterio que usa
@@ -21,9 +46,13 @@
 --            la línea cuya Calidad/Condición "hasta" admite las notas del pallet.
 --   Proforma (moneda de la Proforma) — Proforma EMITIDA del Embarque; la línea
 --            cuyas dimensiones agrupadas (las no nulas) coinciden con la del
---            pallet. Precio de la fruta (sin la "separación de cantidades").
+--            pallet. Precio de la fruta MÁS la "separación de cantidades"
+--            (separacionPrecioUnitario, p. ej. el envase en la facturación a
+--            Ecuador): la separación es solo una apertura del documento; en
+--            este reporte el valor va al producto.
 --   Factura SII — solo facturas timbradas (ENVIADA_SII / APROBADA):
---            Exportación (DTE 110): mismo calce por dimensiones que la Proforma.
+--            Exportación (DTE 110): mismo calce por dimensiones que la Proforma,
+--            y también suma la separación de cantidades.
 --            Nacional (DTE 33/34, venta NACIONAL): sus líneas no guardan
 --            dimensiones; se calza por la descripción que arma el sistema al
 --            crearla (Especie - Variedad - Artículo - Calibre - Categoría). Si la
@@ -41,7 +70,16 @@ CREATE VIEW public.th_gc
     temp.descripcion AS desc_temporada,
     -- Embarque / Cierre
     e."numeroInstructivo" AS numero_embarque,
+    CASE
+      WHEN e."despachadoEn" IS NOT NULL AND e."despachoAnuladoEn" IS NULL THEN 'Despachado'
+      WHEN e."despachadoEn" IS NOT NULL THEN 'Despacho anulado'
+      WHEN e."estadoReserva" = 'PENDIENTE' THEN 'Pendiente'
+      WHEN e."estadoReserva" = 'SOLICITADA' THEN 'Solicitada'
+      WHEN e."estadoReserva" = 'CONFIRMADA' THEN 'Confirmada'
+      ELSE e."estadoReserva"::text
+    END AS estado_embarque,
     e."despachadoEn" AS fecha_despacho,
+    COALESCE(e."numeroContenedorManual", sr."numeroContenedor") AS numero_contenedor,
     nv.folio AS folio_cierre,
     COALESCE(cli."razonSocial", cli.descripcion) AS cliente,
     mer.descripcion AS mercado,
@@ -82,18 +120,30 @@ CREATE VIEW public.th_gc
     facp.precio AS precio_factura,
     round(pl.cajas * facp.precio, 2) AS total_factura,
     facp.precio_origen AS precio_factura_moneda_origen,
-    round(pl.cajas * facp.precio_origen, 2) AS total_factura_moneda_origen
-   FROM pallets p
-     JOIN pallet_lineas pl ON pl."palletId" = p.id AND pl."eliminadoEn" IS NULL
-     JOIN embarques e ON e."empresaId" = p."empresaId" AND e.id = p."embarqueId" AND e."eliminadoEn" IS NULL
+    round(pl.cajas * facp.precio_origen, 2) AS total_factura_moneda_origen,
+    -- Márgenes por caja (ver encabezado)
+    CASE WHEN mon_nv.codigo = 'USD' THEN nvp.precio - ocp.precio END AS mg_cv,
+    nvp.precio - facp.precio_origen AS dif_fac,
+    CASE WHEN mon_nv.codigo = 'USD' THEN facp.precio_origen - ocp.precio END AS mg_fac,
+    -- Márgenes totales de la fila
+    CASE WHEN mon_nv.codigo = 'USD' THEN round(pl.cajas * nvp.precio, 2) - round(pl.cajas * ocp.precio, 2) END AS mg_cv_total,
+    round(pl.cajas * nvp.precio, 2) - round(pl.cajas * facp.precio_origen, 2) AS dif_fac_total,
+    CASE WHEN mon_nv.codigo = 'USD' THEN round(pl.cajas * facp.precio_origen, 2) - round(pl.cajas * ocp.precio, 2) END AS mg_fac_total
+   FROM embarques e
      JOIN notas_venta nv ON nv."empresaId" = e."empresaId" AND nv.id = e."notaVentaId" AND nv."eliminadoEn" IS NULL
      JOIN empresas emp ON emp.id = e."empresaId"
      JOIN temporadas temp ON temp."empresaId" = e."empresaId" AND temp.id = e."temporadaId"
-     JOIN especies esp ON esp.id = pl."especieId"
-     JOIN variedades var ON var.id = pl."variedadId"
-     JOIN categorias cat ON cat.id = pl."categoriaId"
-     JOIN calibres cal ON cal.id = pl."calibreId"
-     JOIN articulos art ON art.id = pl."articuloId"
+     -- Solicitud de Reserva (a lo más una por Embarque): número de contenedor
+     LEFT JOIN solicitudes_reserva sr ON sr."empresaId" = e."empresaId" AND sr."embarqueId" = e.id
+     -- Pallets vigentes del Embarque (LEFT: el Embarque sale aunque no tenga pallets)
+     LEFT JOIN (pallets p
+                JOIN pallet_lineas pl ON pl."palletId" = p.id AND pl."eliminadoEn" IS NULL)
+       ON p."empresaId" = e."empresaId" AND p."embarqueId" = e.id AND p."eliminadoEn" IS NULL
+     LEFT JOIN especies esp ON esp.id = pl."especieId"
+     LEFT JOIN variedades var ON var.id = pl."variedadId"
+     LEFT JOIN categorias cat ON cat.id = pl."categoriaId"
+     LEFT JOIN calibres cal ON cal.id = pl."calibreId"
+     LEFT JOIN articulos art ON art.id = pl."articuloId"
      LEFT JOIN etiquetas eti ON eti.id = pl."etiquetaId"
      LEFT JOIN entidades prod ON prod."empresaId" = p."empresaId" AND prod.id = p."productorId"
      LEFT JOIN entidades cli ON cli."empresaId" = nv."empresaId" AND cli.id = nv."clienteId"
@@ -135,7 +185,11 @@ CREATE VIEW public.th_gc
           WHERE nvd."notaVentaId" = nv.id
             AND nvd."eliminadoEn" IS NULL
             AND nvd."especieId" = pl."especieId"
-            AND nvd."variedadId" = pl."variedadId"
+            -- Varias variedades por línea (2026-12-14): N:M o "Todas".
+            AND (nvd."variedadesTodas"
+                 OR EXISTS (SELECT 1 FROM notas_venta_detalle_variedad nvv
+                             WHERE nvv."notaVentaDetalleId" = nvd.id AND nvv."eliminadoEn" IS NULL
+                               AND nvv."variedadId" = pl."variedadId"))
             AND nvd."articuloId" = pl."articuloId"
             AND (nvd."categoriaId" IS NULL OR nvd."categoriaId" = pl."categoriaId")
             AND EXISTS (SELECT 1 FROM notas_venta_detalle_calibre x
@@ -150,7 +204,8 @@ CREATE VIEW public.th_gc
                             AND prf."eliminadoEn" IS NULL AND prf.estado = 'EMITIDA'
      LEFT JOIN monedas mon_prf ON mon_prf.id = prf."monedaId"
      LEFT JOIN LATERAL (
-         SELECT prl."precioUnitario" AS precio
+         -- Fruta + separación de cantidades (envase abierto aparte).
+         SELECT prl."precioUnitario" + COALESCE(prl."separacionPrecioUnitario", 0) AS precio
            FROM proforma_lineas prl
           WHERE prl."proformaId" = prf.id
             AND prl."especieId" = pl."especieId"
@@ -178,7 +233,9 @@ CREATE VIEW public.th_gc
           LIMIT 1
      ) fac ON true
      LEFT JOIN LATERAL (
-         SELECT fel."precioUnitario" AS precio, fel."precioUnitario" AS precio_origen
+         -- Fruta + separación de cantidades (envase abierto aparte).
+         SELECT fel."precioUnitario" + COALESCE(fel."separacionPrecioUnitario", 0) AS precio,
+                fel."precioUnitario" + COALESCE(fel."separacionPrecioUnitario", 0) AS precio_origen
            FROM factura_exportacion_lineas fel
           WHERE fac.clase = 'EXP'
             AND fel."facturaExportacionId" = fac.id
@@ -199,7 +256,7 @@ CREATE VIEW public.th_gc
                   cal.descripcion, cat.descripcion))
           LIMIT 1
      ) facp ON true
-  WHERE p."eliminadoEn" IS NULL
+  WHERE e."eliminadoEn" IS NULL
   ORDER BY e."numeroInstructivo", p."numeroPallet", pl.id;
 
 ALTER TABLE public.th_gc

@@ -257,6 +257,21 @@ export const notaVentaColumns: ColumnDef<NotaVentaListItemConEstadoOc>[] = [
     size: 140,
   },
   {
+    // Tipo de Venta (2026-12-28), mismo badge que el listado de Embarques.
+    id: 'tipoVenta',
+    header: 'Venta',
+    cell: ({ row }) => {
+      const tipo = row.original.tipoVenta
+      if (!tipo) return <span className='text-muted-foreground text-xs'>—</span>
+      return (
+        <Badge variant={tipo === 'EXPORTACION' ? 'default' : 'secondary'}>
+          {tipo === 'EXPORTACION' ? 'Exportación' : 'Nacional'}
+        </Badge>
+      )
+    },
+    size: 110,
+  },
+  {
     id: 'mercado',
     header: 'Mercado',
     cell: ({ row }) => <span className='text-sm'>{row.original.mercado.descripcion}</span>,

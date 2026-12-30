@@ -8,6 +8,7 @@ import { filtroTemporadaActiva, temporadaDelRegistro } from '../../../shared/tem
 import { esFacturaTimbrada } from './sii-estado.js'
 import {
   derivarEstadoCobranza,
+  derivarEstadoCuota,
   distribuirEnCuotas,
   fechaEnvioDocumentosEfectiva,
   inicioDeHoy,
@@ -558,6 +559,165 @@ export async function aplicarSaldoAFavorTransaccional(
   })
 }
 
+// ─── Liberar lo pagado a una factura anulada con NC (CB17, 2026-12-30) ────────
+// Se llama DENTRO de la transacción que marca la NC APROBADA y la factura
+// ANULADA. Lo aplicado a la factura (pagos vigentes + saldos a favor vigentes,
+// ambos en la moneda de la factura) pasa a UN saldo a favor del cliente ligado
+// a la NC. Las cuotas de la factura anulada quedan como historial. Toma el lock
+// de la factura (mismo que crearPago/aplicarSaldo): un pago concurrente espera y
+// luego ve la factura ANULADA.
+export async function liberarPagosDeFacturaAnulada(
+  tx: Tx,
+  tipo: TipoFacturaCobranza,
+  facturaId: number,
+  notaCreditoId: number,
+  userId: string,
+): Promise<{ saldoAFavorId: number; monto: number } | null> {
+  await lockFactura(tx, tipo, facturaId)
+  const filtroFactura = tipo === 'EXPORTACION' ? { facturaExportacionId: facturaId } : { facturaNacionalId: facturaId }
+  const [pagado, desdeSaldos] = await Promise.all([
+    tx.pagoAplicacionDocumento.aggregate({ where: { ...filtroFactura, pago: { eliminadoEn: null } }, _sum: { montoAplicado: true } }),
+    tx.saldoAFavorAplicacion.aggregate({ where: { ...filtroFactura, saldoAFavor: { eliminadoEn: null } }, _sum: { monto: true } }),
+  ])
+  const total = round2(Number(pagado._sum.montoAplicado ?? 0) + Number(desdeSaldos._sum.monto ?? 0))
+  if (total < 0.01) return null
+
+  const ya = await tx.saldoAFavorCliente.findFirst({ where: { notaCreditoOrigenId: notaCreditoId, eliminadoEn: null }, select: { id: true } })
+  if (ya) return null // idempotente: la NC ya liberó su saldo
+
+  const factura =
+    tipo === 'EXPORTACION'
+      ? await tx.facturaExportacion.findFirst({ where: { id: facturaId }, select: { empresaId: true, temporadaId: true, clienteId: true, monedaId: true } })
+      : await tx.facturaNacional.findFirst({ where: { id: facturaId }, select: { empresaId: true, temporadaId: true, clienteId: true, monedaId: true } })
+  if (!factura) throw new ValidationError(`La factura #${facturaId} no existe`)
+  const saldo = await tx.saldoAFavorCliente.create({
+    data: {
+      empresaId: factura.empresaId,
+      // La temporada de la factura anulada (el saldo hereda de su origen).
+      temporadaId: factura.temporadaId,
+      clienteId: factura.clienteId,
+      monedaId: factura.monedaId,
+      montoOriginal: total,
+      montoDisponible: total,
+      notaCreditoOrigenId: notaCreditoId,
+      creadoPorId: userId,
+    },
+    select: { id: true },
+  })
+  return { saldoAFavorId: saldo.id, monto: total }
+}
+
+// ─── Eliminar un pago (2026-12-30, CB16b) ─────────────────────────────────────
+// Soft delete del pago REABRIENDO el saldo de las facturas a las que se aplicó:
+// cada cuota recupera exactamente lo que este pago le abonó (PagoAplicacionCuota)
+// y se re-derivan los estados de cuota y de cobranza. Su saldo a favor generado
+// (remanente) se elimina con él, solo si no se usó. Se rechaza si alguna factura
+// del pago fue anulada (su monto ya quedó como saldo a favor por la NC, CB17).
+// Las aplicaciones quedan como historial del pago eliminado (se leen siempre a
+// través del pago, que filtra eliminadoEn).
+// Locks: pago → saldo → facturas (orden estable); compatible con crearPago
+// (solo facturas), aplicarSaldo (saldo → factura) y eliminarSaldo (saldo).
+export async function eliminarPagoTransaccional(pagoId: number, userId: string) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE_COBRANZA_PAGO}::int, hashtext(${`PAGO:${pagoId}`}))`
+    const leerPago = () =>
+      tx.pago.findFirst({
+        where: { id: pagoId, eliminadoEn: null },
+        select: {
+          id: true,
+          codigo: true,
+          saldoAFavorGenerado: {
+            select: { id: true, montoOriginal: true, montoDisponible: true, eliminadoEn: true, _count: { select: { aplicaciones: true } } },
+          },
+          aplicaciones: {
+            select: {
+              facturaExportacionId: true,
+              facturaNacionalId: true,
+              detalleCuotas: { select: { facturaExportacionCuotaId: true, facturaNacionalCuotaId: true, monto: true } },
+            },
+          },
+        },
+      })
+    const inicial = await leerPago()
+    if (!inicial) throw new ValidationError('El pago no existe o ya fue eliminado')
+    if (inicial.saldoAFavorGenerado) await lockSaldo(tx, inicial.saldoAFavorGenerado.id)
+    const objetivos = [
+      ...new Map(
+        inicial.aplicaciones.map((a) => {
+          const tipo: TipoFacturaCobranza = a.facturaExportacionId != null ? 'EXPORTACION' : 'NACIONAL'
+          const id = (a.facturaExportacionId ?? a.facturaNacionalId)!
+          return [`${tipo}:${id}`, { tipo, id }] as const
+        }),
+      ).values(),
+    ].sort((a, b) => (a.tipo === b.tipo ? a.id - b.id : a.tipo.localeCompare(b.tipo)))
+    for (const o of objetivos) await lockFactura(tx, o.tipo, o.id)
+
+    // Re-lectura bajo locks.
+    const pago = await leerPago()
+    if (!pago) throw new ValidationError('El pago no existe o ya fue eliminado')
+    const saldo = pago.saldoAFavorGenerado
+    if (saldo && saldo.eliminadoEn == null) {
+      if (saldo._count.aplicaciones > 0 || Math.abs(Number(saldo.montoDisponible) - Number(saldo.montoOriginal)) > EPSILON) {
+        throw new ValidationError(
+          `El saldo a favor que generó el pago ${pago.codigo} ya se aplicó a facturas: no se puede eliminar el pago`,
+        )
+      }
+    }
+
+    const hoy = inicioDeHoy()
+    for (const o of objetivos) {
+      const factura =
+        o.tipo === 'EXPORTACION'
+          ? await tx.facturaExportacion.findFirst({ where: { id: o.id }, select: { codigo: true, estado: true, eliminadoEn: true } })
+          : await tx.facturaNacional.findFirst({ where: { id: o.id }, select: { codigo: true, estado: true, eliminadoEn: true } })
+      if (!factura) throw new ValidationError(`La factura #${o.id} del pago no existe`)
+      if (factura.estado === 'ANULADA' || factura.eliminadoEn != null) {
+        throw new ValidationError(
+          `El pago ${pago.codigo} está aplicado a la factura ${factura.codigo}, que fue anulada: ese monto ya quedó como saldo a favor del cliente. No se puede eliminar el pago`,
+        )
+      }
+    }
+
+    // Revierte lo abonado por cuota.
+    const porCuota = new Map<string, number>()
+    for (const a of pago.aplicaciones) {
+      for (const d of a.detalleCuotas) {
+        const clave = d.facturaExportacionCuotaId != null ? `EXPORTACION:${d.facturaExportacionCuotaId}` : `NACIONAL:${d.facturaNacionalCuotaId}`
+        porCuota.set(clave, round2((porCuota.get(clave) ?? 0) + Number(d.monto)))
+      }
+    }
+    for (const [clave, monto] of porCuota) {
+      const [tipo, idTxt] = clave.split(':')
+      const id = Number(idTxt)
+      const c =
+        tipo === 'EXPORTACION'
+          ? await tx.facturaExportacionCuota.findFirst({ where: { id }, select: { montoCuota: true, montoPagado: true, saldoPendiente: true, fechaVencimiento: true } })
+          : await tx.facturaNacionalCuota.findFirst({ where: { id }, select: { montoCuota: true, montoPagado: true, saldoPendiente: true, fechaVencimiento: true } })
+      if (!c) throw new ValidationError('Una cuota del pago ya no existe — contacta a soporte')
+      const nuevoPagado = round2(Number(c.montoPagado) - monto)
+      const nuevoSaldo = round2(Number(c.saldoPendiente) + monto)
+      if (nuevoPagado < -EPSILON || nuevoSaldo > Number(c.montoCuota) + EPSILON) {
+        throw new ValidationError(`Los montos de una cuota del pago ${pago.codigo} no cuadran (pagado/saldo) — contacta a soporte`)
+      }
+      const data = {
+        montoPagado: Math.max(0, nuevoPagado),
+        saldoPendiente: Math.min(Number(c.montoCuota), nuevoSaldo),
+        estado: derivarEstadoCuota(Number(c.montoCuota), Math.min(Number(c.montoCuota), nuevoSaldo), c.fechaVencimiento, hoy),
+      }
+      if (tipo === 'EXPORTACION') await tx.facturaExportacionCuota.update({ where: { id }, data })
+      else await tx.facturaNacionalCuota.update({ where: { id }, data })
+    }
+    for (const o of objetivos) await actualizarEstadoCobranzaFactura(tx, await cargarFacturaCartera(tx, o.tipo, o.id))
+
+    const ahora = new Date()
+    if (saldo && saldo.eliminadoEn == null) {
+      await tx.saldoAFavorCliente.update({ where: { id: saldo.id }, data: { eliminadoEn: ahora, eliminadoPor: userId } })
+    }
+    await tx.pago.update({ where: { id: pago.id }, data: { eliminadoEn: ahora, eliminadoPor: userId } })
+    return { id: pago.id, codigo: pago.codigo, facturasReabiertas: objetivos.length }
+  })
+}
+
 // ─── Eliminar un saldo a favor (2026-12-14) ───────────────────────────────────
 // Soft delete del saldo a favor y de su Pago de origen, solo si NADA se usó:
 // el pago no se aplicó a ninguna factura (fue íntegro a saldo a favor) y el
@@ -573,11 +733,17 @@ export async function eliminarSaldoAFavorTransaccional(saldoId: number, userId: 
         id: true,
         montoOriginal: true,
         montoDisponible: true,
+        notaCreditoOrigenId: true,
         _count: { select: { aplicaciones: true } },
         pagoOrigen: { select: { id: true, codigo: true, eliminadoEn: true, _count: { select: { aplicaciones: true } } } },
       },
     })
     if (!saldo) throw new ValidationError('El saldo a favor no existe o ya fue eliminado')
+    // CB17: el saldo liberado por la anulación de una factura es plata del
+    // cliente ya pagada — no se elimina, se aplica a otra factura.
+    if (saldo.notaCreditoOrigenId != null) {
+      throw new ValidationError('Este saldo a favor viene de lo pagado a una factura anulada con Nota de Crédito: no se puede eliminar, aplícalo a otra factura')
+    }
     if (saldo._count.aplicaciones > 0 || Math.abs(Number(saldo.montoDisponible) - Number(saldo.montoOriginal)) > EPSILON) {
       throw new ValidationError('El saldo a favor ya se aplicó (total o parcialmente) a facturas: no se puede eliminar')
     }
@@ -779,6 +945,10 @@ export async function getSaldosAFavorCliente(clienteId: number) {
       fecha: true,
       moneda: { select: { id: true, codigo: true, descripcion: true } },
       pagoOrigen: { select: { id: true, codigo: true } },
+      // Saldo liberado por la anulación de una factura con NC (CB17).
+      notaCreditoOrigen: {
+        select: { id: true, codigo: true, facturaExportacion: { select: { codigo: true } }, facturaNacional: { select: { codigo: true } } },
+      },
     },
     orderBy: { id: 'desc' },
   })

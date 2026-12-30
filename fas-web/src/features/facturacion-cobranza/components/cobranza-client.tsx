@@ -143,6 +143,20 @@ export function CobranzaClient() {
     onError: (e: Error) => toast.error(e.message || 'No se pudo eliminar el saldo a favor'),
   })
 
+  // Eliminar un pago (2026-12-30): soft delete que reabre el saldo de las
+  // facturas a las que se aplicó. El backend rechaza si una factura fue anulada
+  // con NC (ese monto ya es saldo a favor) o si su saldo a favor ya se usó.
+  const [pagoAEliminar, setPagoAEliminar] = useState<{ id: number; etiqueta: string; facturas: string } | null>(null)
+  const eliminarPagoMutation = useMutation({
+    mutationFn: (pagoId: number) => cobranzaService.eliminarPago(pagoId),
+    onSuccess: ({ data }) => {
+      toast.success(`Pago ${data.codigo} eliminado${data.facturasReabiertas > 0 ? ' — saldo de las facturas reabierto' : ''}`)
+      setPagoAEliminar(null)
+      queryClient.invalidateQueries({ queryKey: cobranzaKeys.all })
+    },
+    onError: (e: Error) => toast.error(e.message || 'No se pudo eliminar el pago'),
+  })
+
   const { data: clientes } = useQuery(clientesOptions())
   const opcionesCliente = useMemo(
     () =>
@@ -404,7 +418,13 @@ export function CobranzaClient() {
                     {saldos.map((s) => (
                       <TableRow key={s.id}>
                         <TableCell className='text-muted-foreground'>{formatFechaCorta(s.fecha)}</TableCell>
-                        <TableCell>{s.pagoOrigen ? s.pagoOrigen.codigo : '—'}</TableCell>
+                        <TableCell>
+                          {s.pagoOrigen
+                            ? s.pagoOrigen.codigo
+                            : s.notaCreditoOrigen
+                              ? `Anulación ${s.notaCreditoOrigen.facturaExportacion?.codigo ?? s.notaCreditoOrigen.facturaNacional?.codigo ?? ''} (${s.notaCreditoOrigen.codigo})`
+                              : '—'}
+                        </TableCell>
                         <TableCell>{s.moneda.codigo}</TableCell>
                         <TableCell className='text-right tabular-nums'>{formatMonto(s.montoOriginal)}</TableCell>
                         <TableCell className='text-right font-medium tabular-nums'>{formatMonto(s.montoDisponible)}</TableCell>
@@ -413,7 +433,8 @@ export function CobranzaClient() {
                             <div className='flex justify-end gap-2'>
                               <Button variant='outline' size='sm' onClick={() => setSaldoAAplicar(s)}>Aplicar</Button>
                               {/* Solo un saldo sin usar (el backend revalida que su pago no se aplicó a facturas). */}
-                              {Number(s.montoDisponible) === Number(s.montoOriginal) && (
+                              {/* El saldo liberado por una NC de anulación no se elimina (CB17). */}
+                              {Number(s.montoDisponible) === Number(s.montoOriginal) && !s.notaCreditoOrigen && (
                                 <Button
                                   variant='outline'
                                   size='sm'
@@ -471,20 +492,26 @@ export function CobranzaClient() {
                           {p.saldoAFavorGenerado && p.aplicaciones.length > 0 ? ' + saldo a favor' : ''}
                         </TableCell>
                         <TableCell className='text-right'>
-                          {/* Pago íntegro a saldo a favor y sin usar → se puede eliminar. */}
-                          {puedeEscribir &&
-                            p.aplicaciones.length === 0 &&
-                            p.saldoAFavorGenerado &&
-                            Number(p.saldoAFavorGenerado.montoDisponible) === Number(p.saldoAFavorGenerado.montoOriginal) && (
-                              <Button
-                                variant='outline'
-                                size='sm'
-                                className='text-destructive'
-                                onClick={() => setSaldoAEliminar({ id: p.saldoAFavorGenerado!.id, etiqueta: `${p.codigo} · ${p.moneda.codigo} ${formatMonto(p.monto)}` })}
-                              >
-                                Eliminar
-                              </Button>
-                            )}
+                          {/* Eliminar pago (2026-12-30): reabre el saldo de sus facturas; el backend valida. */}
+                          {puedeEscribir && (
+                            <Button
+                              variant='outline'
+                              size='sm'
+                              className='text-destructive'
+                              onClick={() =>
+                                setPagoAEliminar({
+                                  id: p.id,
+                                  etiqueta: `${p.codigo} · ${p.moneda.codigo} ${formatMonto(p.monto)}`,
+                                  facturas: p.aplicaciones
+                                    .map((a) => a.facturaExportacion?.codigo ?? a.facturaNacional?.codigo ?? '')
+                                    .filter(Boolean)
+                                    .join(', '),
+                                })
+                              }
+                            >
+                              Eliminar
+                            </Button>
+                          )}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -506,6 +533,18 @@ export function CobranzaClient() {
         loading={eliminarMutation.isPending}
         title='¿Eliminar el saldo a favor?'
         description={`Se eliminará el pago ${saldoAEliminar?.etiqueta ?? ''} y su saldo a favor. Queda registrado como eliminado (no se borra).`}
+      />
+      <AlertModal
+        isOpen={!!pagoAEliminar}
+        onClose={() => setPagoAEliminar(null)}
+        onConfirm={() => pagoAEliminar && eliminarPagoMutation.mutate(pagoAEliminar.id)}
+        loading={eliminarPagoMutation.isPending}
+        title={`¿Está seguro de eliminar el pago ${pagoAEliminar?.etiqueta ?? ''}?`}
+        description={
+          pagoAEliminar?.facturas
+            ? `Se reabrirá el saldo pendiente de ${pagoAEliminar.facturas} por lo que este pago abonó, y se eliminará su saldo a favor si lo generó. El pago queda registrado como eliminado (no se borra).`
+            : 'Se eliminará el pago y su saldo a favor. Queda registrado como eliminado (no se borra).'
+        }
       />
       <AplicarSaldoDialog
         open={!!saldoAAplicar}

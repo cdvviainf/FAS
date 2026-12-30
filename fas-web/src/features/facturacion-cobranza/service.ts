@@ -44,6 +44,10 @@ export const cobranzaService = {
   async eliminarSaldoAFavor(saldoId: number): Promise<{ data: { id: number; pagoId: number | null } }> {
     return api.post(`ventas/cobranza/saldo-a-favor/${saldoId}/eliminar`).json()
   },
+  // Elimina (soft delete) un pago reabriendo el saldo de sus facturas (2026-12-30).
+  async eliminarPago(pagoId: number): Promise<{ data: { id: number; codigo: string; facturasReabiertas: number } }> {
+    return api.post(`ventas/cobranza/pagos/${pagoId}/eliminar`).json()
+  },
   // Fecha Estimada de Pago de una cuota (2026-12-24). null = volver a la calculada.
   async actualizarFechaEstimadaPago(tipoFactura: TipoFacturaCobranza, cuotaId: number, fechaEstimadaPago: string | null): Promise<void> {
     await api.patch(`ventas/cobranza/cuotas/${tipoFactura}/${cuotaId}/fecha-estimada-pago`, { json: { fechaEstimadaPago } })

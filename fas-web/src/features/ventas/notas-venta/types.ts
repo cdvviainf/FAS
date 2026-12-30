@@ -86,6 +86,8 @@ export interface NotaVentaListItem {
   cliente: { id: number; codigo: string; descripcion: string; razonSocial: string }
   mercado: MantenedorRef
   moneda: MantenedorRef
+  // Tipo de Venta (columna "Venta" del listado, 2026-12-28).
+  tipoVenta: 'EXPORTACION' | 'NACIONAL'
   // Bloqueo del Cierre (2026-09-28): cerrado = solo lectura hasta reabrir.
   cerradoEn: string | null
   cerradoPor: string | null
@@ -117,7 +119,6 @@ export interface NotaVentaListItemConEstadoOc extends NotaVentaListItem {
 }
 
 export interface NotaVentaDetalle extends NotaVentaListItem {
-  tipoVenta: 'EXPORTACION' | 'NACIONAL'
   exportadorId: number | null
   exportador: { id: number; codigo: string; descripcion: string; razonSocial: string } | null
   responsableVentaId: string | null
